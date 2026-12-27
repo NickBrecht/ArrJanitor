@@ -175,9 +175,15 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
     mount), so that space is not reclaimed. A group counts every member against the cap per run; a group larger
     than the cap waits until you raise it. If a group member stops being a candidate (it becomes current again, you
     exclude it), the other members are removed without their data as before.
-15. **A disabled download client is not read.** Cross-seeds in a client you disabled are invisible, so they no
-    longer protect the original's data in another client (same as rc.1). Hardlinked copies are not harmed;
-    symlinks would break. Keep the client enabled, or exclude the original, while it still feeds cross-seeds.
-16. **One malformed file entry stops all actions.** If a download client reports a file without a name or with an
-    invalid size, that client's file lists fail and every scan is partial (no actions anywhere) until the torrent
-    is fixed or removed; the run lists the torrent's hash.
+15. **Disabled and removed download clients are not read, but still protect data.** ArrJanitor keeps the
+    torrents it last saw in a client you disabled (and in a client you removed, for 30 days) and compares them with
+    every torrent whose data would be deleted. A match is removed **without** its data ("Data may be used by a
+    torrent in a client that was not read"), with or without cross-seed cleanup. Torrents added to a client after
+    you disabled it are unknown and cannot protect anything; after 30 days a removed client protects nothing. Keep
+    the client enabled, or exclude the original, while it still feeds cross-seeds.
+16. **Odd file lists are held, not fatal.** If a download client reports a file without a name (or no file list),
+    only that torrent is affected: it shows the problem ("File list unusable" on the torrent), its data is never
+    deleted, it never proves a cross-seed, and it is read again every scan. A file whose size the client does not
+    report usably counts as unknown: it can share data (protective) but proves nothing. Such a list is remembered
+    and is only read again when the torrent changes (name, size or folder), so a cross-seed it blocks can stay
+    until then even after the client reports the size correctly.

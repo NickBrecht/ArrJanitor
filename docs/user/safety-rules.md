@@ -168,7 +168,13 @@ Known limits:
   not reclaimed. Delete that folder yourself if you know it holds hardlinks.
 - Matching uses file names and exact sizes, not file contents. Renamed files are not matched (the cross-seed is
   kept).
-- A download client you **disabled** is not read: its torrents neither protect nor join a group.
+- A download client you **disabled** is not read: its torrents never join a group. Its last-seen torrents (and
+  those of a client you **removed**, for 30 days) still protect data: a candidate whose files match one of them is
+  removed without its data ("Data may be used by a torrent in a client that was not read"). Torrents added after you
+  disabled the client are unknown.
+- A torrent whose file list is unusable (a file without a name) is shown with the problem, its data is never
+  deleted and it proves nothing; it is read again every scan. A file with an unknown size can share data but proves
+  nothing; that list is only read again when the torrent changes.
 
 ### File lists ("still indexing")
 
