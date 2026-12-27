@@ -107,6 +107,43 @@ R4-2 curl / -H 'Host: attacker.example' -H 'Accept: text/html' -> 400 text/html 
      curl /api/v1/auth/state -H 'Host: attacker.example'      -> 400 {"error":{"code":"invalid_host",...}}
 ```
 
+## 3e. 2.0.0-rc.2 sign-off (2026-12-27): NOT signed off
+
+**Applies to** the image `arrjanitor:2.0.0-rc.2` built from a clean `git archive` of commit **`c001890`** (image ID
+`sha256:facefdfd98c3656d5313fc127753e506252421b6da85d5a3f306097bb8fea8d9`, 249,684,916 bytes). Commits after `c001890` touch only tests, `docker/dev`, docs and
+README, none of which is in the image (`.dockerignore` allow-list).
+
+**Blocking finding.**
+
+### R2-1 (Critical) Database corrupted by a second process after an upgrade. Area: backend (`db/session.py`)
+The pre-migration backup copies the live file with `shutil.copy2` while the engine's pooled connection is open in
+the same process. Closing the copy's file descriptor drops every POSIX lock the process holds on the database, so
+SQLite's locks are gone without SQLite knowing. The documented `docker exec -u 99:100 arrjanitor arrjanitor
+reset-password` while the app serves (or any `sqlite3` read) then corrupts the database: every request fails with
+"database disk image is malformed", the run stays `running`, and the container no longer starts. Reproduced 5 of 5
+times upgrading rc.1 (`6a5b552` and the local rc.1 image) with the owner demo world; 0 of 3 without the second
+process; 0 of 2 when the migrated container was restarted first. rc.1 carries the same code. Recovery needs the
+pre-migration backup. **Fix:** copy with the SQLite backup API and call `engine.dispose()` after `migrate()`; each
+alone passes `docker/dev/upgrade-world-test.sh` (diagnostic images, not committed). Users are told in install.md to
+restart once after an upgrade before `reset-password` until then.
+
+Other rc.2 checks (no security finding): with `clean_cross_seeds` off the upgraded app gives the same torrents,
+candidates, statuses, reasons and actions as rc.1 for the same world (350 torrents, 60 candidates); the setting is
+off after the upgrade. Cross-seed removal never deletes data while a torrent that may need it is present in a
+client that is read (groups run cross-seeds first, a failure stops the group; cross-client copies keep their
+files). A disabled client is not read, so its cross-seeds do not protect data in another client (as in rc.1;
+documented). One malformed file entry in a client makes every scan partial with no actions (availability, not
+safety; filed to Integrations).
+
+```
+R7-1 docker/smoke-test.sh arrjanitor:2.0.0-rc.2                          -> PASS (incl. reset-password checks)
+R7-2 pytest -m e2e tests/e2e INSIDE the rc.2 image (--network none, -u 65534)  -> 95 passed (42 new in test_cross_seeds.py)
+R7-3 docker/dev/upgrade-test.sh {rc1-6a5b552, 2.0.0-rc.1} -> 2.0.0-rc.2  -> PASS (0006 -> 0008, backup, settings,
+                                                                            clean_cross_seeds=false)
+R7-4 docker/dev/upgrade-world-test.sh {rc1-6a5b552, 2.0.0-rc.1} -> 2.0.0-rc.2 -> FAIL: "database disk image is malformed"
+     same with diagnostic images (backup API | engine.dispose())         -> PASS, results identical to rc.1
+```
+
 ## 3d. Final sign-off (2026-12-27, supersedes 3c)
 
 **Applies to** the image `arrjanitor:2.0.0-rc.1` built from a clean `git archive` of commit **`2e72507`** (image ID
