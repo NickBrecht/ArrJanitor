@@ -22,7 +22,15 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from arrjanitor.api.schemas import CandidateStatus, MediaOut, RunStats, RunStatus, RunTrigger
+from arrjanitor.api.schemas import (
+    CandidateStatus,
+    MediaOut,
+    RunGroupMemberOut,
+    RunGroupOut,
+    RunStats,
+    RunStatus,
+    RunTrigger,
+)
 from arrjanitor.contracts import models as c
 from arrjanitor.contracts.arr import ArrClient
 from arrjanitor.contracts.download_client import FILE_FETCH_MAX_HASHES, DownloadClientAdapter
@@ -148,7 +156,8 @@ def _defer_blocked(
         return plan
 
     def reason(key: TorrentKey) -> DeferredAction:
-        return DeferredAction(key, Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, blocked[key[0]]))
+        msg = blocked.get(key[0]) or "a torrent with the same data waits for file-list indexing; the group waits"
+        return DeferredAction(key, Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, msg))
 
     held = {
         d.assessment.key
@@ -156,9 +165,81 @@ def _defer_blocked(
         if d.delete_data and d.status is c.DecisionStatus.ELIGIBLE and d.assessment.key[0] in blocked
     }
     held |= {a.key for a in plan.actions if a.delete_data and a.key[0] in blocked}
+    # SPEC 5.6 X10: a data group runs all-or-none, so one held member holds the whole group
+    held_groups = {a.group for a in plan.actions if a.key in held and a.group is not None}
+    held |= {a.key for a in plan.actions if a.group in held_groups}
     keep = [a for a in plan.actions if a.key not in held]
     deferred = [x for x in plan.deferred if x.key not in held] + [reason(k) for k in sorted(held)]
     return ActionPlan(tuple(keep), tuple(deferred))
+
+
+_GROUP_STOPPED = (c.ActionStatus.FAILED, c.ActionStatus.ABORTED)
+
+
+def _record_groups(
+    db: Session, run_id: int, results: list[ActionResult], client_names: dict[int, str], stats: RunStats
+) -> None:
+    """SPEC 5.6 X10/X11: one RunGroupOut per data group in the results, and one ``group_aborted`` audit entry for a
+    group that stopped, naming the member that failed first (the cause)."""
+    by_group: dict[str, list[ActionResult]] = {}
+    for r in results:
+        if r.planned.group is not None:
+            by_group.setdefault(r.planned.group, []).append(r)
+    for gid, rs in by_group.items():
+        members = [
+            RunGroupMemberOut(
+                client_id=r.planned.key[0],
+                hash=r.planned.key[1],
+                name=r.planned.name,
+                action=r.planned.action,
+                delete_data=r.planned.delete_data,
+                result=r.status,
+                error=r.error,
+            )
+            for r in rs
+        ]
+        first = next((r for r in rs if r.status in _GROUP_STOPPED), None)
+        if all(r.status is c.ActionStatus.DRY_RUN for r in rs):
+            stats.groups.append(RunGroupOut(group=gid, result="dry_run", members=members))
+            continue
+        if first is None:
+            stats.groups.append(RunGroupOut(group=gid, result="ok", members=members))
+            continue
+        cause = f"{first.planned.name}: {first.status.value}" + (f" ({first.error})" if first.error else "")
+        stats.groups.append(RunGroupOut(group=gid, result="aborted", cause=cause, members=members))
+        stats.groups_aborted += 1
+        done = sum(1 for r in rs if r.status is c.ActionStatus.OK)
+        stopped = sum(1 for r in rs if r.status in _GROUP_STOPPED) - 1
+        audit(
+            db,
+            actor="system",
+            event="group_aborted",
+            result="aborted",
+            run_id=run_id,
+            client_id=first.planned.key[0],
+            client_name=client_names.get(first.planned.key[0]),
+            hash=first.planned.key[1],
+            torrent_name=first.planned.name,
+            rule_id=first.planned.rule_id,
+            size_bytes=sum(r.planned.size_bytes for r in rs),
+            message=(
+                f"group of {len(rs)} torrent(s) sharing data stopped: {cause}; {stopped} not attempted, "
+                f"{done} already done"
+            ),
+            details={
+                "group": gid,
+                "cause": {
+                    "client_id": first.planned.key[0],
+                    "hash": first.planned.key[1],
+                    "name": first.planned.name,
+                    "result": first.status.value,
+                    "error": first.error,
+                },
+                "members": [m.model_dump(mode="json") for m in members],
+            },
+            group=gid,
+            commit=False,
+        )
 
 
 def _failed_client(snapshot: c.ScanSnapshot, client_id: int) -> bool:
@@ -649,6 +730,7 @@ class RunManager:
             if d is not None:
                 keys.update((a.key[0], h) for h in d.shares_data_with)
                 keys.update(tuple(k) for k in d.shares_data_with_other_clients)
+                keys.update(tuple(k) for k in getattr(d, "data_group", ()))
         batch = max(1, min(int(settings["file_fetch_batch_size"]), FILE_FETCH_BATCH_MAX))
         pause = max(0, int(settings["file_fetch_pause_ms"])) / 1000
         failures = list(snapshot.failures)
@@ -966,6 +1048,8 @@ class RunManager:
             cand.shares_data_with_other_clients = [list(k) for k in getattr(d, "shares_data_with_other_clients", ())]
             cand.shares_data_with = list(d.shares_data_with)
             cand.cross_seed_parents = _parents_json(a)
+            cand.data_group = [list(k) for k in getattr(d, "data_group", ())]
+            cand.group_waiting_for = [list(k) for k in getattr(d, "group_waiting_for", ())]
             cand.possible_linked_copies = list(getattr(d, "possible_linked_copies", ()))
             cand.reclaimable_uncertain = bool(getattr(d, "reclaimable_uncertain", False)) and d.delete_data
             cand.instance_ids = list(a.instance_ids)
@@ -1022,7 +1106,8 @@ class RunManager:
                     reasons=reasons,
                     message=f"{verb} {p.action.value.replace('_', ' ')}: {a.name}"
                     + (f" ({res.error})" if res.error else ""),
-                    details={"delete_data": p.delete_data, "tag": p.tag},
+                    details={"delete_data": p.delete_data, "tag": p.tag, "group": p.group},
+                    group=p.group,
                     commit=False,
                 )
             if prev is not new:
@@ -1051,10 +1136,13 @@ class RunManager:
                     note,
                 )
 
+        _record_groups(db, run.id, results, client_names, stats)
+
         # --- existing candidates that are no longer superseded or are gone (clients read OK only)
         for key, cand in cands.items():
             if key in dec_by_key or key[0] not in ok_clients:
                 continue
+            cand.data_group = cand.group_waiting_for = []
             prev = CandidateStatus(cand.status)
             new = lifecycle.status_when_not_superseded(prev, key in present)
             if new is not prev:

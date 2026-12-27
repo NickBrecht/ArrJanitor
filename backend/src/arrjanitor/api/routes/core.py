@@ -56,6 +56,7 @@ from ..serialize import (
     client_names,
     exclusion_out,
     file_index_progress,
+    group_rows,
     page,
     rule_out,
     run_out,
@@ -304,6 +305,10 @@ def list_torrents(
     reason: Annotated[
         ReasonCode | None, Query(description="headline reason, e.g. still_in_media_server (kept by a media server)")
     ] = None,
+    cross_seed: Annotated[
+        bool | None,
+        Query(description="true: only cross-seeds matched to arr-grabbed torrents (SPEC 5.6); false: others"),
+    ] = None,
 ) -> Page[TorrentOut]:
     stmt = select(models.Torrent).order_by(func.lower(models.Torrent.name), models.Torrent.hash)
     if hash is not None:
@@ -316,6 +321,9 @@ def list_torrents(
         stmt = stmt.where(models.Torrent.superseded.is_(superseded))
     if arr_only:
         stmt = stmt.where(models.Torrent.headline_reason != "not_grabbed_by_arr")
+    if cross_seed is not None:
+        n_parents = func.json_array_length(models.Torrent.cross_seed_parents)
+        stmt = stmt.where(n_parents > 0 if cross_seed else n_parents == 0)
     if q:
         stmt = stmt.where(models.Torrent.name.ilike(f"%{_like(q)}%", escape="\\"))
     rows, total = page(db, stmt, page_no, page_size)
@@ -483,8 +491,9 @@ def list_candidates(
         if keys
         else {}
     )
+    group = group_rows(db, rows)
     return Page[CandidateOut](
-        items=[candidate_out(r, names, torrents) for r in rows], total=total, page=page_no, page_size=page_size
+        items=[candidate_out(r, names, torrents, group) for r in rows], total=total, page=page_no, page_size=page_size
     )
 
 
@@ -544,6 +553,7 @@ def list_audit(
     since: datetime | None = None,
     until: datetime | None = None,
     include_dry_run: bool = True,
+    group: Annotated[str | None, Query(max_length=160, description="data group id (SPEC 5.6 X10)")] = None,
 ) -> Page[AuditOut]:
     stmt = select(models.AuditEntry).order_by(models.AuditEntry.id.desc())
     if event:
@@ -559,6 +569,8 @@ def list_audit(
             stmt = stmt.where(col >= value if op == "ge" else col <= value)
     if not include_dry_run:
         stmt = stmt.where(models.AuditEntry.dry_run.is_(False))
+    if group:
+        stmt = stmt.where(models.AuditEntry.group == group)
     rows, total = page(db, stmt, page_no, page_size)
     return Page[AuditOut](items=[audit_out(r) for r in rows], total=total, page=page_no, page_size=page_size)
 

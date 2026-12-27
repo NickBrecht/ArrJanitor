@@ -133,6 +133,9 @@ class CandidateDecision:
     # SPEC 5.6 X9 (Policy.clean_cross_seeds only): other torrents (any client) whose data overlaps or may be linked
     # to this one and that must be removed in the same run for this torrent's data to be deleted, sorted
     data_group: tuple[TorrentKey, ...] = ()
+    # SPEC 5.6 X9: the members of data_group that are not yet eligible by their own rules (the group waits for
+    # them), sorted; empty when the group does not wait. Members waiting only for the group are not listed.
+    group_waiting_for: tuple[TorrentKey, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

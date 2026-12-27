@@ -4,7 +4,7 @@ Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`); the
 equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in `docs/SPEC.md` section 8 ("API
 stability"), the database migration policy in section 3.
 
-## Unreleased (2.0.0-rc.2)
+## 2.0.0-rc.2 - 2026-12-27
 
 ### Added
 
@@ -15,7 +15,10 @@ stability"), the database migration policy in section 3.
   if the same release becomes current again, the cross-seed is kept. Torrents that hold the same data are removed
   together, so the space is actually freed (see `docs/SPEC.md` 5.6). With the setting off nothing changes.
 - API: `clean_cross_seeds` setting; `is_cross_seed` and `cross_seed_parents` on candidates and torrents;
-  `GET /candidates?cross_seed=`. Database migration 0007.
+  `GET /candidates?cross_seed=` and `GET /torrents?cross_seed=`; `data_group` on candidates (the torrents removed
+  together with it, their status and which of them the group waits for); data group ids on action audit entries
+  (`group`, `GET /audit?group=`), a `group_aborted` audit entry naming the cause when a group stops, and
+  `groups` / `groups_aborted` in run stats. Database migrations 0007 and 0008 (applied at start, with a backup).
 
 ## 2.0.0-rc.1 - 2026-12-27
 

@@ -64,6 +64,8 @@ class ScriptedEngine:
         self.CAPABILITIES = frozenset({MEDIA_SERVER_CHECK})  # mirrors the engine module constant
         self.extra: dict[str, dict] = {}  # hash -> CandidateDecision field overrides (dataclasses.replace)
         self.assess_extra: dict[str, dict] = {}  # hash -> TorrentAssessment field overrides
+        self.groups: dict[str, str] = {}  # hash -> PlannedAction.group (SPEC 5.6 X10)
+        self.fail: dict[str, str] = {}  # hash -> error: execute() returns FAILED for it
         self.policies: list = []  # every Policy evaluate() saw
 
     def detect(self, snapshot, now):  # noqa: ANN001, ANN201
@@ -152,19 +154,25 @@ class ScriptedEngine:
                         reclaimable_bytes=d.reclaimable_bytes,
                         rule_id=d.rule_id,
                         superseded_at=d.assessment.superseded_at,
+                        group=self.groups.get(key[1]),
                     )
                 )
         return ActionPlan(tuple(actions), tuple(deferred))
 
     def execute(self, plan, adapters, *, dry_run, clock):  # noqa: ANN001, ANN201
         self.calls.append(f"execute:dry_run={dry_run}")
-        out, dead = [], set()
+        out, dead, stopped = [], set(), set()
         for p in plan.actions:
             if dry_run:
                 out.append(ActionResult(p, c.ActionStatus.DRY_RUN, None, 0))
                 continue
-            if p.key[0] in dead:
-                out.append(ActionResult(p, c.ActionStatus.ABORTED, None, 0))
+            if p.key[0] in dead or p.group in stopped:
+                out.append(ActionResult(p, c.ActionStatus.ABORTED, None, 0, "Not attempted"))
+                continue
+            if p.key[1] in self.fail:
+                out.append(ActionResult(p, c.ActionStatus.FAILED, clock(), 0, self.fail[p.key[1]]))
+                if p.group is not None:
+                    stopped.add(p.group)
                 continue
             try:
                 if p.action in (c.RuleAction.REMOVE_WITH_DATA, c.RuleAction.REMOVE_KEEP_DATA):

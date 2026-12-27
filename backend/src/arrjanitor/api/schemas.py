@@ -446,6 +446,25 @@ class RunIn(Model):
     dry_run: bool = False  # true: plan as the current mode would, execute nothing, audit as dry_run
 
 
+class RunGroupMemberOut(Model):
+    client_id: int
+    hash: str
+    name: str
+    action: RuleAction
+    delete_data: bool  # false for a member whose data a later member deletes (SPEC 5.6 X11)
+    result: ActionStatus
+    error: str | None = None
+
+
+class RunGroupOut(Model):
+    """SPEC 5.6 X10/X11: actions planned together because the torrents share data; members in execution order."""
+
+    group: str  # PlannedAction.group; also AuditOut.group of each member's action entry
+    result: str  # "dry_run" | "ok" | "aborted" (a member failed or was not attempted; the rest stopped)
+    cause: str | None = None  # for "aborted": the first member that failed and why
+    members: list[RunGroupMemberOut]
+
+
 class RunStats(Model):
     torrents_seen: int = 0
     arr_grabbed: int = 0  # torrents whose hash was grabbed by an enabled instance
@@ -462,6 +481,8 @@ class RunStats(Model):
     evaluated: bool = True
     kept_by_media_server: int = 0  # arr says replaced, a media server still lists it (headline still_in_media_server)
     waiting_for_indexing: int = 0  # eligible data-deleting candidates held back by FILE_LISTS_INCOMPLETE (SPEC 4.4)
+    groups: list[RunGroupOut] = []  # data groups this run executed or dry-ran (SPEC 5.6), in plan order
+    groups_aborted: int = 0
 
 
 class SourceFailureOut(Model):
@@ -573,6 +594,20 @@ class ApprovalRevokedOut(Model):
     to_action: RuleAction | None  # more destructive action it would now take
 
 
+class DataGroupMemberOut(Model):
+    """SPEC 5.6 X9: another torrent whose data must be removed in the same run as this candidate's."""
+
+    client_id: int
+    client_name: str
+    hash: str
+    name: str  # candidate or snapshot name; "" when neither is known any more
+    candidate_id: int | None  # null when the member is not a candidate (not superseded)
+    status: CandidateStatus | None  # the member's candidate status; null when it is not a candidate
+    eligible_at: datetime | None  # the member's own estimate
+    waits_for: bool  # the group waits for this member to meet its own rules
+    present: bool  # in the latest snapshot of its client
+
+
 class SharedTorrentRef(Model):
     client_id: int
     client_name: str
@@ -609,6 +644,9 @@ class CandidateOut(Model):
     approval_revoked: ApprovalRevokedOut | None = None
     is_cross_seed: bool = False  # not grabbed by an arr; matched to arr-grabbed torrents (SPEC 5.6)
     cross_seed_parents: list[CrossSeedParentOut] = []  # the parents that prove (or block) it
+    # SPEC 5.6 X9 (clean_cross_seeds only): the other torrents removed together with this one, as decided by the
+    # engine in the last evaluated run; [] when the candidate is not part of a data group
+    data_group: list[DataGroupMemberOut] = []
     # latest torrent snapshot values; null when unknown or the torrent is no longer in the client
     seeding_time_s: int | None
     ratio: float | None
@@ -677,6 +715,7 @@ class AuditEvent(StrEnum):
     ACTION = "action"  # executed/dry-run action; result = ActionStatus
     USER_DECISION = "user_decision"  # approve/skip/exclude/reset; details {verb}
     CONFIG_CHANGED = "config_changed"  # details {entity, id, fields:[names]} - never values of secrets
+    GROUP_ABORTED = "group_aborted"  # a data group stopped after a member failed; details {group, cause, members}
     AUTH = "auth"  # setup, login ok/failed, logout, password change/CLI reset (actor "cli"), api key regenerated
 
 
@@ -700,6 +739,7 @@ class AuditOut(Model):
     reasons: list[ReasonOut]
     message: str
     details: dict[str, Any]
+    group: str | None = None  # data group id for action / group_aborted entries (SPEC 5.6 X10)
 
 
 # --------------------------------------------------------------------------------------- dashboard

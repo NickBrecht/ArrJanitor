@@ -1,6 +1,17 @@
 {
   "components": {
     "schemas": {
+      "ActionStatus": {
+        "enum": [
+          "ok",
+          "failed",
+          "dry_run",
+          "gone",
+          "aborted"
+        ],
+        "title": "ActionStatus",
+        "type": "string"
+      },
       "ApiKeyOut": {
         "additionalProperties": false,
         "properties": {
@@ -68,6 +79,7 @@
           "action",
           "user_decision",
           "config_changed",
+          "group_aborted",
           "auth"
         ],
         "title": "AuditEvent",
@@ -134,6 +146,17 @@
           },
           "event": {
             "$ref": "#/components/schemas/AuditEvent"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "hash": {
             "anyOf": [
@@ -472,6 +495,14 @@
               "$ref": "#/components/schemas/CrossSeedParentOut"
             },
             "title": "Cross Seed Parents",
+            "type": "array"
+          },
+          "data_group": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DataGroupMemberOut"
+            },
+            "title": "Data Group",
             "type": "array"
           },
           "decided_at": {
@@ -1318,6 +1349,82 @@
           "sources"
         ],
         "title": "DashboardOut",
+        "type": "object"
+      },
+      "DataGroupMemberOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.6 X9: another torrent whose data must be removed in the same run as this candidate's.",
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "eligible_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible At"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waits_for": {
+            "title": "Waits For",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "hash",
+          "name",
+          "candidate_id",
+          "status",
+          "eligible_at",
+          "waits_for",
+          "present"
+        ],
+        "title": "DataGroupMemberOut",
         "type": "object"
       },
       "DecisionStatus": {
@@ -2922,6 +3029,93 @@
         "title": "RulePatch",
         "type": "object"
       },
+      "RunGroupMemberOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RuleAction"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "delete_data": {
+            "title": "Delete Data",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ActionStatus"
+          }
+        },
+        "required": [
+          "client_id",
+          "hash",
+          "name",
+          "action",
+          "delete_data",
+          "result"
+        ],
+        "title": "RunGroupMemberOut",
+        "type": "object"
+      },
+      "RunGroupOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.6 X10/X11: actions planned together because the torrents share data; members in execution order.",
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/RunGroupMemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "result",
+          "members"
+        ],
+        "title": "RunGroupOut",
+        "type": "object"
+      },
       "RunIn": {
         "additionalProperties": false,
         "properties": {
@@ -3055,6 +3249,19 @@
             "default": true,
             "title": "Evaluated",
             "type": "boolean"
+          },
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RunGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "groups_aborted": {
+            "default": 0,
+            "title": "Groups Aborted",
+            "type": "integer"
           },
           "kept_by_media_server": {
             "default": 0,
@@ -3777,7 +3984,7 @@
   "info": {
     "description": "Removes superseded Sonarr/Radarr torrents once private-tracker rules allow it.",
     "title": "ArrJanitor",
-    "version": "2.0.0-rc.1"
+    "version": "2.0.0-rc.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3904,6 +4111,25 @@
               "default": true,
               "title": "Include Dry Run",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "data group id (SPEC 5.6 X10)",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "data group id (SPEC 5.6 X10)",
+              "title": "Group"
             }
           }
         ],
@@ -8714,6 +8940,24 @@
               ],
               "description": "headline reason, e.g. still_in_media_server (kept by a media server)",
               "title": "Reason"
+            }
+          },
+          {
+            "description": "true: only cross-seeds matched to arr-grabbed torrents (SPEC 5.6); false: others",
+            "in": "query",
+            "name": "cross_seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: only cross-seeds matched to arr-grabbed torrents (SPEC 5.6); false: others",
+              "title": "Cross Seed"
             }
           }
         ],

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session, object_session
 from sqlalchemy.sql import Select
 
@@ -125,6 +125,52 @@ def _parents_out(parents: list | None, names: dict[int, str]) -> list[dict]:
     return [{**p, "client_name": names.get(p["client_id"], "")} for p in parents or ()]
 
 
+GroupRows = tuple[dict[tuple[int, str], models.Candidate], dict[tuple[int, str], models.Torrent]]
+
+
+def group_rows(db: Session, rows: list[models.Candidate]) -> GroupRows:
+    """Candidates and snapshot rows of every data-group member of ``rows``, in two queries (SPEC 5.6 X9)."""
+    keys = sorted({(int(k[0]), str(k[1])) for r in rows for k in r.data_group or ()})
+    if not keys:
+        return {}, {}
+    cands = {
+        (x.client_id, x.hash): x
+        for x in db.scalars(
+            select(models.Candidate).where(tuple_(models.Candidate.client_id, models.Candidate.hash).in_(keys))
+        )
+    }
+    torrents = {
+        (t.client_id, t.hash): t
+        for t in db.scalars(
+            select(models.Torrent).where(tuple_(models.Torrent.client_id, models.Torrent.hash).in_(keys))
+        )
+    }
+    return cands, torrents
+
+
+def _group_out(r: models.Candidate, names: dict[int, str], rows: GroupRows) -> list[dict]:
+    cands, torrents = rows
+    waits = {(int(k[0]), str(k[1])) for k in r.group_waiting_for or ()}
+    out = []
+    for k in r.data_group or ():
+        key = (int(k[0]), str(k[1]))
+        cand, t = cands.get(key), torrents.get(key)
+        out.append(
+            {
+                "client_id": key[0],
+                "client_name": names.get(key[0], ""),
+                "hash": key[1],
+                "name": cand.name if cand is not None else (t.name if t is not None else ""),
+                "candidate_id": cand.id if cand is not None else None,
+                "status": cand.status if cand is not None else None,
+                "eligible_at": cand.eligible_at if cand is not None else None,
+                "waits_for": key in waits,
+                "present": t is not None,
+            }
+        )
+    return out
+
+
 def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | None) -> TorrentOut:
     return TorrentOut(
         client_id=r.client_id,
@@ -156,14 +202,20 @@ def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | No
 
 
 def candidate_out(
-    r: models.Candidate, names: dict[int, str], torrents: dict[tuple[int, str], models.Torrent] | None = None
+    r: models.Candidate,
+    names: dict[int, str],
+    torrents: dict[tuple[int, str], models.Torrent] | None = None,
+    group: GroupRows | None = None,
 ) -> CandidateOut:
-    """``torrents``: preloaded snapshot rows for list endpoints; looked up one by one when omitted."""
+    """``torrents`` / ``group``: preloaded snapshot rows and data-group rows (``group_rows``) for list endpoints;
+    looked up for this candidate when omitted."""
+    session = object_session(r)
     if torrents is None:
-        session = object_session(r)
         t = session.get(models.Torrent, (r.client_id, r.hash)) if session is not None else None
     else:
         t = torrents.get((r.client_id, r.hash))
+    if group is None:
+        group = group_rows(session, [r]) if session is not None and r.data_group else ({}, {})
     return CandidateOut(
         seeding_time_s=t.seeding_time_s if t else None,
         ratio=t.ratio if t else None,
@@ -191,6 +243,7 @@ def candidate_out(
         approval_revoked=r.approval_revoked,
         is_cross_seed=bool(r.cross_seed_parents),
         cross_seed_parents=_parents_out(r.cross_seed_parents, names),
+        data_group=_group_out(r, names, group),
         media_server_checks=r.media_server_checks or [],
         shares_data_with_other_clients=[
             {"client_id": cid, "client_name": names.get(cid, ""), "hash": h}
@@ -229,6 +282,7 @@ def audit_out(r: models.AuditEntry) -> AuditOut:
         reasons=r.reasons or [],
         message=r.message,
         details=r.details or {},
+        group=r.group,
     )
 
 

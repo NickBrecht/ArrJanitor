@@ -18,7 +18,7 @@ ROOT = BACKEND.parent
 def test_package_and_display_versions_agree() -> None:
     assert tomllib.loads((BACKEND / "pyproject.toml").read_text())["project"]["version"] == __version__
     assert str(Version(__version__)) == __version__  # already normalised PEP 440
-    assert Version(DISPLAY_VERSION) == Version(__version__)  # 2.0.0-rc.1 == 2.0.0rc1
+    assert Version(DISPLAY_VERSION) == Version(__version__)  # 2.0.0-rc.2 == 2.0.0rc2
 
 
 def test_api_and_openapi_report_the_display_version(client) -> None:  # noqa: ANN001
@@ -31,3 +31,11 @@ def test_frontend_package_version() -> None:
     if version == "0.0.0":
         pytest.skip("frontend/package.json not versioned yet (set it to DISPLAY_VERSION)")
     assert version == DISPLAY_VERSION
+
+
+def test_unraid_template_and_changelog_name_the_version() -> None:
+    xml = (ROOT / "unraid/arrjanitor.xml").read_text()
+    assert f"<Repository>ghcr.io/nickbrecht/arrjanitor:{DISPLAY_VERSION}</Repository>" in xml
+    assert f"### {DISPLAY_VERSION} (" in xml.split("<Changes>", 1)[1]
+    headings = [x for x in (ROOT / "CHANGELOG.md").read_text().splitlines() if x.startswith("## ")]
+    assert headings[0].startswith(f"## {DISPLAY_VERSION} - ")

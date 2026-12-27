@@ -254,6 +254,8 @@ class Candidate(Base):
     # {at, from_action, to_action} when a run returned an approval to pending (SPEC 6.6); cleared by owner verbs
     approval_revoked: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     cross_seed_parents: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 5.6, as Torrent
+    data_group: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 5.6 X9: [[client_id, hash]] others
+    group_waiting_for: Mapped[list[Any]] = mapped_column(JSON, default=list)  # members the group waits for
     action_tag: Mapped[str | None] = mapped_column(String(64))
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
@@ -271,7 +273,7 @@ class Candidate(Base):
 
 class AuditEntry(Base):
     __tablename__ = "audit_log"
-    __table_args__ = (Index("ix_audit_ts", "ts"), Index("ix_audit_hash", "hash"))
+    __table_args__ = (Index("ix_audit_ts", "ts"), Index("ix_audit_hash", "hash"), Index("ix_audit_group", "group"))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(default=utcnow)
     run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
@@ -291,3 +293,4 @@ class AuditEntry(Base):
     reasons: Mapped[list[Any]] = mapped_column(JSON, default=list)
     message: Mapped[str] = mapped_column(Text)
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    group: Mapped[str | None] = mapped_column(String(160))  # SPEC 5.6 X10 data group id (PlannedAction.group)

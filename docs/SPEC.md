@@ -1,6 +1,6 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.0.0-rc.1, 2026-12-27. This document is the source of requirements for ArrJanitor v2; user-visible changes
+Status: 2.0.0-rc.2, 2026-12-27. This document is the source of requirements for ArrJanitor v2; user-visible changes
 are listed in `CHANGELOG.md`.
 This document plus the committed code it points to is the contract. Where code and prose disagree, the
 **code in `backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the
@@ -83,7 +83,7 @@ existing DB to a newer revision the file is copied to `/config/backups/arrjanito
 Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 **Migration policy (from 2.0.0-rc.1).**
-- Alembic revisions in `db/migrations/versions/` (0001-0007 today), applied forward to head at every start,
+- Alembic revisions in `db/migrations/versions/` (0001-0008 today), applied forward to head at every start,
   in one transaction per revision. The pre-migration copy above is made only when an existing database is behind.
 - A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
   deleted; every schema change is a new revision on top of head. One head only (no branches).
@@ -114,9 +114,9 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `torrent` | latest snapshot per (client_id, hash) | client fields + `tracker_hosts`, `arr_instance_ids`, `superseded`, `superseded_at`, `headline_reason`, `reasons`, `cross_seed_parents` JSON (0007), file-list cache `files`, `file_sizes`, `files_for_name`, `files_for_size`, `files_fetched_at` (4.4, migration 0004) |
 | `arr_history_state` | incremental history blob per arr instance (4.5) | `instance_id` PK (cascade), `blob`, `updated_at` |
 | `cross_seed_link` | cross-seed -> parent links (5.6 X6, migration 0007) | PK (`child_client_id`, `child_hash`, `parent_client_id`, `parent_hash`); `parent_name`, `parent_size`, `parent_files` / `parent_file_sizes` JSON, `parent_instance_ids` / `parent_media` JSON, `parent_superseded`, `parent_superseded_at`, `parent_last_seen_at`, `created_at`, `updated_at`; child/parent client FKs cascade |
-| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
+| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
-| `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details` |
+| `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
 Seeded on first start: all settings defaults, a random 32-hex `api_key`, and the default rule:
 min seed time 336 h (14 days), min ratio 1.0, requirement `any`, grace 96 h (legacy's 4 days),
@@ -493,7 +493,9 @@ a media file of the not-grabbed torrent.
      the same data to meet their own rules, so the data can be deleted together") instead of removing it without
      data: removing it alone would leave data that no torrent references any more. If any blocking member is not a
      candidate (still current, excluded, not proven), the data stays anyway and 6.4 applies (keep data / skip).
-  `CandidateDecision.data_group` lists the blocking members. Policy `skip` never blocks a whole-group removal:
+  `CandidateDecision.data_group` lists the blocking members and `CandidateDecision.group_waiting_for` the members
+  that are not yet eligible by their own rules (the ones the group waits for; members waiting only for the group are
+  not listed). Policy `skip` never blocks a whole-group removal:
   after it nothing shares the data any more.
 - **X10 Planning a group.** `plan` treats the eligible members of one data group as a unit: all of them are planned
   (consecutive, cross-seeds first, arr-grabbed torrents last, same `PlannedAction.group`) or none. If a member is not
@@ -502,13 +504,23 @@ a media file of the not-grabbed torrent.
   remaining cap is deferred (`CAP_REACHED`); a group larger than `max_actions_per_run` is deferred with a message
   naming the group size, so the user can raise the cap. Approval scope (6.6) applies per member.
 - **X11 Executing a group.** Members run in plan order. If one returns FAILED or ABORTED, the remaining members of
-  the same group are ABORTED (not attempted); the next run re-evaluates with whatever is left. Arr-grabbed torrents
+  the same group are ABORTED (not attempted); the next run re-evaluates with whatever is left. A member held back
+  before execution (4.4 file lists still indexing) holds back the whole group. Every member's `action` audit entry
+  carries the group id (`AuditOut.group`, `details.group`); a group that stopped writes one `group_aborted` entry
+  (result `aborted`, identity of the member that failed first, `details {group, cause {client_id, hash, name,
+  result, error}, members}`). `RunStats.groups` lists each executed or dry-run group (`group`, `result` `dry_run` |
+  `ok` | `aborted`, `cause`, `members` in execution order with their result) and `RunStats.groups_aborted` counts
+  the stopped ones. Arr-grabbed torrents
   run last because cross-seed tools link to the original's files: a failure part-way leaves the original intact.
 - **X12 Hand removal and restarts.** Links persist in the database, so a cross-seed waiting on its tracker stays a
   candidate across runs and restarts after its parent is gone (D38). If the parent was removed by hand before
   ArrJanitor ever saw it superseded, the link stored while it was current lets X7 re-verify it from history.
 - **X13 API.** `CandidateOut`/`TorrentOut`: `is_cross_seed` (non-empty parents) and `cross_seed_parents`
-  (`[{client_id, client_name, hash, name, present, superseded}]`); `GET /candidates?cross_seed=true|false`.
+  (`[{client_id, client_name, hash, name, present, superseded}]`); `GET /candidates?cross_seed=true|false` and
+  `GET /torrents?cross_seed=true|false`. `CandidateOut.data_group`: the engine's members from the last evaluated
+  run, `[{client_id, client_name, hash, name, candidate_id, status, eligible_at, waits_for, present}]`
+  (`candidate_id`/`status` null for a member that is not a candidate; `waits_for` from `group_waiting_for`); cleared
+  when the candidate is no longer superseded. `GET /audit?group=<id>` lists one group's entries.
   `SettingsOut/SettingsPatch.clean_cross_seeds`. The API stays additive (8).
 - **X14 Cost.** One pass builds an index from file key -> grabbed torrents over every grabbed torrent's media files
   (plus persisted parents); each not-grabbed torrent then does one lookup per media file. Time and memory are

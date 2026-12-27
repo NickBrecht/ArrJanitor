@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>ArrJanitor</Name>
-  <Repository>ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1</Repository>
+  <Repository>ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.2</Repository>
   <Registry>https://github.com/NickBrecht/ArrJanitor/pkgs/container/arrjanitor</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -11,6 +11,8 @@
   <Project>https://github.com/NickBrecht/ArrJanitor</Project>
   <Overview>ArrJanitor removes torrents that Sonarr or Radarr have upgraded (superseded) from your download client, but only once your private-tracker seeding rules allow it: minimum seed time, minimum ratio and a grace period counted from the moment the torrent was replaced. Season packs are kept while any episode still uses them, and cross-seeded data is never deleted out from under another torrent. Starts in report-only mode, so nothing is removed until you choose manual approval or automatic mode. Supports any number of Sonarr/Radarr instances and Deluge, qBittorrent and Transmission clients. Web UI and REST API on port 8484; all state lives in /config. Optional Plex check: a torrent is never removed while Plex still lists a file that came from it. First start: the one-time setup token is printed in the container log and stored in /config/setup-token.</Overview>
   <Changes>
+### 2.0.0-rc.2 (2026-12-27)
+Optional cleanup of superseded cross-seeds (setting Clean up cross-seeds, off by default); torrents that share data are removed together. Database migrations 0007 and 0008 run at the first start, with a backup. Pinned to this release candidate. See CHANGELOG.md.
 ### 2.0.0-rc.1 (2026-12-27)
 First release candidate of ArrJanitor v2 (a rewrite; v1 settings are not imported). Pinned to this release candidate: pre-releases are never tagged latest. See CHANGELOG.md.
   </Changes>
