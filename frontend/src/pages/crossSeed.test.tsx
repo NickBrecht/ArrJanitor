@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CrossSeedBadge } from '../components/ui'
 import { RouterProvider } from '../lib/router'
 import { render } from '../test/render'
-import { CrossSeedParents, DataGroup } from './CandidateDetail'
+import { CrossSeedParents, DataGroup, LinkedCopies } from './CandidateDetail'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -60,5 +60,21 @@ describe('data group in the detail (CandidateOut.data_group)', () => {
     const empty = await render(<RouterProvider><DataGroup c={{ ...self, reasons: [], data_group: [] }} /></RouterProvider>)
     expect(empty.container.textContent).toBe('')
     await empty.unmount()
+  })
+})
+
+describe('linked-copy callout in the detail (D4)', () => {
+  const X = 'ef'.repeat(20)
+  const c = {
+    client_id: 1, client_name: 'Deluge', delete_data: true, reclaimable_uncertain: false, possible_linked_copies: [X], shares_data_with: [], shares_data_with_other_clients: [], reasons: [], planned_action: 'remove_with_data' as const,
+    data_group: [{ client_id: 1, client_name: 'Deluge', hash: X, name: 'Kestrel.Falls.2022-XSEED', candidate_id: 3, status: 'waiting' as const, eligible_at: null, waits_for: false, present: true }],
+  }
+  it('a group member with the setting off says the data is deleted once, never "you declared"', async () => {
+    const { container, unmount } = await render(<RouterProvider><LinkedCopies c={c} hardlinks={false} /></RouterProvider>)
+    expect(container.textContent).toContain('Removed together.')
+    expect(container.textContent).toContain('so the data is deleted once, when the last of them is removed')
+    expect(container.textContent).not.toContain('declared')
+    expect(container.textContent).not.toContain('May not free space')
+    await unmount()
   })
 })

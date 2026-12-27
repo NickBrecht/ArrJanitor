@@ -9,6 +9,7 @@ import { useApp } from '../lib/ctx'
 import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
 import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, allowedVerbs, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP } from '../lib/labels'
 import { pendingRevocation, revocationShort, revocationText } from '../lib/approvalScope'
+import { showMayNotFree } from '../lib/dataNotes'
 import { useSearchParam } from '../lib/ctx'
 import { Link } from '../lib/router'
 import { useApi } from '../lib/useApi'
@@ -65,6 +66,7 @@ export function CandidatesPage() {
   }, [search, qParam, setQParam])
 
   const clients = useApi(() => api.clients.list(), [])
+  const hardlinks = useApi(() => api.settings.get(), []).data?.cross_seeds_use_hardlinks ?? null
   const rules = useApi(() => api.rules.list(), [])
   const q = useApi(
     () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length ? statuses : undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order, cross_seed: crossSeed }),
@@ -307,7 +309,7 @@ export function CandidatesPage() {
                             <td data-label="Size" className="num">
                               {formatBytes(c.size_bytes)}
                               {c.size_bytes !== c.reclaimable_bytes && <div className="small muted">{formatBytes(c.reclaimable_bytes)} freed</div>}
-                              {c.reclaimable_uncertain && (
+                              {showMayNotFree(c, hardlinks) && (
                                 <div>
                                   <Badge tone="warn" title={MAY_NOT_FREE_HELP}>May not free space</Badge>
                                 </div>

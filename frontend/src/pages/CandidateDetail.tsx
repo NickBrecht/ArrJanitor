@@ -13,6 +13,7 @@ import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { eligibility } from '../lib/eligibility'
 import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
+import { linkedCopyNote, sharingNote, showMayNotFree, type NoteInput } from '../lib/dataNotes'
 
 interface Extra {
   rule: Rule | null
@@ -78,6 +79,9 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
 function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extra: Extra | undefined; extraLoading: boolean }) {
   const [copied, setCopied] = useState(false)
   const revocation = pendingRevocation(c)
+  // The hardlinks setting decides how linked copies are worded (SPEC 6.4); null while loading or unreadable.
+  const settings = useApi(() => api.settings.get(), [])
+  const hardlinks = settings.data?.cross_seeds_use_hardlinks ?? null
   const replaced = c.media.filter((m) => m.status === 'replaced').length
   const copy = () => {
     void navigator.clipboard?.writeText(c.hash).then(() => {
@@ -133,7 +137,7 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         <dd>
           {formatBytes(c.size_bytes)}
           {c.reclaimable_bytes !== c.size_bytes && <span className="muted"> · {formatBytes(c.reclaimable_bytes)} would be freed</span>}
-          {c.reclaimable_uncertain && (
+          {showMayNotFree(c, hardlinks) && (
             <>
               {' '}
               <Badge tone="warn" title={MAY_NOT_FREE_HELP}>May not free space</Badge>
@@ -225,19 +229,19 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
           </li>
         ))}
       </ul>
-      {(c.shares_data_with.length > 0 || c.shares_data_with_other_clients.length > 0) && (
-        <Callout tone="warn" title="Cross-seed.">
-          Shares data with{' '}
+      {sharingNote(c) && (
+        <Callout tone="info" title="Shares data.">
+          Uses the same files as{' '}
           {[
             c.shares_data_with.length ? `${plural(c.shares_data_with.length, 'torrent')} in ${c.client_name} (${c.shares_data_with.map(shortHash).join(', ')})` : '',
             ...c.shares_data_with_other_clients.map((s) => `${shortHash(s.hash)} in ${s.client_name}`),
           ]
             .filter(Boolean)
             .join('; ')}
-          {c.delete_data ? '. They are removed together in one run, so the data is deleted once.' : '. The data is kept or the torrent is skipped, per the cross-seed policy.'}
+          . {sharingNote(c)}
         </Callout>
       )}
-      {c.possible_linked_copies.length > 0 && <LinkedCopies c={c} />}
+      <LinkedCopies c={c} hardlinks={hardlinks} />
       <DataGroup c={c} />
     </div>
   )
@@ -378,35 +382,26 @@ function Requirements({ c, extra }: { c: Candidate; extra: Extra | undefined }) 
   )
 }
 
-/** SPEC 6.4: same files in another folder of the same client; link type (symlink/hardlink/copy) is not visible. */
-function LinkedCopies({ c }: { c: Candidate }) {
-  const n = c.possible_linked_copies.length
-  const list = (
-    <>
-      {plural(n, 'other torrent')} in {c.client_name}{' '}
-      {c.possible_linked_copies.map((h, i) => (
+/** SPEC 6.4 possible linked copies, worded from the API fields and the hardlinks setting (lib/dataNotes). */
+export function LinkedCopies({ c, hardlinks }: { c: NoteInput & Pick<Candidate, 'client_name'>; hardlinks: boolean | null }) {
+  const note = linkedCopyNote(c, hardlinks)
+  if (!note) return null
+  return (
+    <Callout tone={note.tone} title={note.title}>
+      {plural(note.hashes.length, 'other torrent')} in {c.client_name}{' '}
+      {note.hashes.map((h, i) => (
         <span key={h}>
           {i > 0 && ', '}
           <code title={h}>{shortHash(h)}</code>
         </span>
-      ))}
-    </>
-  )
-  const kept = c.reasons.some((r) => r.code === 'possible_linked_copy')
-  if (c.delete_data)
-    return (
-      <Callout tone="warn" title="May not free space.">
-        {list} {n === 1 ? 'has' : 'have'} the same files in another folder. You declared that your cross-seeds use hardlinks or copies, so the data is deleted; if{' '}
-        {n === 1 ? 'it is a hardlink' : 'they are hardlinks'}, the space is freed only when {n === 1 ? 'that torrent is' : 'those torrents are'} removed too.
-      </Callout>
-    )
-  return (
-    <Callout tone="info" title="Possible linked copy.">
-      {list} {n === 1 ? 'has' : 'have'} the same files in another folder.{' '}
-      {kept
-        ? 'It may be a symlinked cross-seed, so the data is kept and only this torrent is removed (or it is skipped, per the cross-seed policy). '
-        : 'This action does not delete data. '}
-      If your cross-seed tool uses hardlinks or copies, change this in <Link to="/rules">Rules → Global safety</Link>.
+      ))}{' '}
+      {note.text}
+      {note.rulesLink && (
+        <>
+          {' '}
+          <Link to="/rules">Rules → Global safety</Link>.
+        </>
+      )}
     </Callout>
   )
 }
