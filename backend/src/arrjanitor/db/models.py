@@ -177,6 +177,7 @@ class Torrent(Base):
     files_for_name: Mapped[str | None] = mapped_column(Text)
     files_for_size: Mapped[int | None] = mapped_column(BigInteger)
     files_fetched_at: Mapped[datetime | None]
+    file_list_problem: Mapped[str | None] = mapped_column(Text)  # SPEC 4.4: last fetch gave an unusable list (0009)
     category: Mapped[str | None] = mapped_column(String(255))
     tags: Mapped[list[Any]] = mapped_column(JSON, default=list)
     arr_instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
@@ -189,6 +190,24 @@ class Torrent(Base):
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+
+
+class RetiredTorrent(Base):
+    """SPEC 6.4b: the last-seen torrents of a download client removed from ArrJanitor, kept for
+    RETIRED_TORRENT_DAYS as possible users of data (migration 0009). No FK: the client row is gone."""
+
+    __tablename__ = "retired_torrent"
+    former_client_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_name: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    save_path: Mapped[str] = mapped_column(Text)
+    content_path: Mapped[str] = mapped_column(Text)
+    files: Mapped[list[Any] | None] = mapped_column(JSON)  # only a list that was valid for name + size
+    file_sizes: Mapped[list[Any] | None] = mapped_column(JSON)
+    last_seen_at: Mapped[datetime]
+    retired_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class CrossSeedLink(Base):
@@ -256,6 +275,8 @@ class Candidate(Base):
     cross_seed_parents: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 5.6, as Torrent
     data_group: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 5.6 X9: [[client_id, hash]] others
     group_waiting_for: Mapped[list[Any]] = mapped_column(JSON, default=list)  # members the group waits for
+    # SPEC 6.4b: [{client_id, client_name, hash, name, reason}] torrents of unread clients that may use the data
+    shares_data_with_unread: Mapped[list[Any]] = mapped_column(JSON, default=list)
     action_tag: Mapped[str | None] = mapped_column(String(64))
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)

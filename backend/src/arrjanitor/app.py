@@ -24,7 +24,7 @@ from .api.routes import auth, core, docs, settings, sources, system
 from .api.schemas import ErrorResponse
 from .auth.ratelimit import FailureLog, LoginLimiter
 from .config import EnvConfig, get_env_config
-from .db.session import make_engine, make_sessionmaker, migrate
+from .db.session import DatabaseDamagedError, make_engine, make_sessionmaker, migrate
 from .fsperms import harden_config_dir
 from .scheduler import scheduler_loop
 from .services.bootstrap import seed_defaults
@@ -53,8 +53,15 @@ def create_app(
     async def lifespan(app: FastAPI):  # noqa: ANN202
         harden_config_dir(env.config_dir)
         env.config_dir.mkdir(parents=True, exist_ok=True)
-        engine = make_engine(env.db_path)
-        app.state.db_revision = migrate(engine, backup_dir=env.backup_dir)
+        migration_engine = make_engine(env.db_path)
+        try:
+            app.state.db_revision = migrate(migration_engine, backup_dir=env.backup_dir)
+        except DatabaseDamagedError as exc:
+            log.error("%s", exc)
+            raise
+        finally:
+            migration_engine.dispose()
+        engine = make_engine(env.db_path)  # serving engine: no connection left over from the migration
         app.state.sessionmaker = make_sessionmaker(engine)
         with app.state.sessionmaker() as session:
             seed_defaults(session)

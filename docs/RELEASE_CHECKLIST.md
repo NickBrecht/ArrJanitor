@@ -1,4 +1,15 @@
-# Release checklist: 2.0.0-rc.1
+# Release checklist: 2.0.0-rc.2 (and 2.0.0-rc.1 below)
+
+## 2.0.0-rc.2 additions
+
+| Item | Status | Notes |
+|---|---|---|
+| Version 2.0.0-rc.2 everywhere | done | `tests/api/test_version.py` (package, `/health`, OpenAPI, `frontend/package.json`, Unraid Repository tag + Changes, CHANGELOG heading). |
+| Database safety (SPEC 3) | open | `tests/api/test_db_safety.py` passes; `docker/dev/upgrade-world-test.sh <previous release image> <rc.2 image>` must PASS (same results, `reset-password` while serving the just-migrated database, `integrity_check` ok); run it from the rc.1 image too. |
+| Cross-seed e2e | open | `backend/tests/e2e/test_cross_seeds.py` in the in-image e2e run, alongside the existing e2e files. |
+| Scale | open | Scale world with `clean_cross_seeds` off and on (budget: scan time +10 % of rc.1 off; engine +24 % on accepted). |
+| Migrations 0007-0009 | done | Upgrade test from the previous head with data (`tests/api/test_app.py`). |
+
 
 Status 2026-12-27 at `5ee996c`: **done**, **partial** or **open**. Release candidate signed off (security review 3d,
 image smoke test, in-image e2e). Section 3 is the source of the known-limitations lists in `CHANGELOG.md` and

@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import ModuleType
 from typing import Any
 
@@ -121,13 +121,23 @@ class _FetchError(Exception):
 FILE_FETCH_BATCH_MAX = FILE_FETCH_MAX_HASHES  # SPEC 4.4: never more hashes per fetch_files call
 
 
+def _sizes(values: list[Any] | tuple[Any, ...]) -> tuple[int | None, ...]:
+    """Stored/cached sizes back to the contract form; None (no usable size, SPEC 4.4) stays None."""
+    return tuple(None if x is None else int(x) for x in values)
+
+
 def _apply_files(cs: c.ClientSnapshot, got: dict[str, c.TorrentFiles], gone: set[str]) -> c.ClientSnapshot:
     torrents = []
     for t in cs.torrents:
         if t.hash in gone:  # removed from the client between listing and fetch: not part of this run
             continue
         f = got.get(t.hash)
-        torrents.append(dataclasses.replace(t, files=f.files, file_sizes=f.sizes) if f is not None else t)
+        if f is not None and f.problem:  # SPEC 4.4: unusable list -> indexed with no files, refetched every run
+            torrents.append(dataclasses.replace(t, files=(), file_sizes=(), file_list_problem=f.problem))
+        elif f is not None:
+            torrents.append(dataclasses.replace(t, files=f.files, file_sizes=f.sizes))
+        else:
+            torrents.append(t)
     return dataclasses.replace(cs, torrents=tuple(torrents))
 
 
@@ -242,6 +252,118 @@ def _record_groups(
         )
 
 
+def _cached_files(row: models.Torrent) -> tuple[list[Any] | None, list[Any] | None]:
+    """The file list only while it is valid for the row's name + size (SPEC 4.4 cache rule)."""
+    if (
+        row.files is None
+        or row.file_sizes is None
+        or len(row.files) != len(row.file_sizes)
+        or (row.files_for_name, row.files_for_size) != (row.name, row.size_bytes)
+    ):
+        return None, None
+    return list(row.files), list(row.file_sizes)
+
+
+def retire_client_torrents(db: Session, client: models.DownloadClient, now: datetime | None = None) -> int:
+    """SPEC 6.4b: copy a client's last-seen torrents to ``retired_torrent`` before the client row (and with it its
+    snapshot) is deleted. Returns the number kept. The caller commits."""
+    now = now or utcnow()
+    db.query(models.RetiredTorrent).filter(models.RetiredTorrent.former_client_id == client.id).delete()
+    n = 0
+    for t in db.scalars(select(models.Torrent).where(models.Torrent.client_id == client.id)):
+        files, sizes = _cached_files(t)
+        db.add(
+            models.RetiredTorrent(
+                former_client_id=client.id,
+                hash=t.hash,
+                client_name=client.name,
+                name=t.name,
+                size_bytes=t.size_bytes,
+                save_path=t.save_path,
+                content_path=t.content_path,
+                files=files,
+                file_sizes=sizes,
+                last_seen_at=t.last_seen_at,
+                retired_at=now,
+            )
+        )
+        n += 1
+    return n
+
+
+def _stale_info(cid: int, row: models.Torrent | models.RetiredTorrent) -> c.TorrentInfo:
+    """A last-seen torrent of an unread client as TorrentInfo (SPEC 6.4b); retired rows carry no state/stats."""
+    files, sizes = _cached_files(row) if isinstance(row, models.Torrent) else (row.files, row.file_sizes)
+    progress = float(getattr(row, "progress", 1.0))
+    return c.TorrentInfo(
+        client_id=cid,
+        hash=row.hash,
+        name=row.name,
+        save_path=row.save_path,
+        content_path=row.content_path,
+        size_bytes=row.size_bytes,
+        state=_torrent_state(getattr(row, "state", "unknown")),
+        progress=progress,
+        is_complete=progress >= 1.0,
+        added_at=getattr(row, "added_at", None),
+        completed_at=getattr(row, "completed_at", None),
+        seeding_time=None,
+        ratio=getattr(row, "ratio", None),
+        uploaded_bytes=None,
+        trackers=(),
+        category=getattr(row, "category", None),
+        tags=tuple(getattr(row, "tags", None) or ()),
+        files=tuple(files) if files is not None else None,
+        file_sizes=_sizes(sizes) if sizes is not None else None,
+    )
+
+
+def _torrent_state(value: str) -> c.TorrentState:
+    try:
+        return c.TorrentState(value)
+    except ValueError:
+        return c.TorrentState.UNKNOWN
+
+
+def _unread_clients(db: Session, snapshot: c.ScanSnapshot, now: datetime) -> tuple[c.UnreadClient, ...]:
+    """SPEC 6.4b: disabled clients' last-seen torrents, and removed clients' retired torrents (pruned after
+    RETIRED_TORRENT_DAYS). Clients that were read, or failed (the run is partial and executes nothing), are not
+    listed."""
+
+    read = {s.client_id for s in snapshot.clients} | {
+        f.source_id for f in snapshot.failures if f.source_kind == "client"
+    }
+    out: list[c.UnreadClient] = []
+    for client in db.scalars(select(models.DownloadClient).where(models.DownloadClient.enabled.is_(False))):
+        if client.id in read:
+            continue
+        rows = list(db.scalars(select(models.Torrent).where(models.Torrent.client_id == client.id)))
+        if not rows:
+            continue
+        torrents = [_stale_info(client.id, t) for t in sorted(rows, key=lambda r: r.hash)]
+        out.append(
+            c.UnreadClient(client.id, client.name, "disabled", max(r.last_seen_at for r in rows), tuple(torrents))
+        )
+    cutoff = now - timedelta(days=c.RETIRED_TORRENT_DAYS)
+    db.query(models.RetiredTorrent).filter(models.RetiredTorrent.retired_at < cutoff).delete()
+    live = {t.hash for cs in snapshot.clients for t in cs.torrents}
+    retired: dict[int, list[models.RetiredTorrent]] = {}
+    for r in db.scalars(select(models.RetiredTorrent).order_by(models.RetiredTorrent.hash)):
+        if (
+            r.hash in live
+        ):  # seen again in a client that was read (e.g. the client was added back): it speaks for itself
+            db.delete(r)
+            continue
+        retired.setdefault(r.former_client_id, []).append(r)
+    for former, rows in retired.items():
+        cid = -former
+        torrents = [_stale_info(cid, r) for r in rows]
+        out.append(
+            c.UnreadClient(cid, rows[0].client_name, "removed", max(r.last_seen_at for r in rows), tuple(torrents))
+        )
+    return tuple(sorted(out, key=lambda u: u.client_id))
+
+
 def _failed_client(snapshot: c.ScanSnapshot, client_id: int) -> bool:
     return any(f.source_kind == "client" and f.source_id == client_id for f in snapshot.failures)
 
@@ -262,7 +384,7 @@ def _with_cached_files(cs: c.ClientSnapshot, cache: dict[TorrentKey, models.Torr
             or len(row.files) != len(row.file_sizes)
         ):
             return t
-        return dataclasses.replace(t, files=tuple(row.files), file_sizes=tuple(int(x) for x in row.file_sizes))
+        return dataclasses.replace(t, files=tuple(row.files), file_sizes=_sizes(row.file_sizes))
 
     return dataclasses.replace(cs, torrents=tuple(apply(t) for t in cs.torrents))
 
@@ -390,7 +512,7 @@ def _sync_cross_seed_links(
                 if row is not None:
                     row.parent_superseded, row.parent_superseded_at = p.superseded, p.superseded_at
                 continue
-            if parent_t.files is None or parent_t.file_sizes is None:
+            if parent_t.files is None or parent_t.file_sizes is None or parent_t.file_list_problem:
                 continue  # X4: no proof without file lists; nothing to store yet
             if row is None:
                 row = models.CrossSeedLink(
@@ -534,10 +656,13 @@ class RunManager:
                         result="failed",
                         run_id=run_id,
                         message=f"run {run_id} failed: {safe_error(exc)}",
+                        commit=False,
                     )
+                self._finish(db, run_id)
         finally:
             with self._lock:
-                self._running_id = None
+                if self._running_id == run_id:  # never clear a run started after this one finished
+                    self._running_id = None
                 pending = self._pending_apply
             if pending:
                 self.request_apply()
@@ -643,6 +768,14 @@ class RunManager:
         }
         clients = [_with_cached_files(cs, cache) for cs in snapshot.clients]
         snapshot = dataclasses.replace(snapshot, clients=tuple(clients))
+        problems = {
+            (cid, h)
+            for cid, h in db.execute(
+                select(models.Torrent.client_id, models.Torrent.hash).where(
+                    models.Torrent.file_list_problem.is_not(None)
+                )
+            )
+        }
         if all(t.files is not None for cs in clients for t in cs.torrents):
             return snapshot, {}
         first = {a.key for a in self.engine.detect(snapshot, now) if a.superseded}
@@ -653,8 +786,11 @@ class RunManager:
         incomplete: dict[int, tuple[int, int]] = {}
         out: list[c.ClientSnapshot] = []
         for cs in clients:
+            # torrents whose list was unusable last time first (never cached, so they stay indexed every run),
+            # then phase-1-superseded ones
             missing = sorted(
-                (t.hash for t in cs.torrents if t.files is None), key=lambda h: ((cs.client_id, h) not in first, h)
+                (t.hash for t in cs.torrents if t.files is None),
+                key=lambda h: ((cs.client_id, h) not in problems, (cs.client_id, h) not in first, h),
             )
             fetch = getattr(adapters.get(cs.client_id), "fetch_files", None)
             if not missing or fetch is None:  # fetch None: adapter predating SPEC 4.4 (lists files itself)
@@ -773,6 +909,7 @@ class RunManager:
                 now = self.clock()
                 snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
                 pol = configs.policy(db, settings)
+                snapshot = dataclasses.replace(snapshot, unread_clients=_unread_clients(db, snapshot, now))
                 if pol.clean_cross_seeds:  # SPEC 5.6; off = snapshot.cross_seeds stays None (rc.1 behaviour)
                     snapshot = dataclasses.replace(
                         snapshot,
@@ -874,7 +1011,15 @@ class RunManager:
                 details={"stats": run.stats},
                 commit=False,
             )
+            self._finish(db, run_id)
+
+    def _finish(self, db: Session, run_id: int) -> None:
+        """Commit the finished run and free the slot together: once GET /runs/{id} reads it finished, POST /runs is
+        accepted (no 409 window)."""
+        with self._lock:
             db.commit()
+            if self._running_id == run_id:
+                self._running_id = None
 
     # ------------------------------------------------------------------------------------ persist
     def _persist(
@@ -926,7 +1071,17 @@ class RunManager:
                 row.seeding_time_s = int(t.seeding_time.total_seconds()) if t.seeding_time is not None else None
                 row.ratio, row.category, row.tags = t.ratio, t.category, list(t.tags)
                 row.tracker_hosts = list(c.tracker_hosts(t.trackers))
-                if t.files is not None and t.file_sizes is not None and len(t.files) == len(t.file_sizes):
+                if t.file_list_problem:  # SPEC 4.4: shown on the torrent, never cached (refetched next run)
+                    row.file_list_problem = t.file_list_problem
+                    row.files = row.file_sizes = row.files_for_name = row.files_for_size = None
+                elif t.files is not None:
+                    row.file_list_problem = None
+                if (
+                    not t.file_list_problem
+                    and t.files is not None
+                    and t.file_sizes is not None
+                    and len(t.files) == len(t.file_sizes)
+                ):
                     files, sizes = list(t.files), list(t.file_sizes)
                     if (row.files, row.file_sizes, row.files_for_name, row.files_for_size) != (
                         files,
@@ -959,9 +1114,9 @@ class RunManager:
             stats.torrents_seen += len(cs.torrents)
         if not partial and snapshot.cross_seeds is not None:
             _sync_cross_seed_links(db, snapshot, by_key, now)
-        stats.arr_grabbed = sum(
-            1 for a in assessments if a.reasons and a.reasons[0].code is not c.ReasonCode.NOT_GRABBED_BY_ARR
-        )
+        # by the grab check, not the headline: a cross-seed has a headline of its own and its parents' instance ids
+        stats.arr_grabbed = sum(1 for a in assessments if a.instance_ids and not a.cross_seed_parents)
+        stats.cross_seeds = sum(1 for a in assessments if a.cross_seed_parents)
 
         def log_status(
             key: TorrentKey,
@@ -1015,6 +1170,18 @@ class RunManager:
         # --- candidates for superseded torrents
         replacing_titles = _replacing_titles(snapshot, [m for d in dec_by_key.values() for m in d.assessment.media])
         cands = {(x.client_id, x.hash): x for x in db.scalars(select(models.Candidate))}
+        action_audits: dict[TorrentKey, dict[str, Any]] = {}  # written below in execution order
+        unread = {
+            (t.client_id, t.hash): {
+                "client_id": u.client_id,
+                "client_name": u.name,
+                "hash": t.hash,
+                "name": t.name,
+                "reason": u.reason,
+            }
+            for u in snapshot.unread_clients
+            for t in u.torrents
+        }
         for key, d in dec_by_key.items():
             a = d.assessment
             stats.superseded += 1
@@ -1050,6 +1217,9 @@ class RunManager:
             cand.cross_seed_parents = _parents_json(a)
             cand.data_group = [list(k) for k in getattr(d, "data_group", ())]
             cand.group_waiting_for = [list(k) for k in getattr(d, "group_waiting_for", ())]
+            cand.shares_data_with_unread = [
+                unread[tuple(k)] for k in getattr(d, "shares_data_with_unread", ()) if tuple(k) in unread
+            ]
             cand.possible_linked_copies = list(getattr(d, "possible_linked_copies", ()))
             cand.reclaimable_uncertain = bool(getattr(d, "reclaimable_uncertain", False)) and d.delete_data
             cand.instance_ids = list(a.instance_ids)
@@ -1087,8 +1257,7 @@ class RunManager:
                 verb = {c.ActionStatus.DRY_RUN: "would", c.ActionStatus.OK: "did"}.get(
                     res.status, f"{res.status.value}:"
                 )
-                audit(
-                    db,
+                action_audits[key] = dict(
                     actor="system",
                     event="action",
                     result=res.status.value,
@@ -1136,13 +1305,18 @@ class RunManager:
                     note,
                 )
 
+        for r in results:  # action entries in execution order (a group across clients reads in the order it ran)
+            entry = action_audits.pop(r.planned.key, None)
+            if entry is not None:
+                audit(db, **entry)
+                db.flush()  # ids follow execution order
         _record_groups(db, run.id, results, client_names, stats)
 
         # --- existing candidates that are no longer superseded or are gone (clients read OK only)
         for key, cand in cands.items():
             if key in dec_by_key or key[0] not in ok_clients:
                 continue
-            cand.data_group = cand.group_waiting_for = []
+            cand.data_group = cand.group_waiting_for = cand.shares_data_with_unread = []
             prev = CandidateStatus(cand.status)
             new = lifecycle.status_when_not_superseded(prev, key in present)
             if new is not prev:

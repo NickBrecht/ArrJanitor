@@ -108,6 +108,8 @@ def test_group_runs_together_and_is_in_run_results_and_audit(h: Harness) -> None
     h.set_mode("auto")
     run = h.scan()
     assert run["stats"]["groups_aborted"] == 0
+    # the grab check, not the headline: PARENT and SOLO were grabbed, CHILD is a cross-seed, OTHER neither
+    assert (run["stats"]["arr_grabbed"], run["stats"]["cross_seeds"]) == (2, 1)
     (group,) = run["stats"]["groups"]
     assert group["group"] == GROUP and group["result"] == "ok" and group["cause"] is None
     assert [(m["hash"], m["result"]) for m in group["members"]] == [(PARENT, "ok"), (CHILD, "ok")]
@@ -176,3 +178,17 @@ def test_a_held_member_holds_its_whole_group() -> None:
     assert {r.code for r in held.values()} == {c.ReasonCode.FILE_LISTS_INCOMPLETE}
     assert held[(1, PARENT)].message == "still indexing file lists"
     assert "group waits" in held[(2, CHILD)].message
+
+
+def test_action_audit_rows_follow_execution_order(h: Harness) -> None:
+    """The cross-seed runs first here (earlier superseded_at) although it sorts after the original by key."""
+    from datetime import timedelta
+
+    _world(h)
+    h.set_mode("auto")
+    h.engine.assess_extra[CHILD]["superseded_at"] = datetime(2026, 1, 1, tzinfo=UTC) - timedelta(days=30)
+    run = h.scan()
+    order = [m["hash"] for m in run["stats"]["groups"][0]["members"]]
+    assert order == [CHILD, PARENT]
+    rows = sorted(_audit(h, group=GROUP, event="action"), key=lambda a: a["id"])
+    assert [a["hash"] for a in rows] == order

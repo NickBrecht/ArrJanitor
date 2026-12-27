@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from arrjanitor.contracts.models import (
+    RETIRED_TORRENT_DAYS,
     ArrInstanceConfig,
     ArrKind,
     ClientKind,
@@ -27,7 +28,7 @@ from arrjanitor.contracts.models import (
 )
 from arrjanitor.db import models
 from arrjanitor.services.audit import audit
-from arrjanitor.services.runner import Integrations, safe_error
+from arrjanitor.services.runner import Integrations, retire_client_torrents, safe_error
 from arrjanitor.services.urls import UrlError, normalize_service_url, same_origin
 
 from ..deps import Principal, get_db, require_auth
@@ -334,6 +335,7 @@ def patch_client(client_id: int, body: ClientPatch, p: Auth, db: Db) -> ClientOu
 def delete_client(client_id: int, p: Auth, db: Db) -> None:
     row = _get_client(db, client_id)
     name = row.name
+    kept = retire_client_torrents(db, row)  # SPEC 6.4b: its last-seen torrents keep protecting shared data
     db.delete(row)
     db.commit()
     audit(
@@ -341,8 +343,9 @@ def delete_client(client_id: int, p: Auth, db: Db) -> None:
         actor=p.actor,
         event="config_changed",
         result="ok",
-        message=f"download client '{name}' deleted",
-        details={"entity": "download_client", "id": client_id, "fields": []},
+        message=f"download client '{name}' deleted"
+        + (f"; {kept} last-seen torrent(s) kept {RETIRED_TORRENT_DAYS} days to protect shared data" if kept else ""),
+        details={"entity": "download_client", "id": client_id, "fields": [], "retired_torrents": kept},
     )
 
 

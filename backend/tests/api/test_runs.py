@@ -306,3 +306,30 @@ def test_status_on_mode_change_table() -> None:
         }
         for mode, want in expected.items():
             assert f(st, mode) is want, (st, mode)
+
+
+def test_a_run_shown_finished_has_freed_the_slot(h: Harness, monkeypatch) -> None:  # noqa: ANN001
+    """POST /runs right after GET /runs/{id} reads the run finished is accepted, even when the run thread still has
+    work to do after its last commit (simulated here by a pause)."""
+    import time as _time
+
+    from arrjanitor.services.runner import RunManager
+
+    h.add_sources()
+    real_run = RunManager._run
+
+    def slow_tail(self, run_id):  # noqa: ANN001, ANN202
+        real_run(self, run_id)
+        _time.sleep(0.5)
+
+    monkeypatch.setattr(RunManager, "_run", slow_tail)
+    r = h.post("/api/v1/runs", {"dry_run": True})
+    assert r.status_code == 202
+    run_id = r.json()["id"]
+    deadline = _time.monotonic() + 10
+    while h.client.get(f"/api/v1/runs/{run_id}").json()["status"] == "running":
+        assert _time.monotonic() < deadline
+        _time.sleep(0.01)
+    again = h.post("/api/v1/runs", {"dry_run": True})
+    assert again.status_code == 202, again.text
+    h.wait()

@@ -109,9 +109,10 @@ Pull the new image (a new version tag, e.g. `2.0.0-rc.2`; release candidates are
 recreate the container. See [CHANGELOG.md](../../CHANGELOG.md) for what changed. Database migrations run at start-up. When a migration is
 needed, the old database is first copied to `/config/backups/arrjanitor-<old revision>-<UTC time>.db`.
 
-Never open `/config/arrjanitor.db` with other tools (`sqlite3`, a backup job reading the file) while the container
-runs; stop the container first or copy from the backups folder. Until the fix noted in the CHANGELOG is released,
-also **restart the container once after an upgrade** before you use `reset-password` while it is running.
+Do not copy `/config/arrjanitor.db` with a file backup job while the container runs (the copy can be incomplete);
+stop the container first, or use the files in the backups folder. `reset-password` is safe while the container
+runs. At every start the app checks the database; if it is damaged it does not start and its log names the newest
+backup to restore (see "Going back to an older version" for the steps).
 
 **Going back to an older version.** The app does not downgrade its database. To roll back:
 

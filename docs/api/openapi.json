@@ -700,6 +700,14 @@
             "title": "Shares Data With Other Clients",
             "type": "array"
           },
+          "shares_data_with_unread_clients": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UnreadSharerOut"
+            },
+            "title": "Shares Data With Unread Clients",
+            "type": "array"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
@@ -2666,6 +2674,8 @@
           "cross_seed_skipped",
           "cross_seed_data_kept",
           "possible_linked_copy",
+          "unread_client_data_kept",
+          "file_list_unusable",
           "group_waiting",
           "eligible",
           "cap_reached",
@@ -3238,6 +3248,11 @@
           "bytes_reclaimable": {
             "default": 0,
             "title": "Bytes Reclaimable",
+            "type": "integer"
+          },
+          "cross_seeds": {
+            "default": 0,
+            "title": "Cross Seeds",
             "type": "integer"
           },
           "eligible": {
@@ -3842,6 +3857,17 @@
             "title": "Cross Seed Parents",
             "type": "array"
           },
+          "file_list_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File List Problem"
+          },
           "hash": {
             "title": "Hash",
             "type": "string"
@@ -3978,6 +4004,41 @@
         ],
         "title": "TorrentState",
         "type": "string"
+      },
+      "UnreadSharerOut": {
+        "additionalProperties": false,
+        "description": "SPEC 6.4b: a last-seen torrent of a client not read in the run (disabled or removed) that may use the data.",
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "hash",
+          "name",
+          "reason"
+        ],
+        "title": "UnreadSharerOut",
+        "type": "object"
       }
     }
   },

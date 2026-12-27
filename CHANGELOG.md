@@ -12,13 +12,52 @@ stability"), the database migration policy in section 3.
   A torrent that no Sonarr/Radarr grabbed becomes a candidate only when every media file in it matches a file
   (name and size) of an arr-grabbed torrent and every one of those torrents is superseded. It then follows its own
   tracker's rule, grace, exclusions, approval and cap. The proof is stored, so it survives removal of the original;
-  if the same release becomes current again, the cross-seed is kept. Torrents that hold the same data are removed
-  together, so the space is actually freed (see `docs/SPEC.md` 5.6). With the setting off nothing changes.
+  if the same release becomes current again, the cross-seed is kept. Torrents in one client that hold the same data
+  are removed together and the data is deleted once, when all of them are eligible (see `docs/SPEC.md` 5.6). Space
+  is not always freed: see the limits below. With the setting off, cross-seed detection does not run.
 - API: `clean_cross_seeds` setting; `is_cross_seed` and `cross_seed_parents` on candidates and torrents;
   `GET /candidates?cross_seed=` and `GET /torrents?cross_seed=`; `data_group` on candidates (the torrents removed
   together with it, their status and which of them the group waits for); data group ids on action audit entries
   (`group`, `GET /audit?group=`), a `group_aborted` audit entry naming the cause when a group stops, and
-  `groups` / `groups_aborted` in run stats. Database migrations 0007 and 0008 (applied at start, with a backup).
+  `groups` / `groups_aborted` in run stats; `cross_seeds` in run stats; `shares_data_with_unread_clients` on
+  candidates. Database migrations 0007, 0008 and 0009 (applied at start, with a verified backup).
+
+### Changed
+
+- Disabled or removed download clients still protect data: their last-seen torrents (removed clients: for 30 days)
+  are compared with every torrent whose data would be deleted, and a match removes the torrent without its data
+  (reason "Data may be used by a torrent in a client that was not read"). This applies whether or not cross-seed
+  cleanup is on. A client whose read fails still makes the scan partial, so nothing runs.
+- Download-client file lists are read strictly: a file whose size the client does not give usably counts as unknown
+  (protective: it can share data, it never proves a cross-seed); a torrent whose list is unusable as a whole (a
+  file without a name) is shown with the problem, its data is never deleted, and it is checked again every scan. The
+  rest of the client is read normally. API: `file_list_problem` on torrents.
+- `RunStats.arr_grabbed` counts torrents an arr grabbed, by the grab check. Cross-seeds are never counted here; they
+  have their own count, `cross_seeds`.
+
+### Fixed
+
+- **Database damage after an upgrade (also in rc.1).** The pre-migration backup copied the live database file
+  inside the server process, which dropped SQLite's file locks; the next process that opened the database (the
+  documented `reset-password` while the container runs, or a `sqlite3` read) could then damage it ("database disk
+  image is malformed", the container no longer starts). The backup now uses SQLite's online backup API and is
+  verified with `integrity_check`; the migration runs on its own connection pool, closed before serving. Every start
+  checks the database first and refuses to serve a damaged one, naming the newest backup in the log.
+  `reset-password` refuses a damaged database. Upgrading from rc.1 is safe: the fixed code is what runs the
+  migration.
+- Action entries of a data group in the audit log are in execution order, also across clients.
+- Starting a scan right after the previous one shows as finished no longer fails with "a run is in progress".
+
+### Known limits
+
+- Cross-seed matching is by file name and exact size; renamed files are not matched.
+- An original that ArrJanitor never saw in a client proves nothing: its cross-seeds stay.
+- A cross-seed in another download client is removed without its data (its files may be the original's files under
+  another mount); its space is not freed. Library hardlinks (the arr imported by hardlink) keep blocks in use too.
+- The action cap counts every member of a data group; a group larger than the cap waits until the cap is raised.
+- If one member of a data group stops being a candidate, the other members are removed without their data at once.
+- Torrents added to a client after it was disabled are unknown to ArrJanitor and cannot protect data.
+
 
 ## 2.0.0-rc.1 - 2026-12-27
 

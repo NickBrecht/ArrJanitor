@@ -40,14 +40,10 @@ def instance_out(r: models.ArrInstance) -> InstanceOut:
 
 
 def file_index_progress(db: Session) -> dict[int, tuple[int, int]]:
-    """client_id -> (torrents with a cached file list, torrents) in the latest snapshot (SPEC 4.4)."""
-    rows = db.execute(
-        select(
-            models.Torrent.client_id,
-            func.count(models.Torrent.files_for_name),
-            func.count(),
-        ).group_by(models.Torrent.client_id)
-    )
+    """client_id -> (torrents with a cached file list or an unusable one, torrents) in the latest snapshot (SPEC 4.4;
+    an unusable list counts as indexed: it is refetched every run and never cached)."""
+    indexed = func.count(func.coalesce(models.Torrent.files_for_name, models.Torrent.file_list_problem))
+    rows = db.execute(select(models.Torrent.client_id, indexed, func.count()).group_by(models.Torrent.client_id))
     return {cid: (int(k), int(n)) for cid, k, n in rows}
 
 
@@ -195,6 +191,7 @@ def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | No
         headline_reason=r.headline_reason,
         reasons=r.reasons or [],
         is_cross_seed=bool(r.cross_seed_parents),
+        file_list_problem=r.file_list_problem,
         cross_seed_parents=_parents_out(r.cross_seed_parents, names),
         candidate_id=candidate_id,
         last_seen_at=r.last_seen_at,
@@ -244,6 +241,7 @@ def candidate_out(
         is_cross_seed=bool(r.cross_seed_parents),
         cross_seed_parents=_parents_out(r.cross_seed_parents, names),
         data_group=_group_out(r, names, group),
+        shares_data_with_unread_clients=r.shares_data_with_unread or [],
         media_server_checks=r.media_server_checks or [],
         shares_data_with_other_clients=[
             {"client_id": cid, "client_name": names.get(cid, ""), "hash": h}

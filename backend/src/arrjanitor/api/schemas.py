@@ -467,7 +467,10 @@ class RunGroupOut(Model):
 
 class RunStats(Model):
     torrents_seen: int = 0
-    arr_grabbed: int = 0  # torrents whose hash was grabbed by an enabled instance
+    arr_grabbed: int = 0  # torrents whose hash was grabbed by an enabled instance (cross-seeds never count)
+    cross_seeds: int = (
+        0  # not-grabbed torrents matched to arr-grabbed ones (SPEC 5.6; 0 while clean_cross_seeds is off)
+    )
     superseded: int = 0
     waiting: int = 0
     eligible: int = 0
@@ -556,6 +559,8 @@ class TorrentOut(Model):
     candidate_id: int | None
     last_seen_at: datetime
     is_cross_seed: bool = False  # SPEC 5.6
+    # SPEC 4.4: the client gave no usable file list (text names the problem, never a file name); its data is kept
+    file_list_problem: str | None = None
     cross_seed_parents: list[CrossSeedParentOut] = []
 
 
@@ -608,6 +613,16 @@ class DataGroupMemberOut(Model):
     present: bool  # in the latest snapshot of its client
 
 
+class UnreadSharerOut(Model):
+    """SPEC 6.4b: a last-seen torrent of a client not read in the run (disabled or removed) that may use the data."""
+
+    client_id: int  # the client's id when disabled; minus its former id when removed
+    client_name: str
+    hash: str
+    name: str
+    reason: str  # "disabled" | "removed"
+
+
 class SharedTorrentRef(Model):
     client_id: int
     client_name: str
@@ -647,6 +662,8 @@ class CandidateOut(Model):
     # SPEC 5.6 X9 (clean_cross_seeds only): the other torrents removed together with this one, as decided by the
     # engine in the last evaluated run; [] when the candidate is not part of a data group
     data_group: list[DataGroupMemberOut] = []
+    # SPEC 6.4b: why the data is kept although no read client shares it; [] normally
+    shares_data_with_unread_clients: list[UnreadSharerOut] = []
     # latest torrent snapshot values; null when unknown or the torrent is no longer in the client
     seeding_time_s: int | None
     ratio: float | None

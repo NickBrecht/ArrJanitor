@@ -4,6 +4,10 @@ Sets a new password for the admin account directly in the database, ends every s
 again) and writes an audit entry. It never creates a database or an account: before first-run setup there is
 nothing to reset (use the setup token). It does not migrate either: the server does that at startup, with a backup.
 Whoever can run commands in the container can already read the database, so this adds no new access.
+
+Safe while the server runs: it is a separate process that opens the database only through SQLite (WAL, busy
+timeout), writes in one short transaction and touches no file of the database by path. It refuses a database that
+fails ``quick_check`` instead of writing into it.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from sqlalchemy import delete, select
 
 from arrjanitor.auth.passwords import hash_password
 from arrjanitor.db import models
-from arrjanitor.db.session import alembic_config, make_engine, make_sessionmaker
+from arrjanitor.db.session import alembic_config, integrity_problems, make_engine, make_sessionmaker
 from arrjanitor.fsperms import harden_config_dir
 from arrjanitor.services.audit import audit
 
@@ -62,6 +66,12 @@ def reset_password(config_dir: Path, password: str, username: str | None = None)
     harden_config_dir(config_dir)  # umask 077 for anything SQLite creates now
     engine = make_engine(db_path)
     try:
+        problems = integrity_problems(engine, quick=True)
+        if problems:
+            raise ResetError(
+                f"the database fails SQLite's quick_check ({'; '.join(problems[:3])}); nothing was changed. Stop "
+                "the app and restore the newest file from the backups folder (see the install guide)"
+            )
         cfg = alembic_config(engine)
         head = ScriptDirectory.from_config(cfg).get_current_head()
         with engine.connect() as conn:

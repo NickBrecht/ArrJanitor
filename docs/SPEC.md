@@ -79,11 +79,24 @@ decides, `services/runner.py` wires them to the database and the API. A change t
 
 Source of truth: `backend/src/arrjanitor/db/models.py`, migration `db/migrations/versions/0001_initial_schema.py`.
 SQLite file `/config/arrjanitor.db`, WAL, `foreign_keys=ON`. Migrations run at startup; before upgrading an
-existing DB to a newer revision the file is copied to `/config/backups/arrjanitor-<oldrev>-<UTC>.db`.
+existing DB to a newer revision it is backed up to `/config/backups/arrjanitor-<oldrev>-<UTC>.db`.
+
+**Database file safety (2.0.0-rc.2).** Inside the app process the database, its `-wal` and `-shm` are opened only
+by SQLite: closing any other descriptor of the file drops every POSIX lock the process holds on it, and the next
+process that opens the database (`reset-password`, a `sqlite3` read) can then checkpoint and delete the WAL under the
+server ("database disk image is malformed"; rc.1's `shutil.copy2` backup did this). Rules: the pre-migration backup
+uses the SQLite online backup API through one of the engine's own connections, and the copy must pass
+`PRAGMA integrity_check` (else it is deleted and the migration does not run); migration runs on its own engine,
+disposed before the serving engine is created; at every start `integrity_check` runs before any migration or write,
+and a damaged database stops startup with an error log line naming the newest file in `/config/backups/`;
+`reset-password` refuses a database that fails `quick_check`. File-system helpers (permissions hardening, the
+entrypoint's `chown`) only `stat`/`chmod`/`chown`, never open the files. Regression tests:
+`tests/api/test_db_safety.py` (lock probe without Docker), `docker/dev/upgrade-world-test.sh` (image upgrade with
+`reset-password` while serving).
 Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 **Migration policy (from 2.0.0-rc.1).**
-- Alembic revisions in `db/migrations/versions/` (0001-0008 today), applied forward to head at every start,
+- Alembic revisions in `db/migrations/versions/` (0001-0009 today), applied forward to head at every start,
   in one transaction per revision. The pre-migration copy above is made only when an existing database is behind.
 - A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
   deleted; every schema change is a new revision on top of head. One head only (no branches).
@@ -114,7 +127,8 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `torrent` | latest snapshot per (client_id, hash) | client fields + `tracker_hosts`, `arr_instance_ids`, `superseded`, `superseded_at`, `headline_reason`, `reasons`, `cross_seed_parents` JSON (0007), file-list cache `files`, `file_sizes`, `files_for_name`, `files_for_size`, `files_fetched_at` (4.4, migration 0004) |
 | `arr_history_state` | incremental history blob per arr instance (4.5) | `instance_id` PK (cascade), `blob`, `updated_at` |
 | `cross_seed_link` | cross-seed -> parent links (5.6 X6, migration 0007) | PK (`child_client_id`, `child_hash`, `parent_client_id`, `parent_hash`); `parent_name`, `parent_size`, `parent_files` / `parent_file_sizes` JSON, `parent_instance_ids` / `parent_media` JSON, `parent_superseded`, `parent_superseded_at`, `parent_last_seen_at`, `created_at`, `updated_at`; child/parent client FKs cascade |
-| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
+| `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
+| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -226,6 +240,17 @@ more sharers and more media-server matches. A torrent whose list is unknown may 
    a torrent that is not a known sharer and whose files were renamed inside the client without changing name, size or
    paths keeps a stale cached list until it changes.
 7. Adapters without `fetch_files` (older code) keep working: whatever `list_torrents` returned is used.
+8. **Unknown parts of a list (2.0.0-rc.2).** One odd torrent never stops the client:
+   - a file whose size the client did not give usably (missing, negative, not an integer) has size `None` in
+     `TorrentFiles.sizes` / `TorrentInfo.file_sizes` / `PersistedParent.file_sizes`; the rest of the list is kept,
+     cached and reloaded with the `None` (never coerced to 0);
+   - a list that is unusable as a whole (not a list, or a file without a name: a file that cannot be placed on disk
+     makes every path check for it unknowable) is reported as `TorrentFiles(files=(), sizes=(), problem=<text>)`; the
+     runner passes `files=()`, `file_sizes=()`, `file_list_problem=<text>`. Such a torrent counts as **indexed**
+     (step 4 does not wait for it, it does not fail the client), is never cached, is fetched again first in every
+     run, and shows the text on the torrent (`torrent.file_list_problem`, `TorrentOut.file_list_problem`). The text
+     names the problem and the file index, never a file name. Adapters log one warning per torrent per fetch;
+   - the engine never deletes the data of a torrent with `file_list_problem` (6.4, reason `FILE_LIST_UNUSABLE`).
 
 ### 4.5 Persisted arr history state
 `make_arr_client(config, *, history_store=None)`. The runner passes a `contracts.history_store.HistoryStateStore`
@@ -436,6 +461,10 @@ a media file of the not-grabbed torrent.
   (b) or (a) fails -> `CROSS_SEED_UNMATCHED` ("N of M media files match no arr-grabbed torrent" / "file sizes
   unknown"); (c) fails -> `CROSS_SEED_PARENT_NOT_SUPERSEDED` naming the parent and its headline (`still_current`,
   `never_imported`, `in_arr_queue`, ...). Files below 1 MiB (nfo, small subtitles) are ignored on both sides.
+- **X2a Unknown parts (2.0.0-rc.2).** A file with size `None` (4.4 step 8) is never a media file match and is never
+  ignored as small: a child with one fails (a) (`CROSS_SEED_UNMATCHED`, "file sizes unknown"); a parent proves nothing
+  through it. A torrent with `file_list_problem` is never a proven cross-seed (`CROSS_SEED_UNMATCHED`, "file list
+  unusable: <text>") and never a parent (it has no files to match).
 - **X3 Matching scope: all clients.** Parents are searched in every client, not only the cross-seed's own client.
   The file key identifies content, not location: mount points differ between clients and containers (the reason F3
   compares name + size across clients), and cross-seed tools inject into a different client as often as into the
@@ -510,7 +539,7 @@ a media file of the not-grabbed torrent.
   (result `aborted`, identity of the member that failed first, `details {group, cause {client_id, hash, name,
   result, error}, members}`). `RunStats.groups` lists each executed or dry-run group (`group`, `result` `dry_run` |
   `ok` | `aborted`, `cause`, `members` in execution order with their result) and `RunStats.groups_aborted` counts
-  the stopped ones. Arr-grabbed torrents
+  the stopped ones. Action audit entries are written in execution order (ids ascending), also across clients. Arr-grabbed torrents
   run last because cross-seed tools link to the original's files: a failure part-way leaves the original intact.
 - **X12 Hand removal and restarts.** Links persist in the database, so a cross-seed waiting on its tracker stays a
   candidate across runs and restarts after its parent is gone (D38). If the parent was removed by hand before
@@ -521,6 +550,8 @@ a media file of the not-grabbed torrent.
   run, `[{client_id, client_name, hash, name, candidate_id, status, eligible_at, waits_for, present}]`
   (`candidate_id`/`status` null for a member that is not a candidate; `waits_for` from `group_waiting_for`); cleared
   when the candidate is no longer superseded. `GET /audit?group=<id>` lists one group's entries.
+  `RunStats.arr_grabbed` counts torrents an enabled instance grabbed (the grab check, never cross-seeds);
+  `RunStats.cross_seeds` counts not-grabbed torrents with parents (0 while the setting is off).
   `SettingsOut/SettingsPatch.clean_cross_seeds`. The API stays additive (8).
 - **X14 Cost.** One pass builds an index from file key -> grabbed torrents over every grabbed torrent's media files
   (plus persisted parents); each not-grabbed torrent then does one lookup per media file. Time and memory are
@@ -614,6 +645,13 @@ cross-client matches apply the same policy and are listed in
 shares_data_with_other_clients`); `shares_data_with` stays same-client only.
 Ratified (R6): every data path is compared (content_path plus every `save_path/file`, equality or directory
 prefix). A candidate with an empty `content_path` never deletes data (downgraded with `CROSS_SEED_DATA_KEPT`).
+Unknown parts (4.4 step 8, 2.0.0-rc.2): a file with size `None` counts as equal in every size comparison above (it
+can share data, it is never ignorable boilerplate, except the size-less extras already listed). A torrent with
+`file_list_problem`: as the **candidate**, its own data is never deleted (`remove_with_data` -> `remove_keep_data`,
+`delete_data=False`, reclaimable 0, info reason `FILE_LIST_UNUSABLE` "the client gave no usable file list: <text>";
+policy `skip` -> `KEEP` with the same code); as **another torrent**, it is compared by `content_path` (same client:
+equality or directory prefix) and by name + total size (both cases), the rc.1 view; its files are unknown, so this
+is a documented residual (a renamed-folder cross-seed with an unusable list is not seen).
 
 **Possible linked copies (same client, ratified 2026-12-27; 2.0.0-rc.1).** Within ONE
 client, another torrent whose data does not overlap by path (rule above) but matches by torrent name + total size, or
@@ -638,6 +676,32 @@ default **false** = protective; only literal `True` turns it off) decides:
   UI: the setting carries a warning (turn on only if the cross-seed tool uses hardlinks or copies, never symlinks).
 - General caveat: `reclaimable_bytes` is always an upper bound when the arr imported by hardlink (the library file
   keeps the blocks); only the uncertain cases above are flagged.
+
+### 6.4b Clients not read in this run (2.0.0-rc.2)
+A client that held torrents but is not read in a run still knows where data lives: its last-seen torrents are
+passed to the engine as `ScanSnapshot.unread_clients` (`UnreadClient`: `client_id`, `name`, `reason`, `last_seen_at`,
+`torrents` as `TorrentInfo` with cached `files`/`file_sizes` where known, `trackers` ()):
+- **disabled** clients (`enabled` false) with torrent rows: `client_id` is the client's id; for as long as the client
+  stays disabled;
+- **removed** clients: `DELETE /download-clients/{id}` copies its torrent rows to `retired_torrent` first; they are
+  passed for `RETIRED_TORRENT_DAYS` (30) days with `client_id` = minus the former id (never a live id), then pruned.
+  A retired hash seen again in a client that was read (the client was added back) is dropped at once;
+- a client whose read **failed** is not listed: the run is partial and executes nothing (section 7).
+Engine rule: unread torrents are never assessed, decided or planned; they only count as possible users of data.
+For every decision that would delete data, the cross-client F3 rule of 6.4 is applied against every unread torrent
+(content_path equal, or name + total size equal, or any file base name + size equal, same thresholds and
+normalisation; an unread torrent without a file list is compared by content_path and name + size only). A match
+applies the cross-seed policy like 6.4: `remove_torrent_only` -> `remove_keep_data`, `delete_data=False`,
+reclaimable 0, info reason `UNREAD_CLIENT_DATA_KEPT` ("data may be used by N torrent(s) in <client> (<reason>,
+last seen <date>); removed without data"); `skip` -> `KEEP` with the same code. Matches are listed in
+`CandidateDecision.shares_data_with_unread` (sorted keys); the runner stores them with names
+(`candidate.shares_data_with_unread`, API `CandidateOut.shares_data_with_unread_clients`
+`[{client_id, client_name, hash, name, reason}]`). Data groups (5.6 X9): a group whose members may share data with an
+unread torrent cannot be deleted as a whole (the unread torrent cannot be removed with it), so 6.4 applies to every
+member (keep data). `unread_clients` is always set, whether `clean_cross_seeds` is on or off.
+Why per torrent and not "no data deletes while any client is unread": owners keep spare clients disabled, and a
+global block would silently stop all cleanup; the targeted rule uses the same evidence as live cross-client sharing.
+Known limit: torrents added to a client after it was last read are unknown.
 
 ### 6.5 Planning (`plan`) and execution (`execute`)
 - Ordered by `(superseded_at, key)`. `REPORT`: no actions; every ELIGIBLE -> deferred `REPORT_MODE`.
@@ -705,7 +769,8 @@ view. `DashboardOut.evaluated_at` is the start of the last `succeeded` run ("as 
 
 ## 7. Runs and scheduler
 
-A run (`services/runner.py`), executed in a single worker thread, at most one at a time (`409` otherwise):
+A run (`services/runner.py`), executed in a single worker thread, at most one at a time (`409` otherwise; the run's
+final commit and the release of the run slot happen together, so a run that reads finished never causes a 409):
 1. Insert `run` (status `running`), audit `run_started`.
 2. Build configs from enabled instances/clients; for each, `make_*` + `snapshot()`/`list_torrents()`.
    Errors -> `SourceFailure`, instance/client `last_error`; successes update `last_sync_at`, clear `last_error`.

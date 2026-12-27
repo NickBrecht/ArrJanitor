@@ -27,7 +27,7 @@ def test_openapi_served(client: TestClient) -> None:
 def test_db_created_and_seeded(client: TestClient, env: EnvConfig) -> None:
     con = sqlite3.connect(env.db_path)
     try:
-        assert con.execute("select version_num from alembic_version").fetchone() == ("0008",)
+        assert con.execute("select version_num from alembic_version").fetchone() == ("0009",)
         assert con.execute("select count(*) from rule where is_default = 1").fetchone() == (1,)
         assert con.execute("select value from settings where key='mode'").fetchone() == ('"report"',)
     finally:
@@ -157,7 +157,7 @@ def test_upgrade_from_0001_backs_up_and_migrates(env: EnvConfig) -> None:
             " values (1, 'aa', 'x', 1, 0, 'waiting', 'waiting', '2026-01-01', 0, '[]', '[]', '[]', '[]',"
             " '2026-01-01', '2026-01-01')"
         )
-    assert migrate(eng, backup_dir=env.backup_dir) == "0008"
+    assert migrate(eng, backup_dir=env.backup_dir) == "0009"
     backups = list(env.backup_dir.glob("arrjanitor-0001-*.db"))
     assert len(backups) == 1
     con = sqlite3.connect(env.db_path)
@@ -168,6 +168,8 @@ def test_upgrade_from_0001_backs_up_and_migrates(env: EnvConfig) -> None:
     assert con.execute("select count(*) from cross_seed_link").fetchone() == (0,)
     assert con.execute("select data_group, group_waiting_for from candidate").fetchone() == ("[]", "[]")
     assert con.execute('select count(*) from audit_log where "group" is not null').fetchone() == (0,)
+    assert con.execute("select count(*) from retired_torrent").fetchone() == (0,)
+    assert con.execute("select shares_data_with_unread from candidate").fetchone() == ("[]",)
     con.close()
 
 
@@ -176,7 +178,7 @@ def test_database_newer_than_the_image_is_refused_untouched(env: EnvConfig) -> N
     from arrjanitor.db.session import make_engine, migrate
 
     eng = make_engine(env.db_path)
-    assert migrate(eng) == "0008"
+    assert migrate(eng) == "0009"
     with eng.begin() as conn:
         conn.exec_driver_sql("update alembic_version set version_num = '9999_from_the_future'")
         conn.exec_driver_sql(
