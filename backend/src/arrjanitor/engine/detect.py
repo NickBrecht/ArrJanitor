@@ -195,11 +195,13 @@ class _ServerIndex:
     label: str
     by_path: dict[str, list[MediaServerFile]]
     by_name_size: dict[tuple[str, int], list[MediaServerFile]]
+    by_name: dict[str, list[MediaServerFile]]  # for torrent files whose own size is unknown (4.4 step 8)
 
     @classmethod
     def build(cls, snap: MediaServerSnapshot) -> _ServerIndex:
         by_path: dict[str, list[MediaServerFile]] = defaultdict(list)
         by_name_size: dict[tuple[str, int], list[MediaServerFile]] = defaultdict(list)
+        by_name: dict[str, list[MediaServerFile]] = defaultdict(list)
         for f in snap.files:
             raw = normalize_path(f.path)
             if not raw:
@@ -210,11 +212,12 @@ class _ServerIndex:
                 by_path[p].append(f)
             if isinstance(f.size_bytes, int) and f.size_bytes >= 0:
                 by_name_size[(fold_name(posixpath.basename(raw)), f.size_bytes)].append(f)
+                by_name[fold_name(posixpath.basename(raw))].append(f)
         label = f"{snap.kind.value.capitalize()} '{snap.name}'"
-        return cls(snap, label, by_path, by_name_size)
+        return cls(snap, label, by_path, by_name_size, by_name)
 
     def check(
-        self, paths: set[str], files: list[tuple[str, int]], current: dict[str, set[int | None]]
+        self, paths: set[str], files: list[tuple[str, int | None]], current: dict[str, set[int | None]]
     ) -> tuple[MediaServerCheck, int]:
         """``paths``: every library path from this torrent's imports. ``current``: current-file path -> arr sizes
         of the torrent's REPLACED items (R12)."""
@@ -228,8 +231,9 @@ class _ServerIndex:
                 # imported path, or (protective R12b) a replaced item's current path listed with a different or
                 # unknown size: the server still shows an older file there, possibly ours
                 found.setdefault((f.item_key, f.path), _match(f, "path"))
-        for nf in files:
-            for f in self.by_name_size.get(nf, ()):
+        for name, size in files:
+            hits = self.by_name.get(name, ()) if size is None else self.by_name_size.get((name, size), ())
+            for f in hits:
                 found.setdefault((f.item_key, f.path), _match(f, "name_size"))
         matches = sorted(found.values(), key=lambda m: (m.item_title, m.server_path))
         check = MediaServerCheck(self.snap.server_id, self.snap.name, bool(matches), tuple(matches[:_MAX_MATCHES]))
@@ -240,10 +244,14 @@ def _match(f: MediaServerFile, how: str) -> MediaServerMatch:
     return MediaServerMatch(f.item_key, f.item_title, f.library, f.path, how)
 
 
-def _media_server_files(t: TorrentInfo) -> list[tuple[str, int]]:
-    """Torrent files with known sizes for the name+size match (SPEC 5.5 step 4; unknown sizes never match),
-    always including the file-less fallback (basename(content_path), size_bytes): monotonic in file lists."""
-    return [(n, s) for n, s in torrent_files(t) if s is not None]
+def _media_server_files(t: TorrentInfo) -> list[tuple[str, int | None]]:
+    """Torrent files for the name+size match (SPEC 5.5 step 4), always including the file-less fallback
+    (basename(content_path), size_bytes): monotonic in file lists. A file listed without sizes at all
+    (``file_sizes`` None) never matches (rc.1). A single size the client did not give (None in ``file_sizes``,
+    4.4 step 8) matches a listed file of the same base name with any known size: an unknown size may only keep a
+    torrent, never let it go."""
+    sized = t.files is not None and t.file_sizes is not None and len(t.file_sizes) == len(t.files)
+    return [(n, s) for n, s in torrent_files(t) if s is not None or sized]
 
 
 def _media_server_reasons(

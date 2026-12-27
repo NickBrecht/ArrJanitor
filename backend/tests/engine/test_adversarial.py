@@ -25,6 +25,7 @@ from arrjanitor.contracts.models import (
     Mode,
     RuleAction,
     SeedRequirement,
+    UnreadClient,
     apply_path_mappings,
 )
 from arrjanitor.contracts.testing import FakeDownloadClient
@@ -706,6 +707,7 @@ def test_scale_owner_shape_cross_seeds() -> None:
         ("rc1", rc1, snap, pol),
         ("off", engine, snap, pol),
         ("on", engine, with_cross_seeds(snap), cleaning(pol)),
+        ("on+unread", engine, with_cross_seeds(_mirrored_unread(snap)), cleaning(pol)),
     ):
         runs = [_pipeline(eng, s, p, now) for _ in range(3)]
         best[label] = min(sum(r[:3]) for r in runs)
@@ -718,3 +720,15 @@ def test_scale_owner_shape_cross_seeds() -> None:
     assert out["off"][3] == out["rc1"][3]
     assert best["off"] < best["rc1"] * 1.10 + 0.05, timing
     assert best["on"] < 12, timing
+    assert best["on+unread"] < 12, timing
+    assert not any(d.delete_data for d in out["on+unread"][4])  # every torrent has a copy in the unread client
+
+
+def _mirrored_unread(snap):
+    """6.4b worst case: a disabled spare client that last held a copy of every torrent (other mount, other hash)."""
+    ts = tuple(
+        dataclasses.replace(t, client_id=9, hash=h(f"u{i}"), save_path="/spare", content_path=f"/spare/{t.name}",
+                            trackers=())
+        for i, t in enumerate(t for cs in snap.clients for t in cs.torrents)
+    )  # fmt: skip
+    return dataclasses.replace(snap, unread_clients=(UnreadClient(9, "spare", "disabled", at(9_000), ts),))

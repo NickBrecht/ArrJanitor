@@ -22,6 +22,7 @@ from arrjanitor.contracts.models import (
     ScanSnapshot,
     SeedRequirement,
     TorrentInfo,
+    UnreadClient,
     normalize_hash,
     normalize_path,
     tracker_host,
@@ -111,6 +112,81 @@ def _signatures(t: TorrentInfo) -> list[tuple[str, int | None]]:
     return out
 
 
+class _FileIndex:
+    """(base name, size) signatures -> torrent keys. Unknown size on either side matches any size (protective)."""
+
+    def __init__(self) -> None:
+        # file name -> keys (any size / unknown size), (file name, size) -> keys; queried per distinct signature set
+        self.by_name: dict[str, set[TorrentKey]] = defaultdict(set)
+        self.by_name_unsized: dict[str, set[TorrentKey]] = defaultdict(set)
+        self.by_name_size: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)
+        self._memo: dict[frozenset, frozenset[TorrentKey]] = {}
+
+    def add(self, key: TorrentKey, sigs: frozenset[tuple[str, int | None]]) -> None:
+        for name, size in sigs:
+            self.by_name[name].add(key)
+            if size is None:
+                self.by_name_unsized[name].add(key)
+            else:
+                self.by_name_size[(name, size)].add(key)
+
+    def matches(self, sigs: frozenset[tuple[str, int | None]]) -> frozenset[TorrentKey]:
+        """Torrents with a file of the same base name and size (unknown size on either side matches). Memoised per
+        signature set: cross-seeds and packs share one lookup, so the cost is index lookups plus the size of the
+        answer, never a scan over all torrents."""
+        found = self._memo.get(sigs)
+        if found is None:
+            acc: set[TorrentKey] = set()
+            for name, size in sigs:
+                if size is None:
+                    acc |= self.by_name.get(name, set())
+                else:
+                    acc |= self.by_name_size.get((name, size), set())
+                    acc |= self.by_name_unsized.get(name, set())
+            found = self._memo[sigs] = frozenset(acc)
+        return found
+
+
+class _UnreadIndex:
+    """SPEC 6.4b: last-seen torrents of clients not read in this run. Never candidates, only possible users of data,
+    compared by the cross-client F3 rule of 6.4: content_path equal, torrent name + total size equal, or a file with
+    the same base name and size (an unread torrent without a file list has only its file-less fallback)."""
+
+    def __init__(self, unread: Sequence[UnreadClient]) -> None:
+        self.clients: dict[int, UnreadClient] = {}
+        self.content: dict[str, set[TorrentKey]] = defaultdict(set)
+        self.by_torrent: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)
+        self.files = _FileIndex()
+        for u in unread:
+            self.clients.setdefault(u.client_id, u)
+            for t in u.torrents:
+                key = (u.client_id, normalize_hash(t.hash) or "")  # the unread client's id, never a live one
+                cp = normalize_path(t.content_path)
+                if cp:
+                    self.content[cp].add(key)
+                self.by_torrent[(fold_name(t.name), t.size_bytes)].add(key)
+                self.files.add(key, frozenset(_signatures(t)))
+
+    def matches(self, t: TorrentInfo, sigs: frozenset[tuple[str, int | None]]) -> tuple[TorrentKey, ...]:
+        found = set(self.by_torrent.get((fold_name(t.name), t.size_bytes), ()))
+        found |= self.files.matches(sigs)
+        cp = normalize_path(t.content_path)
+        if cp:
+            found |= self.content.get(cp, set())
+        return tuple(sorted(found))
+
+    def text(self, keys: Sequence[TorrentKey]) -> str:
+        per: dict[int, int] = defaultdict(int)
+        for cid, _ in keys:
+            per[cid] += 1
+        parts = []
+        for cid in sorted(per):
+            u = self.clients[cid]
+            seen = as_utc(u.last_seen_at).strftime("%Y-%m-%d") if u.last_seen_at is not None else "unknown"
+            parts.append(f"{per[cid]} torrent(s) in {u.name} ({u.reason}, last seen {seen})")
+        return "data may be used by " + " and ".join(parts)
+
+
 class _SharedDataIndex:
     """Finds torrents whose data overlaps: equal paths, or one path inside the other (SPEC 6.4).
 
@@ -125,11 +201,7 @@ class _SharedDataIndex:
         self.paths: dict[TorrentKey, set[str]] = {}
         self.torrents: dict[TorrentKey, TorrentInfo] = {}
         self.by_torrent: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)  # (name, total size)
-        # file name -> keys (any size / unknown size), (file name, size) -> keys; queried per distinct signature set
-        self.by_name: dict[str, set[TorrentKey]] = defaultdict(set)
-        self.by_name_unsized: dict[str, set[TorrentKey]] = defaultdict(set)
-        self.by_name_size: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)
-        self._memo: dict[tuple, frozenset[TorrentKey]] = {}
+        self.files = _FileIndex()
         self._client_memo: dict[tuple, list[str]] = {}
         self.sigs: dict[TorrentKey, frozenset[tuple[str, int | None]]] = {}
         self._anc: dict[str, tuple[str, ...]] = {}
@@ -152,12 +224,8 @@ class _SharedDataIndex:
                 self.by_torrent[(fold_name(t.name), t.size_bytes)].add(key)
                 sigs = frozenset(_signatures(t))
                 self.sigs.setdefault(key, sigs)  # the first listing wins, as for self.torrents
-                for name, size in sigs:
-                    self.by_name[name].add(key)
-                    if size is None:
-                        self.by_name_unsized[name].add(key)
-                    else:
-                        self.by_name_size[(name, size)].add(key)
+                self.files.add(key, sigs)
+        self.unread = _UnreadIndex(snapshot.unread_clients)
 
     def _ancestors(self, path: str) -> tuple[str, ...]:
         """Ancestors of ``path``, nearest first; memoised per run (files of one torrent share directories)."""
@@ -180,20 +248,14 @@ class _SharedDataIndex:
         return found
 
     def _file_matches(self, sigs: frozenset[tuple[str, int | None]]) -> frozenset[TorrentKey]:
-        """Torrents in any client with a file of the same base name and size (unknown size on either side matches).
-        Memoised per signature set: cross-seeds and packs share one lookup, so the cost is index lookups plus the
-        size of the answer, never a scan over all torrents."""
-        found = self._memo.get(sigs)
-        if found is None:
-            acc: set[TorrentKey] = set()
-            for name, size in sigs:
-                if size is None:
-                    acc |= self.by_name.get(name, set())
-                else:
-                    acc |= self.by_name_size.get((name, size), set())
-                    acc |= self.by_name_unsized.get(name, set())
-            found = self._memo[sigs] = frozenset(acc)
-        return found
+        return self.files.matches(sigs)
+
+    def unread_matches(self, key: TorrentKey) -> tuple[TorrentKey, ...]:
+        """Torrents of clients not read in this run that may use ``key``'s data (SPEC 6.4b), sorted."""
+        t = self.torrents.get(key)
+        if t is None or not self.unread.clients:
+            return ()
+        return self.unread.matches(t, self.sigs[key])
 
     def _name_size_matches(self, key: TorrentKey) -> set[TorrentKey]:
         """Torrents in any client with the same torrent name + total size, or a matching file (F3 rules)."""
@@ -340,6 +402,14 @@ class _Own:
     linked: tuple[str, ...]
     has_path: bool
     now: datetime
+    unread: tuple[TorrentKey, ...] = ()  # torrents of unread clients that may use this data (6.4b)
+    unread_text: str = ""
+
+    @property
+    def deletes_alone(self) -> bool:
+        """Its data may be deleted at all: no unusable file list (4.4 step 8), no possible user in an unread client
+        (6.4b). Otherwise it is never part of a data group that deletes as a whole."""
+        return not self.t.file_list_problem and not self.unread
 
     @property
     def eligible_at(self) -> datetime | None:
@@ -406,7 +476,9 @@ def _own(
     other = sorted(shared.other_clients(a.key))
     linked = shared.same_client_copies(a.key, exclude=same)
     has_path = bool(normalize_path(t.content_path))
-    return _Own(a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now)
+    unread = shared.unread_matches(a.key)
+    text = shared.unread.text(unread) if unread else ""
+    return _Own(a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now, unread, text)
 
 
 def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
@@ -454,6 +526,29 @@ def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
                 action = RuleAction.REMOVE_KEEP_DATA
                 info.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}: the torrent is removed, data kept"))
 
+    # 4c/4d apply to every decision whose rule deletes data (also when 4/4b already keep it, so the reason shows).
+    # 4c. unusable file list (4.4 step 8): which files it holds is unknown, so its own data is never deleted
+    skip = policy.cross_seed_policy is CrossSeedPolicy.SKIP
+    deleting = rule.action is RuleAction.REMOVE_WITH_DATA and not keep
+    if t.file_list_problem and deleting:
+        msg = f"the client gave no usable file list: {t.file_list_problem}"
+        if skip:
+            keep.append(Reason(ReasonCode.FILE_LIST_UNUSABLE, f"{msg}; cross-seed policy is skip"))
+        else:
+            action = RuleAction.REMOVE_KEEP_DATA
+            info.append(Reason(ReasonCode.FILE_LIST_UNUSABLE, msg))
+
+    # 4d. clients not read in this run (6.4b): their last-seen torrents may use this data (cross-client F3 rule)
+    unread: tuple[TorrentKey, ...] = ()
+    if o.unread and deleting:
+        unread = o.unread
+        msg = o.unread_text
+        if skip:
+            keep.append(Reason(ReasonCode.UNREAD_CLIENT_DATA_KEPT, f"{msg}; cross-seed policy is skip"))
+        else:
+            action = RuleAction.REMOVE_KEEP_DATA
+            info.append(Reason(ReasonCode.UNREAD_CLIENT_DATA_KEPT, f"{msg}; removed without data"))
+
     delete_data = action is RuleAction.REMOVE_WITH_DATA
     reclaimable = t.size_bytes if delete_data else 0
     space_note = ""
@@ -479,6 +574,7 @@ def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
         "reclaimable_uncertain": bool(delete_data and linked and (hardlinks or not whole)),
         "data_group": group.members if group is not None else (),
         "group_waiting_for": group.waiting_for if whole and group is not None else (),
+        "shares_data_with_unread": unread,
     }
 
     tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None
@@ -558,7 +654,13 @@ def _groups(owns: dict[TorrentKey, _Own], shared: _SharedDataIndex, policy: Poli
 
     def qualifies(k: TorrentKey) -> bool:
         o = owns.get(k)
-        return o is not None and not o.keep and o.rule.action is RuleAction.REMOVE_WITH_DATA and o.has_path
+        return (
+            o is not None
+            and not o.keep
+            and o.rule.action is RuleAction.REMOVE_WITH_DATA
+            and o.has_path
+            and o.deletes_alone
+        )
 
     out: dict[TorrentKey, _Group] = {}
     done: set[TorrentKey] = set()

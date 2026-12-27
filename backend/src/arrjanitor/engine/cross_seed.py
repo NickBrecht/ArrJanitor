@@ -38,9 +38,11 @@ FileKey = tuple[str, int]
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
-def media_keys(t: TorrentInfo) -> tuple[list[FileKey], bool]:
+def media_keys(t: TorrentInfo, *, parent: bool = False) -> tuple[list[FileKey], bool]:
     """(media file keys, every file has a known size). Without a file list the torrent counts as one file named
-    after it (single-file torrents), but its sizes are not "known" for X2(a)."""
+    after it (single-file torrents), but its sizes are not "known" for X2(a). A file with size None is never a key
+    (X2a); a child with one still gets the file-less fallback key, for lookup only (it fails X2(a) anyway), while a
+    ``parent`` with a file list never gets it: a parent proves nothing through a file whose size is unknown."""
     if t.files:
         sizes = t.file_sizes if t.file_sizes is not None and len(t.file_sizes) == len(t.files) else None
         keys: list[FileKey] = []
@@ -50,7 +52,7 @@ def media_keys(t: TorrentInfo) -> tuple[list[FileKey], bool]:
             if name and isinstance(size, int) and size >= MEDIA_MIN_BYTES:
                 keys.append((fold_name(name), size))
         known = sizes is not None and all(isinstance(s, int) and s >= 0 for s in sizes)
-        if not known:  # lookup only (shows the parent); unknown sizes are never proof (X2a)
+        if not known and not parent:  # lookup only (shows the parent); unknown sizes are never proof (X2a)
             keys += _fallback(t)
         return list(dict.fromkeys(keys)), known
     return _fallback(t), False
@@ -126,6 +128,8 @@ def build_index(
     seen: dict[TorrentKey, _Parent] = {}
     linked: set[tuple[FileKey, TorrentKey]] = set()
     for t, a in grabbed:
+        if t.file_list_problem:  # X2a: no usable file list, nothing to match: never a parent
+            continue
         p = seen.get(a.key)
         if p is None:
             head = a.reasons[0]
@@ -133,7 +137,7 @@ def build_index(
                 a.key, a.name, True, a.superseded, a.superseded_at, head.code, head.message, a.instance_ids, a.media,
                 None, a.key[1],
             )  # fmt: skip
-        keys, _ = media_keys(t)
+        keys, _ = media_keys(t, parent=True)
         for k in keys:
             if (k, p.key) not in linked:
                 linked.add((k, p.key))
@@ -146,7 +150,7 @@ def build_index(
         p = _verify_absent(pp, key, assess, library_status, loaded_instances, arr_failed, in_history)
         seen[key] = p
         t = _absent_torrent(pp)
-        keys, _ = media_keys(t)
+        keys, _ = media_keys(t, parent=True)
         for k in keys:
             if (k, key) not in linked:
                 linked.add((k, key))
@@ -254,6 +258,8 @@ def examine(
         )
     if not known or not keys:
         what = "no media file" if known and not keys else "file sizes unknown"
+        if t.file_list_problem:
+            what = f"file list unusable: {t.file_list_problem}"
         reasons.append(Reason(ReasonCode.CROSS_SEED_UNMATCHED, f"Cross-seed cannot be proven: {what}"))
     elif unmatched:
         reasons.append(
