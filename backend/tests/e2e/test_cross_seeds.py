@@ -606,18 +606,21 @@ def test_source_failure_mid_run_acts_on_nothing(stack, mocks_mod):
 
 
 def test_client_disabled_between_runs(stack, mocks_mod):
-    """Cross-client pair seen in run 1; the cross-seed's client is disabled before run 2. ArrJanitor cannot see the
-    copy any more, so the original is judged as in rc.1 (F3 needs both listings)."""
+    """Cross-client pair seen in run 1; the cross-seed's client is disabled before run 2. Its torrents are unread, but
+    the last listing still counts (SPEC 6.4b): the original is removed WITHOUT data, reason unread_client_data_kept.
+    (2.0.0-rc.2 before the fix deleted the data here.)"""
     s, r = start(stack, scenario(mocks_mod, "d34_cross_client"))
-    a, _x = r["original"], r["cross_seed"]
+    a, x = r["original"], r["cross_seed"]
     s.scan()
     s.api.patch(f"/download-clients/{s.ids['qbittorrent']}", {"enabled": False})
     s.settings(mode="auto")
     s.scan()
     assert remove_calls(s, "qbittorrent") == []
-    # Observed (finding, rc.1 parity): a disabled client is not read, so the copy it holds no longer protects the
-    # original's data. Harmless for hardlinks/copies, breaks a symlinked or same-files-other-mount copy.
-    assert remove_calls(s, "deluge") == [(a, True)]
+    assert remove_calls(s, "deluge") == [(a, False)], remove_calls(s, "deluge")
+    c = s.candidates()[a]
+    assert "unread_client_data_kept" in codes(c), c["reasons"]
+    assert c["delete_data"] is False and c["reclaimable_bytes"] == 0, c
+    assert x in {u["hash"] for u in c["shares_data_with_unread_clients"]}, c["shares_data_with_unread_clients"]
 
 
 def test_parent_re_added_by_hand(stack, mocks_mod):
@@ -672,28 +675,205 @@ def test_plex_unavailable_freezes_cross_seed_groups(stack, mocks_mod):
     assert_no_writes(s)
 
 
-# ---------------------------------------------------------------------- strict file lists (adapters, d17ac66)
+# ------------------------------------------------- bad file lists (D2: unknown sizes, unusable lists, SPEC 4.4 step 8)
+
+
+def break_files(s: Stack, client: str, h: str, fault: str | None, index: int = 0) -> None:
+    r = s.mocks.control(client, "POST", "/break_files", json={"hash": h, "fault": fault, "index": index})
+    assert r.status_code == 200, r.text
 
 
 @pytest.mark.parametrize("clean", [True, False])
-@pytest.mark.parametrize("bad", ["negative_size", "empty_name"])
-def test_one_odd_file_list_makes_the_run_partial_without_actions(stack, mocks_mod, bad, clean):
-    """An unrelated torrent with one malformed file entry fails that client's file lists safely (partial run,
-    no actions). Repeated runs show whether it blocks cleanup for good."""
-    w = scenario(mocks_mod, "d34_single_file_cross_seed")
-    odd = w.add_torrent("deluge", "Some.Linux.Distro.iso", size=3_000_000_000, added_at=w.anchor, label="manual")
-    f = w.torrent("deluge", odd).files[0]
-    if bad == "negative_size":
-        object.__setattr__(f, "size", -1)
-    else:
-        object.__setattr__(f, "path", "")
-    s, r = start(stack, w, mode="auto", clean_cross_seeds=clean)
-    statuses = []
-    for _ in range(3):
-        run = s.scan(expect_status={"partial", "succeeded"})
-        statuses.append((run["status"], [x["error"] for x in run["failures"]]))
+@pytest.mark.parametrize("bad", ["negative_size", "missing_name"])
+def test_one_odd_file_list_holds_only_that_torrent(stack, mocks_mod, bad, clean):
+    """The cross-seed of D34 reports one bad file entry (mock switch). The scan still succeeds, every other torrent is
+    handled, and the copy whose files are unknown still protects the original's data. (Before the fix every scan was
+    partial with zero actions.)"""
+    s, r = start(stack, scenario(mocks_mod, "d34_single_file_cross_seed"), mode="auto", clean_cross_seeds=clean)
+    a, x = r["original"], r["cross_seed"]
+    break_files(s, "deluge", x, bad)
+    for _ in range(2):
+        run = s.scan()  # "succeeded": a partial run fails here
+        assert run["failures"] == [], run["failures"]
+    assert all_removes(s) == [(a, False)], all_removes(s)  # the original went, its data stayed for the copy
+    tx = s.torrents()[x]
+    assert x not in s.candidates()
+    if bad == "missing_name":
+        assert tx["file_list_problem"] and "without a name" in tx["file_list_problem"], tx
+    if clean:
+        assert tx["headline_reason"] == "cross_seed_unmatched", tx
+
+
+FAULTS = ["missing_size", "negative_size", "text_size", "missing_name", "not_a_list"]
+
+
+def pair_in(world_cls: Any, client: str) -> tuple[Any, str, str]:
+    """A superseded original A (two files: movie + nfo) and its cross-seed X in a link folder of the same client."""
+    w = world_cls()
+    now = w.anchor
+    m = w.add_movie("Quartz Bay", 2020)
+    a = w.add_torrent(
+        client,
+        "Quartz.Bay.2020.1080p.WEB-DL-GRPA",
+        files=[("Quartz.Bay.2020.1080p.WEB-DL-GRPA.mkv", 5_432_109_876), ("Quartz.Bay.nfo", 4_096)],
+        added_at=now - 40 * 86400 * _S,
+        ratio=2.0,
+    )
+    w.grab("radarr", a, m, at=now - 40 * 86400 * _S)
+    w.import_("radarr", a, m, at=now - 40 * 86400 * _S + 3600 * _S)
+    b = w.add_torrent(client, "Quartz.Bay.2020.2160p-GRPB", added_at=now - 20 * 86400 * _S, ratio=0.1)
+    w.grab("radarr", b, m, at=now - 20 * 86400 * _S)
+    w.import_("radarr", b, m, at=now - 20 * 86400 * _S + 3600 * _S)
+    x = w.add_cross_seed(client, a, save_path="/downloads/cross-seed/linkdir/TrackerB", ratio=2.0)
+    return w, a, x
+
+
+from datetime import timedelta as _td  # noqa: E402
+
+_S = _td(seconds=1)
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+@pytest.mark.parametrize("role", ["original", "cross_seed"])
+@pytest.mark.parametrize("client", ["deluge", "qbittorrent", "transmission"])
+def test_bad_file_list_is_held_and_clears(stack, new_world, client, role, fault):
+    """D2 end to end, every fault type, per client, on either side of a cross-seed pair (hardlinks not declared):
+    the scan succeeds, the faulty torrent is never a proven cross-seed or a proving parent, no data is deleted that it
+    may share, the problem is visible, and everything is normal again once the client reports the list properly."""
+    w, a, x = pair_in(new_world, client)
+    s: Stack = stack(w)
+    rule = s.default_rule()
+    s.api.patch(f"/rules/{rule['id']}", {"min_seed_time_hours": 1, "min_ratio": None, "seed_requirement": "any"})
+    s.settings(clean_cross_seeds=True, file_fetch_pause_ms=0)
+    bad = a if role == "original" else x
+    break_files(s, client, bad, fault)
+    run = s.scan()
+    assert run["failures"] == [], run["failures"]
+    t, c = s.torrents(), s.candidates()
+    assert x not in c or c[x]["status"] not in ACTIVE, c.get(x)  # never a proven cross-seed
+    assert t[x]["headline_reason"] != "superseded_cross_seed", t[x]
+    assert c[a]["delete_data"] is False, c[a]  # A's data may be X's
+    if fault in ("missing_name", "not_a_list"):
+        assert t[bad]["file_list_problem"], t[bad]
+        if role == "original":
+            assert "file_list_unusable" in codes(c[a]), c[a]["reasons"]
+    break_files(s, client, bad, None)  # the client reports the list properly again
+    s.scan()
+    t, c = s.torrents(), s.candidates()
+    assert t[bad]["file_list_problem"] is None, t[bad]
+    if fault.endswith("_size") and t[x]["headline_reason"] != "superseded_cross_seed":
+        # Finding D2b: a list with an unknown size is cached and never fetched again, so the torrent stays "unknown"
+        # (protective, but sticky and not shown anywhere) after the client reports it properly.
+        pytest.xfail("D2b: unknown sizes are cached for good")
+    assert t[x]["headline_reason"] == "superseded_cross_seed", t[x]
+    assert c[a]["delete_data"] is True and c[x]["delete_data"] is True, (c[a], c[x])  # whole group again
     assert_no_writes(s)
-    assert all(st == "partial" for st, _ in statuses), statuses
-    # Finding: every later run stays partial until the user removes the torrent, also with the setting off
-    # (rc.1 used size 0 and went on). See the rc.2 sign-off report for the proposed fix.
-    assert "6cefb89" in statuses[0][1][0] or "reported file" in statuses[0][1][0], statuses
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_bad_file_list_in_auto_mode_never_deletes_shared_data(stack, new_world, fault):
+    w, a, x = pair_in(new_world, "deluge")
+    s: Stack = stack(w)
+    rule = s.default_rule()
+    s.api.patch(f"/rules/{rule['id']}", {"min_seed_time_hours": 1, "min_ratio": None, "seed_requirement": "any"})
+    s.settings(clean_cross_seeds=True, file_fetch_pause_ms=0, mode="auto")
+    break_files(s, "deluge", x, fault)
+    s.scan()
+    s.scan()
+    assert all_removes(s) == [(a, False)], all_removes(s)
+
+
+# ------------------------------------------------------------------------- unread clients (D3, SPEC 6.4b)
+
+
+def test_removed_client_protects_for_30_days(stack, mocks_mod):
+    """The cross-seed's client is deleted: its last listing protects the original's data for 30 days."""
+    s, r = start(stack, scenario(mocks_mod, "d34_cross_client"))
+    a, x = r["original"], r["cross_seed"]
+    s.scan()
+    s.api.request("DELETE", f"/download-clients/{s.ids['qbittorrent']}", expect={200, 204})
+    s.scan()
+    c = s.candidates()[a]
+    assert c["delete_data"] is False and "unread_client_data_kept" in codes(c), c
+    u = c["shares_data_with_unread_clients"]
+    assert [m["hash"] for m in u] == [x], u
+    s.settings(mode="auto")
+    s.scan()
+    assert remove_calls(s, "deluge") == [(a, False)]
+
+
+def test_removed_client_older_than_30_days_no_longer_protects(stack, mocks_mod, backend):
+    """After 30 days the removed client's torrents are forgotten (retired); the original then follows 6.4 alone."""
+    s, r = start(stack, scenario(mocks_mod, "d34_cross_client"))
+    a = r["original"]
+    s.scan()
+    s.api.request("DELETE", f"/download-clients/{s.ids['qbittorrent']}", expect={200, 204})
+    s.scan()
+    assert s.candidates()[a]["delete_data"] is False
+    # age the retired rows by 31 days directly in the database (the app has no clock control)
+    import sqlite3
+
+    db = sqlite3.connect(backend.config_dir / "arrjanitor.db")
+    tables = [t for (t,) in db.execute("select name from sqlite_master where type='table'")]
+    assert "retired_torrent" in tables, tables
+    cols = [c[1] for c in db.execute("pragma table_info(retired_torrent)")]
+    tcol = next(c for c in ("retired_at", "removed_at", "last_seen_at") if c in cols)
+    db.execute(f"update retired_torrent set {tcol} = datetime({tcol}, '-31 days')")  # noqa: S608 - test-only column name
+    db.commit()
+    db.close()
+    s.scan()
+    c = s.candidates()[a]
+    assert "unread_client_data_kept" not in codes(c), c["reasons"]
+    assert c["shares_data_with_unread_clients"] == []
+
+
+def test_re_enabled_client_is_read_again(stack, mocks_mod):
+    s, r = start(stack, scenario(mocks_mod, "d34_cross_client"))
+    a, x = r["original"], r["cross_seed"]
+    s.scan()
+    cid = s.ids["qbittorrent"]
+    s.api.patch(f"/download-clients/{cid}", {"enabled": False})
+    s.scan()
+    assert "unread_client_data_kept" in codes(s.candidates()[a])
+    s.api.patch(f"/download-clients/{cid}", {"enabled": True})
+    s.scan()
+    c = s.candidates()
+    assert "unread_client_data_kept" not in codes(c[a]) and c[a]["shares_data_with_unread_clients"] == []
+    assert c[x]["is_cross_seed"] is True and group_hashes(c[a]) == {x}  # the group is back
+    s.settings(mode="auto")
+    s.scan()
+    assert remove_calls(s, "qbittorrent") == [(x, False)] and remove_calls(s, "deluge") == [(a, True)]
+
+
+def test_single_live_client_plus_a_disabled_one(stack, new_world):
+    """Only Deluge is read; the disabled qBittorrent last listed the same data under another mount: keep data."""
+    from . import scenarios
+
+    b = scenarios.two_clients_same_data(new_world)
+    s: Stack = stack(b.world)
+    s.scan()
+    s.api.patch(f"/download-clients/{s.ids['qbittorrent']}", {"enabled": False})
+    s.settings(mode="auto")
+    s.scan()
+    assert remove_calls(s, "deluge") == [(b.h["dune_old"], False)], remove_calls(s, "deluge")
+    assert "unread_client_data_kept" in codes(s.candidates()[b.h["dune_old"]])
+
+
+def test_group_member_matching_an_unread_torrent_keeps_all_data(stack, mocks_mod):
+    """D34 group (Deluge) plus a third copy in qBittorrent, which is then disabled: no member deletes data."""
+    w = scenario(mocks_mod, "d34_single_file_cross_seed")
+    a = w.roles["original"]
+    q = w.add_cross_seed(
+        "qbittorrent", a, source_client="deluge", save_path="/data/torrents/cross-seed/linkdir/TrackerC"
+    )
+    s, r = start(stack, w)
+    x = r["cross_seed"]
+    s.scan()
+    s.api.patch(f"/download-clients/{s.ids['qbittorrent']}", {"enabled": False})
+    s.settings(mode="auto")
+    s.scan()
+    removes = remove_calls(s, "deluge")
+    assert all(d is False for _, d in removes), removes
+    assert remove_calls(s, "qbittorrent") == []
+    assert {h for h, _ in removes} <= {a, x}
+    assert q not in {h for h, _ in removes}
