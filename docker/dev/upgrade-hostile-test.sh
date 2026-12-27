@@ -228,7 +228,7 @@ print("corrupted")' >/dev/null
 				echo "$lg" | grep -q 'newest backup: /config/backups/arrjanitor-' || fail "$c: log does not name the backup: $(echo "$lg" | tail -3)"
 				echo "ok   $c: refused to start ($(docker inspect -f '{{.State.Status}} exit {{.State.ExitCode}} restarts {{.RestartCount}}' "$P")): $(echo "$lg" | grep -o 'database .* is damaged.*' | head -1 | cut -c1-260)"
 			else
-				echo "$lg" | grep -q 'no backup found' || fail "$c: log does not say there is no backup: $(echo "$lg" | tail -3)"
+				echo "$lg" | grep -q -E 'no (intact )?backup found' || fail "$c: log does not say there is no backup: $(echo "$lg" | tail -3)"
 				echo "ok   $c: refused to start: $(echo "$lg" | grep -o 'is damaged.*' | head -1 | cut -c1-200)"
 			fi
 		fi
