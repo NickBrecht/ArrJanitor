@@ -1,0 +1,266 @@
+"""ORM models. Schema documented in SPEC section 3. Change only with a new Alembic revision."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from .types import UTCDateTime
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {datetime: UTCDateTime(), dict[str, Any]: JSON, list[Any]: JSON}
+
+
+class Setting(Base):
+    """Key/value runtime settings; value is JSON. Keys and defaults: api/schemas.py SettingsOut."""
+
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class AdminUser(Base):
+    __tablename__ = "admin_user"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))  # scrypt$n$r$p$salt_b64$hash_b64
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    password_changed_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_session"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # sha256 hex of cookie token
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    user_id: Mapped[int] = mapped_column(ForeignKey("admin_user.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime]
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+
+
+class ArrInstance(Base):
+    __tablename__ = "arr_instance"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))  # ArrKind
+    url: Mapped[str] = mapped_column(String(512))
+    api_key: Mapped[str] = mapped_column(String(255))  # secret
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    verify_tls: Mapped[bool] = mapped_column(Boolean, default=True)
+    timeout_s: Mapped[float] = mapped_column(Float, default=30.0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    last_sync_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class DownloadClient(Base):
+    __tablename__ = "download_client"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))  # ClientKind
+    url: Mapped[str] = mapped_column(String(512))
+    username: Mapped[str | None] = mapped_column(String(255))
+    password: Mapped[str | None] = mapped_column(String(255))  # secret
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    verify_tls: Mapped[bool] = mapped_column(Boolean, default=True)
+    timeout_s: Mapped[float] = mapped_column(Float, default=30.0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    last_sync_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class MediaServer(Base):
+    __tablename__ = "media_server"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))  # MediaServerKind
+    url: Mapped[str] = mapped_column(String(512))
+    token: Mapped[str] = mapped_column(String(255))  # secret
+    path_mappings: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{server_prefix, arr_prefix}]
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    verify_tls: Mapped[bool] = mapped_column(Boolean, default=True)
+    timeout_s: Mapped[float] = mapped_column(Float, default=60.0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    last_sync_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_file_count: Mapped[int | None] = mapped_column(Integer)
+
+
+class Rule(Base):
+    __tablename__ = "rule"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    tracker_patterns: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    min_seed_time_hours: Mapped[float | None] = mapped_column(Float)
+    min_ratio: Mapped[float | None] = mapped_column(Float)
+    seed_requirement: Mapped[str] = mapped_column(String(8), default="all")
+    grace_hours: Mapped[float] = mapped_column(Float, default=96.0)
+    action: Mapped[str] = mapped_column(String(32), default="remove_with_data")
+    action_tag: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class Exclusion(Base):
+    __tablename__ = "exclusion"
+    __table_args__ = (UniqueConstraint("kind", "value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))  # ExclusionKind
+    value: Mapped[str] = mapped_column(String(255))  # stored lowercase
+    note: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Run(Base):
+    __tablename__ = "run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trigger: Mapped[str] = mapped_column(String(16))  # scheduled | manual | apply
+    mode: Mapped[str] = mapped_column(String(16))  # Mode at run start
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running|succeeded|partial|failed
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    finished_at: Mapped[datetime | None]
+    stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # RunStats in api/schemas.py
+    failures: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{source_kind, source_id, name, error}]
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class Torrent(Base):
+    """Latest snapshot of every torrent in every enabled client (replaced each successful client read)."""
+
+    __tablename__ = "torrent"
+    client_id: Mapped[int] = mapped_column(ForeignKey("download_client.id", ondelete="CASCADE"), primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(String(16))
+    progress: Mapped[float] = mapped_column(Float)
+    save_path: Mapped[str] = mapped_column(Text)
+    content_path: Mapped[str] = mapped_column(Text)
+    added_at: Mapped[datetime | None]
+    completed_at: Mapped[datetime | None]
+    seeding_time_s: Mapped[int | None] = mapped_column(BigInteger)
+    ratio: Mapped[float | None] = mapped_column(Float)
+    tracker_hosts: Mapped[list[Any]] = mapped_column(JSON, default=list)  # hosts only, never full URLs
+    # file-list cache (SPEC 4.4): valid while name + size_bytes equal files_for_name / files_for_size
+    files: Mapped[list[Any] | None] = mapped_column(JSON)
+    file_sizes: Mapped[list[Any] | None] = mapped_column(JSON)
+    files_for_name: Mapped[str | None] = mapped_column(Text)
+    files_for_size: Mapped[int | None] = mapped_column(BigInteger)
+    files_fetched_at: Mapped[datetime | None]
+    category: Mapped[str | None] = mapped_column(String(255))
+    tags: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    arr_instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    superseded: Mapped[bool] = mapped_column(Boolean, default=False)
+    superseded_at: Mapped[datetime | None]
+    headline_reason: Mapped[str] = mapped_column(String(32))  # ReasonCode
+    reasons: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{code, message}]
+    first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+
+
+class ArrHistoryState(Base):
+    """Opaque incremental-history blob per arr instance (SPEC 4.5; format owned by Integrations)."""
+
+    __tablename__ = "arr_history_state"
+    instance_id: Mapped[int] = mapped_column(ForeignKey("arr_instance.id", ondelete="CASCADE"), primary_key=True)
+    blob: Mapped[bytes] = mapped_column(LargeBinary)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class Candidate(Base):
+    """A superseded torrent and its review/execution lifecycle (SPEC section 6.6)."""
+
+    __tablename__ = "candidate"
+    __table_args__ = (
+        UniqueConstraint("client_id", "hash"),
+        Index("ix_candidate_status", "status"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("download_client.id", ondelete="CASCADE"))
+    hash: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    reclaimable_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(24))  # CandidateStatus
+    decision: Mapped[str] = mapped_column(String(16))  # engine DecisionStatus at last evaluation
+    superseded_at: Mapped[datetime]
+    eligible_at: Mapped[datetime | None]
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("rule.id", ondelete="SET NULL"))
+    rule_name: Mapped[str | None] = mapped_column(String(64))
+    tracker_host: Mapped[str | None] = mapped_column(String(255))
+    planned_action: Mapped[str | None] = mapped_column(String(32))  # RuleAction
+    delete_data: Mapped[bool] = mapped_column(Boolean, default=False)
+    shares_data_with: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    shares_data_with_other_clients: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [[client_id, hash]]
+    possible_linked_copies: Mapped[list[Any]] = mapped_column(JSON, default=list)  # same-client hashes (SPEC 6.4)
+    reclaimable_uncertain: Mapped[bool] = mapped_column(Boolean, default=False)  # may not free space (hardlinks)
+    # {at, from_action, to_action} when a run returned an approval to pending (SPEC 6.6); cleared by owner verbs
+    approval_revoked: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    action_tag: Mapped[str | None] = mapped_column(String(64))
+    media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
+    instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    media: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaAssessmentOut list
+    reasons: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    first_seen_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    decided_by: Mapped[str | None] = mapped_column(String(64))  # actor of approve/skip/exclude
+    decided_at: Mapped[datetime | None]
+    executed_at: Mapped[datetime | None]
+    result_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class AuditEntry(Base):
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_ts", "ts"), Index("ix_audit_hash", "hash"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(default=utcnow)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    actor: Mapped[str] = mapped_column(String(64))  # "system" | "user:<username>" | "api_key"
+    event: Mapped[str] = mapped_column(String(32))  # AuditEvent
+    result: Mapped[str | None] = mapped_column(String(16))  # ActionStatus or ok/failed
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    client_id: Mapped[int | None] = mapped_column(Integer)  # no FK: audit outlives deleted clients
+    client_name: Mapped[str | None] = mapped_column(String(64))
+    hash: Mapped[str | None] = mapped_column(String(64))
+    torrent_name: Mapped[str | None] = mapped_column(Text)
+    rule_id: Mapped[int | None] = mapped_column(Integer)
+    rule_name: Mapped[str | None] = mapped_column(String(64))
+    action: Mapped[str | None] = mapped_column(String(32))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    bytes_freed: Mapped[int | None] = mapped_column(BigInteger)
+    reasons: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    message: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

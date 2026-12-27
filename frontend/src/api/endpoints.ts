@@ -1,0 +1,128 @@
+// One typed function per endpoint in docs/api/openapi.json (SPEC 8.3).
+import { request, type QueryValue } from './client'
+import type * as T from './types'
+
+const get = <R>(path: string, query?: Record<string, QueryValue>) => request<R>('GET', path, { query })
+const post = <R>(path: string, body?: unknown) => request<R>('POST', path, { body })
+const patch = <R>(path: string, body: unknown) => request<R>('PATCH', path, { body })
+const del = (path: string) => request<null>('DELETE', path)
+
+export interface CandidateQuery {
+  page?: number
+  page_size?: number
+  status?: T.CandidateStatus[]
+  client_id?: number
+  rule_id?: number
+  tracker_host?: string
+  /** torrent name, media title or hash prefix */
+  q?: string
+  sort?: T.CandidateSort
+  order?: T.SortOrder
+}
+export interface AuditQuery {
+  page?: number
+  page_size?: number
+  event?: T.AuditEvent[]
+  run_id?: number
+  hash?: string
+  since?: string
+  until?: string
+  include_dry_run?: boolean
+}
+export interface TorrentQuery {
+  page?: number
+  page_size?: number
+  client_id?: number
+  superseded?: boolean
+  arr_only?: boolean
+  hash?: string
+  /** headline reason, e.g. still_in_media_server (kept by a media server) */
+  reason?: T.ReasonCode
+  q?: string
+}
+
+export const api = {
+  health: () => get<T.Health>('/health'),
+  systemStatus: () => get<T.SystemStatus>('/system/status'),
+
+  auth: {
+    state: () => request<T.AuthState>('GET', '/auth/state', { silent401: true }),
+    setup: (setup_token: string, username: string, password: string) =>
+      request<T.Session>('POST', '/auth/setup', { body: { setup_token, username, password }, silent401: true }),
+    login: (username: string, password: string) =>
+      request<T.Session>('POST', '/auth/login', { body: { username, password }, silent401: true }),
+    logout: () => request<null>('POST', '/auth/logout', { silent401: true }),
+    changePassword: (current_password: string, new_password: string) =>
+      request<null>('PUT', '/auth/password', { body: { current_password, new_password } }),
+  },
+
+  settings: {
+    get: () => get<T.Settings>('/settings'),
+    update: (body: T.SettingsPatch) => patch<T.Settings>('/settings', body),
+    regenerateApiKey: () => post<{ api_key: string }>('/settings/api-key/regenerate'),
+  },
+
+  instances: {
+    list: () => get<T.Instance[]>('/instances'),
+    create: (body: T.InstanceIn) => post<T.Instance>('/instances', body),
+    update: (id: number, body: T.InstancePatch) => patch<T.Instance>(`/instances/${id}`, body),
+    remove: (id: number) => del(`/instances/${id}`),
+    test: (body: T.InstanceTestIn) => post<T.TestResult>('/instances/test', body),
+    testSaved: (id: number) => post<T.TestResult>(`/instances/${id}/test`),
+  },
+
+  clients: {
+    list: () => get<T.Client[]>('/download-clients'),
+    create: (body: T.ClientIn) => post<T.Client>('/download-clients', body),
+    update: (id: number, body: T.ClientPatch) => patch<T.Client>(`/download-clients/${id}`, body),
+    remove: (id: number) => del(`/download-clients/${id}`),
+    test: (body: T.ClientTestIn) => post<T.TestResult>('/download-clients/test', body),
+    testSaved: (id: number) => post<T.TestResult>(`/download-clients/${id}/test`),
+  },
+
+  mediaServers: {
+    list: () => get<T.MediaServer[]>('/media-servers'),
+    create: (body: T.MediaServerIn) => post<T.MediaServer>('/media-servers', body),
+    update: (id: number, body: T.MediaServerPatch) => patch<T.MediaServer>(`/media-servers/${id}`, body),
+    remove: (id: number) => del(`/media-servers/${id}`),
+    test: (body: T.MediaServerTestIn) => post<T.TestResult>('/media-servers/test', body),
+    testSaved: (id: number) => post<T.TestResult>(`/media-servers/${id}/test`),
+  },
+
+  rules: {
+    list: () => get<T.Rule[]>('/rules'),
+    create: (body: T.RuleIn) => post<T.Rule>('/rules', body),
+    update: (id: number, body: T.RulePatch) => patch<T.Rule>(`/rules/${id}`, body),
+    remove: (id: number) => del(`/rules/${id}`),
+  },
+
+  exclusions: {
+    list: () => get<T.Exclusion[]>('/exclusions'),
+    create: (body: T.ExclusionIn) => post<T.Exclusion>('/exclusions', body),
+    remove: (id: number) => del(`/exclusions/${id}`),
+  },
+
+  runs: {
+    list: (q: { page?: number; page_size?: number; status?: T.RunStatus } = {}) =>
+      get<T.Page<T.Run>>('/runs', { ...q }),
+    get: (id: number) => get<T.Run>(`/runs/${id}`),
+    start: (dry_run: boolean) => post<T.Run>('/runs', { dry_run }),
+  },
+
+  torrents: {
+    list: (q: TorrentQuery = {}) => get<T.Page<T.Torrent>>('/torrents', { ...q }),
+  },
+
+  candidates: {
+    list: (q: CandidateQuery = {}) => get<T.Page<T.Candidate>>('/candidates', { ...q }),
+    get: (id: number) => get<T.Candidate>(`/candidates/${id}`),
+    act: (id: number, verb: T.CandidateVerb) => post<T.CandidateActionOut>(`/candidates/${id}/${verb}`),
+    bulk: (ids: number[], verb: T.CandidateVerb) => post<T.CandidateBulkOut>('/candidates/bulk', { ids, verb }),
+  },
+
+  audit: {
+    list: (q: AuditQuery = {}) => get<T.Page<T.Audit>>('/audit', { ...q }),
+  },
+
+  dashboard: () => get<T.Dashboard>('/dashboard'),
+}

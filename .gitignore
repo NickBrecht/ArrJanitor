@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Local runtime state (never commit databases, configs or secrets)
+*.db
+*.db-wal
+*.db-shm
+/config/
+/dev-config/
+.env
+*.env
+secrets*
+# source modules that merely handle masked secrets (not secret material)
+!frontend/src/**/secrets*.ts
+!frontend/src/**/secrets*.tsx
+
+# Node
+node_modules/
+frontend/dist/
+
+# Built frontend copied into the package at image build time
+backend/src/arrjanitor/web/static/

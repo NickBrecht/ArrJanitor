@@ -1,0 +1,331 @@
+// Contract-shaped demo data for the dev-only mock API. Fictional titles and example.* tracker hosts.
+import type { Audit, Candidate, Client, Exclusion, Instance, Media, MediaServer, MediaServerCheck, Reason, Rule, Run, Settings, Torrent } from '../api/types'
+import { MASK } from '../api/types'
+
+const H = 3600_000
+const now = Date.now()
+export const iso = (msAgo: number) => new Date(now - msAgo).toISOString()
+
+function hash(seed: number): string {
+  let x = seed * 2654435761
+  let out = ''
+  while (out.length < 40) {
+    x = (x * 1103515245 + 12345) >>> 0
+    out += x.toString(16).padStart(8, '0')
+  }
+  return out.slice(0, 40)
+}
+
+export const settings: Settings = {
+  api_key: MASK,
+  cross_seed_policy: 'remove_torrent_only',
+  cross_seeds_use_hardlinks: false,
+  max_actions_per_run: 20,
+  mode: 'report',
+  scan_interval_minutes: 60,
+  scheduler_enabled: true,
+  session_ttl_hours: 720,
+  file_fetch_batch_size: 100,
+  file_fetch_pause_ms: 250,
+  file_fetch_max_batches: 10,
+}
+
+export const instances: Instance[] = [
+  { id: 1, name: 'Sonarr', kind: 'sonarr', url: 'http://127.0.0.1:18989', api_key: MASK, enabled: true, verify_tls: true, timeout_s: 30, last_sync_at: iso(0.4 * H), last_error: null, created_at: iso(900 * H), updated_at: iso(48 * H) },
+  { id: 2, name: 'Sonarr Anime', kind: 'sonarr', url: 'http://127.0.0.1:18990', api_key: MASK, enabled: true, verify_tls: true, timeout_s: 30, last_sync_at: iso(26 * H), last_error: 'Authentication failed (HTTP 401). Check the API key.', created_at: iso(800 * H), updated_at: iso(30 * H) },
+  { id: 3, name: 'Radarr', kind: 'radarr', url: 'http://127.0.0.1:17878', api_key: MASK, enabled: true, verify_tls: true, timeout_s: 30, last_sync_at: iso(0.4 * H), last_error: null, created_at: iso(900 * H), updated_at: iso(48 * H) },
+  { id: 4, name: 'Radarr 4K', kind: 'radarr', url: 'http://127.0.0.1:17879', api_key: MASK, enabled: false, verify_tls: true, timeout_s: 30, last_sync_at: null, last_error: null, created_at: iso(200 * H), updated_at: iso(200 * H) },
+]
+
+export const clients: Client[] = [
+  { id: 1, name: 'Deluge', kind: 'deluge', url: 'http://127.0.0.1:18112', username: null, password: MASK, enabled: true, verify_tls: true, timeout_s: 30, last_sync_at: iso(0.4 * H), last_error: null, file_lists_indexed: 3400, file_lists_total: 3400, created_at: iso(900 * H), updated_at: iso(48 * H) },
+  { id: 2, name: 'qBittorrent', kind: 'qbittorrent', url: 'http://127.0.0.1:18080', username: 'admin', password: MASK, enabled: true, verify_tls: true, timeout_s: 30, last_sync_at: iso(0.4 * H), last_error: null, file_lists_indexed: 2000, file_lists_total: 5218, created_at: iso(300 * H), updated_at: iso(300 * H) },
+  { id: 3, name: 'Transmission', kind: 'transmission', url: 'http://127.0.0.1:19091', username: 'mock', password: null, enabled: false, verify_tls: true, timeout_s: 30, last_sync_at: null, last_error: null, file_lists_indexed: 0, file_lists_total: 0, created_at: iso(100 * H), updated_at: iso(100 * H) },
+]
+
+export const mediaServers: MediaServer[] = [
+  { id: 1, name: 'Plex', kind: 'plex', url: 'http://127.0.0.1:32400', token: MASK, enabled: true, verify_tls: true, timeout_s: 60, path_mappings: [{ server_prefix: '/data/media', arr_prefix: '/media' }], last_sync_at: iso(0.4 * H), last_error: null, last_file_count: 18342, created_at: iso(300 * H), updated_at: iso(60 * H) },
+]
+
+export const rules: Rule[] = [
+  { id: 2, name: 'Private HD tracker', is_default: false, priority: 10, tracker_patterns: ['tracker.example-hd.org', '*.hdbits.example'], min_seed_time_hours: 720, min_ratio: 1.0, seed_requirement: 'all', grace_hours: 168, action: 'remove_with_data', action_tag: null, enabled: true, created_at: iso(500 * H), updated_at: iso(50 * H) },
+  { id: 3, name: 'Anime tracker (tag only)', is_default: false, priority: 20, tracker_patterns: ['nyaa.example.net'], min_seed_time_hours: 72, min_ratio: null, seed_requirement: 'any', grace_hours: 24, action: 'tag', action_tag: 'arrjanitor-superseded', enabled: true, created_at: iso(400 * H), updated_at: iso(400 * H) },
+  { id: 4, name: 'Old ratio site', is_default: false, priority: 30, tracker_patterns: ['bt.oldsite.example'], min_seed_time_hours: null, min_ratio: 2.0, seed_requirement: 'all', grace_hours: 96, action: 'pause', action_tag: null, enabled: false, created_at: iso(400 * H), updated_at: iso(400 * H) },
+  { id: 1, name: 'Default', is_default: true, priority: 10000, tracker_patterns: [], min_seed_time_hours: 336, min_ratio: 1.0, seed_requirement: 'any', grace_hours: 96, action: 'remove_with_data', action_tag: null, enabled: true, created_at: iso(900 * H), updated_at: iso(900 * H) },
+]
+
+export const exclusions: Exclusion[] = [
+  { id: 1, kind: 'label', value: 'keep', note: 'Manual keepers', created_at: iso(700 * H) },
+  { id: 2, kind: 'label', value: 'cross-seed', note: null, created_at: iso(700 * H) },
+]
+
+const GB = 1024 ** 3
+const ep = (series: string, s: number, e: number, title: string) => `${series} - S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')} - ${title}`
+
+interface Seed {
+  name: string
+  status: Candidate['status']
+  decision: Candidate['decision']
+  client: 1 | 2
+  instance: number
+  rule: number
+  size: number
+  supersededH: number
+  seedH: number | null
+  ratio: number | null
+  tracker: string | null
+  media: { title: string; type: 'episode' | 'movie' }[]
+  reasons: Reason[]
+  shares?: number
+  eligibleInH?: number | null
+  result?: string
+  plexListed?: boolean
+  /** a same-client copy in another folder (possible symlink cross-seed, SPEC 6.4) */
+  linked?: boolean
+  /** approved while a cross-seed kept the data; that cross-seed is gone, so the action became more destructive and the approval was revoked (SPEC 6.6) */
+  revoked?: boolean
+}
+
+const seeds: Seed[] = [
+  { name: 'Northern.Lights.2019.1080p.BluRay.x264-GRP', status: 'eligible', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 9.4 * GB, supersededH: 400, seedH: 900, ratio: 1.42, tracker: 'tracker.public.example', media: [{ title: 'Northern Lights (2019)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Passes every safety rule' }, { code: 'report_mode', message: 'Report-only mode: no action taken' }] },
+  { name: 'Harbor.City.S02.1080p.WEB-DL.DDP5.1.H.264-GRP', status: 'pending_approval', decision: 'eligible', client: 1, instance: 1, rule: 2, size: 38.7 * GB, supersededH: 300, seedH: 1400, ratio: 3.1, tracker: 'tracker.example-hd.org', media: Array.from({ length: 8 }, (_, i) => ({ title: ep('Harbor City', 2, i + 1, ['Low Tide', 'The Pier', 'Undertow', 'Fog Bank', 'Ballast', 'Riptide', 'Breakwater', 'Landfall'][i]), type: 'episode' as const })), reasons: [{ code: 'eligible', message: 'All 8 episodes replaced; seed time 58 d >= 30 d and ratio 3.10 >= 1.00' }, { code: 'not_approved', message: 'Waiting for approval' }] },
+  { name: 'The.Quiet.Orchard.2021.2160p.UHD.BluRay.x265-GRP', status: 'pending_approval', decision: 'eligible', client: 2, instance: 3, rule: 1, size: 54.2 * GB, supersededH: 200, seedH: 2000, ratio: 0.4, tracker: 'tracker.public.example', media: [{ title: 'The Quiet Orchard (2021)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 83 d >= 14 d (requirement: either)' }, { code: 'cross_seed_data_kept', message: 'Shares data with 1 other torrent; torrent removed, data kept' }, { code: 'not_approved', message: 'Waiting for approval' }], shares: 1 },
+  { name: 'Dust.and.Copper.S01E04.720p.HDTV.x264-GRP', status: 'pending_approval', decision: 'eligible', client: 1, instance: 1, rule: 1, size: 1.3 * GB, supersededH: 150, seedH: 500, ratio: 2.2, tracker: 'tracker.public.example', media: [{ title: ep('Dust and Copper', 1, 4, 'Assay'), type: 'episode' }], reasons: [{ code: 'eligible', message: 'Seed time 20 d >= 14 d' }, { code: 'not_approved', message: 'Waiting for approval' }] },
+  { name: 'Paper.Moons.2017.1080p.WEB-DL.DD5.1.H264-GRP', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 2, size: 6.8 * GB, supersededH: 40, seedH: 300, ratio: 0.31, tracker: 'tracker.example-hd.org', media: [{ title: 'Paper Moons (2017)', type: 'movie' }], reasons: [{ code: 'grace_not_elapsed', message: 'Superseded 40 h ago; grace is 7 d' }, { code: 'seed_time_not_met', message: 'Seed time 12 d 12 h < 30 d' }, { code: 'ratio_not_met', message: 'Ratio 0.31 < 1.00' }], eligibleInH: 18 * 24 },
+  { name: 'Iron.Valley.S03E01-E02.1080p.WEB.h264-GRP', status: 'waiting', decision: 'waiting', client: 2, instance: 2, rule: 3, size: 3.1 * GB, supersededH: 6, seedH: 20, ratio: 0.1, tracker: 'nyaa.example.net', media: [{ title: ep('Iron Valley', 3, 1, 'Ember'), type: 'episode' }, { title: ep('Iron Valley', 3, 2, 'Forge'), type: 'episode' }], reasons: [{ code: 'grace_not_elapsed', message: 'Superseded 6 h ago; grace is 24 h' }, { code: 'seed_time_not_met', message: 'Seed time 20 h < 3 d' }], eligibleInH: 52 },
+  { name: 'Glass.Harbour.2015.720p.BluRay.x264-GRP', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 1, size: 4.4 * GB, supersededH: 120, seedH: null, ratio: null, tracker: null, media: [{ title: 'Glass Harbour (2015)', type: 'movie' }], reasons: [{ code: 'seed_data_unknown', message: 'Download client reports no seed time or ratio' }], eligibleInH: null },
+  { name: 'Harbor.City.S01E03.1080p.WEB.h264-GRP', status: 'approved', decision: 'eligible', client: 1, instance: 1, rule: 1, size: 2.2 * GB, supersededH: 500, seedH: 900, ratio: 1.1, tracker: 'tracker.public.example', media: [{ title: ep('Harbor City', 1, 3, 'Drift'), type: 'episode' }], reasons: [{ code: 'eligible', message: 'Seed time 37 d >= 14 d' }] },
+  { name: 'Lantern.Street.S01.720p.HDTV-GRP', status: 'skipped', decision: 'eligible', client: 1, instance: 1, rule: 1, size: 11.0 * GB, supersededH: 700, seedH: 1500, ratio: 0.9, tracker: 'tracker.public.example', media: [{ title: ep('Lantern Street', 1, 1, 'Wick'), type: 'episode' }, { title: ep('Lantern Street', 1, 2, 'Flame'), type: 'episode' }], reasons: [{ code: 'eligible', message: 'Seed time 62 d >= 14 d' }] },
+  { name: 'Salt.Road.2012.1080p.BluRay.x264-GRP', status: 'excluded', decision: 'keep', client: 2, instance: 3, rule: 1, size: 8.9 * GB, supersededH: 900, seedH: 3000, ratio: 5.2, tracker: 'tracker.public.example', media: [{ title: 'Salt Road (2012)', type: 'movie' }], reasons: [{ code: 'excluded_hash', message: 'Hash is on the exclusion list' }] },
+  { name: 'Copper.Kettle.2020.1080p.WEB-DL-GRP', status: 'done', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 5.6 * GB, supersededH: 1000, seedH: 1200, ratio: 1.9, tracker: 'tracker.public.example', media: [{ title: 'Copper Kettle (2020)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 50 d >= 14 d' }], result: 'Removed torrent and data (5.60 GB)' },
+  { name: 'Iron.Valley.S02E05.1080p.WEB.h264-GRP', status: 'failed', decision: 'eligible', client: 2, instance: 2, rule: 3, size: 1.6 * GB, supersededH: 400, seedH: 600, ratio: 1.3, tracker: 'nyaa.example.net', media: [{ title: ep('Iron Valley', 2, 5, 'Slag'), type: 'episode' }], reasons: [{ code: 'eligible', message: 'Seed time 25 d >= 3 d' }], result: 'qBittorrent unreachable: connection refused' },
+  { name: 'Moth.Season.2018.1080p.BluRay-GRP', status: 'gone', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 7.7 * GB, supersededH: 1100, seedH: 2000, ratio: 2.0, tracker: 'tracker.public.example', media: [{ title: 'Moth Season (2018)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 83 d >= 14 d' }], result: 'Torrent no longer in Deluge' },
+  { name: 'Dust.and.Copper.S01E01.1080p.WEB.h264-GRP', status: 'not_superseded', decision: 'keep', client: 1, instance: 1, rule: 1, size: 1.9 * GB, supersededH: 260, seedH: 700, ratio: 1.0, tracker: 'tracker.public.example', media: [{ title: ep('Dust and Copper', 1, 1, 'Ore'), type: 'episode' }], reasons: [{ code: 'still_current', message: 'Re-imported; 1 of 1 episodes uses this torrent again' }] },
+  { name: 'Riverbend.2018.1080p.BluRay.x264-GRP', status: 'not_superseded', decision: 'keep', client: 1, instance: 3, rule: 1, size: 8.1 * GB, supersededH: 30, seedH: 1100, ratio: 1.6, tracker: 'tracker.public.example', media: [{ title: 'Riverbend (2018)', type: 'movie' }], reasons: [{ code: 'still_in_media_server', message: "Plex 'Plex' still lists Riverbend (2018) (Movies)" }], plexListed: true },
+  { name: 'Hollow.Pines.2016.1080p.BluRay-GRP', status: 'kept', decision: 'keep', client: 2, instance: 3, rule: 1, size: 7.2 * GB, supersededH: 800, seedH: 2600, ratio: 3.3, tracker: 'tracker.public.example', media: [{ title: 'Hollow Pines (2016)', type: 'movie' }], reasons: [{ code: 'excluded_label', message: 'Label "keep" is excluded' }] },
+]
+
+for (let i = 0; i < 9; i++) {
+  seeds.push({
+    name: `Weekly.Bulletin.S05E${String(i + 1).padStart(2, '0')}.1080p.WEB.h264-GRP`,
+    status: i < 6 ? 'eligible' : 'waiting',
+    decision: i < 6 ? 'eligible' : 'waiting',
+    client: 1,
+    instance: 1,
+    rule: 1,
+    size: (1.1 + i * 0.13) * GB,
+    supersededH: 240 - i * 20,
+    seedH: 400 + i * 10,
+    ratio: 0.6 + i * 0.1,
+    tracker: 'tracker.public.example',
+    media: [{ title: ep('Weekly Bulletin', 5, i + 1, `Issue ${i + 1}`), type: 'episode' }],
+    reasons: i < 6 ? [{ code: 'eligible', message: 'Seed time >= 14 d' }, { code: 'report_mode', message: 'Report-only mode: no action taken' }] : [{ code: 'grace_not_elapsed', message: 'Grace is 4 d' }],
+    eligibleInH: i < 6 ? undefined : 30,
+  })
+}
+
+// QA round 4: seed time known and met, ratio short of the rule, grace still running -> no eligible_at.
+seeds.push({ name: 'Night.Ferry.2019.1080p.BluRay.x264-HDGRP', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 2, size: 9.6 * GB, supersededH: 5 * 24, seedH: 59 * 24, ratio: 0.75, tracker: 'tracker.example-hd.org', media: [{ title: 'Night Ferry (2019)', type: 'movie' }], reasons: [{ code: 'grace_not_elapsed', message: 'Superseded 5 d ago; grace is 7 d' }, { code: 'ratio_not_met', message: 'Ratio 0.75 < 1.00' }], eligibleInH: null })
+// Possible linked copy (SPEC 6.4) and a revoked approval (SPEC 6.6): ids 27 and 28.
+seeds.push(
+  { name: 'Ember.Coast.2020.1080p.BluRay.x264-GRP', status: 'approved', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 12.6 * GB, supersededH: 340, seedH: 1300, ratio: 1.8, tracker: 'tracker.public.example', media: [{ title: 'Ember Coast (2020)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 54 d >= 14 d' }, { code: 'possible_linked_copy', message: '1 other torrent in this client has the same files in another directory; if it was linked with symlinks, deleting this data would break it' }], linked: true },
+  { name: 'Stone.Ferry.2014.720p.BluRay.x264-GRP', status: 'pending_approval', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 4.9 * GB, supersededH: 260, seedH: 1000, ratio: 1.2, tracker: 'tracker.public.example', media: [{ title: 'Stone Ferry (2014)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 41 d >= 14 d' }, { code: 'not_approved', message: 'Waiting for approval' }], revoked: true },
+)
+
+const inClient = (st: string) => st !== 'gone' && st !== 'done'
+const ruleAction = (id: number) => rules.find((r) => r.id === id)!.action
+export const torrents: Torrent[] = []
+
+/** Plausible release name of the import that replaced `name`. */
+function betterRelease(name: string): string {
+  const up = name.replace(/\b(720p|1080p)\b/, (q) => (q === '720p' ? '1080p' : '2160p')).replace(/-[A-Za-z0-9]+$/, '-NEWGRP')
+  return up === name ? `${name}.PROPER` : up.replace(/\b(h264|x264)\b/i, 'x265')
+}
+
+export const candidates: Candidate[] = seeds.map((s, i) => {
+  const id = i + 1
+  const h = hash(id)
+  let action = ruleAction(s.rule)
+  if (s.shares && action === 'remove_with_data') action = 'remove_keep_data'
+  // A possible linked copy keeps its data while cross_seeds_use_hardlinks is off (the default).
+  const deleteData = action === 'remove_with_data' && !s.linked
+  const supAt = iso(s.supersededH * H)
+  const media: Media[] = s.media.map((m, j) => ({
+    instance_id: s.instance,
+    media_id: 1000 + id * 20 + j,
+    media_type: m.type,
+    title: m.title,
+    status: s.status === 'not_superseded' && !s.plexListed ? 'current' : 'replaced',
+    imported_at: iso((s.supersededH + 300 + j) * H),
+    replaced_at: s.status === 'not_superseded' && !s.plexListed ? null : iso((s.supersededH + (s.media.length - 1 - j) * 5) * H),
+    replaced_by_download_id: s.status === 'not_superseded' && !s.plexListed ? null : j % 4 === 3 ? null : hash(id * 100 + j),
+    replaced_by_title: s.status === 'not_superseded' && !s.plexListed ? null : j % 4 === 3 ? null : betterRelease(s.name),
+  }))
+  const client = clients.find((c) => c.id === s.client)!
+  const rule = rules.find((r) => r.id === s.rule)!
+  const decided = ['approved', 'skipped', 'excluded', 'done', 'failed'].includes(s.status)
+  const torrent: Torrent = {
+    hash: h,
+    name: s.name,
+    client_id: s.client,
+    client_name: client.name,
+    added_at: iso((s.supersededH + 400) * H),
+    completed_at: iso((s.supersededH + 399) * H),
+    arr_instance_ids: [s.instance],
+    candidate_id: id,
+    category: s.instance === 3 ? 'radarr' : 'sonarr',
+    tags: [],
+    content_path: `/downloads/complete/${s.name}`,
+    save_path: '/downloads/complete',
+    headline_reason: s.reasons[0].code,
+    reasons: s.reasons,
+    last_seen_at: iso(0.4 * H),
+    progress: 1,
+    ratio: s.ratio,
+    seeding_time_s: s.seedH === null ? null : s.seedH * 3600,
+    size_bytes: Math.round(s.size),
+    state: 'seeding',
+    superseded: s.status !== 'not_superseded',
+    superseded_at: s.status === 'not_superseded' ? null : supAt,
+    tracker_hosts: s.tracker ? [s.tracker] : [],
+  }
+  if (inClient(s.status)) torrents.push(torrent)
+  return {
+    id,
+    hash: h,
+    name: s.name,
+    client_id: s.client,
+    client_name: client.name,
+    instance_ids: [s.instance],
+    status: s.status,
+    decision: s.decision,
+    rule_id: s.rule,
+    rule_name: rule.name,
+    planned_action: s.decision === 'keep' ? null : action === 'remove_with_data' && !deleteData ? 'remove_keep_data' : action,
+    delete_data: s.decision !== 'keep' && deleteData,
+    size_bytes: Math.round(s.size),
+    reclaimable_bytes: s.decision !== 'keep' && deleteData ? Math.round(s.size) : 0,
+    superseded_at: supAt,
+    eligible_at: s.eligibleInH === undefined ? null : s.eligibleInH === null ? null : new Date(now + s.eligibleInH * H).toISOString(),
+    tracker_host: s.tracker,
+    seeding_time_s: inClient(s.status) && s.seedH !== null ? s.seedH * 3600 : null,
+    ratio: inClient(s.status) ? s.ratio : null,
+    completed_at: inClient(s.status) ? iso((s.supersededH + 399) * H) : null,
+    media_server_checks: s.plexListed
+      ? [{ server_id: 1, server_name: 'Plex', listed: true, matches: [
+          { item_key: '48213', item_title: s.media[0].title, library: 'Movies', match: 'path', server_path: `/data/media/movies/${s.media[0].title}/${s.media[0].title}.mkv` },
+        ] }]
+      : s.status === 'not_superseded' || s.decision === 'keep' ? [] : ([{ server_id: 1, server_name: 'Plex', listed: false, matches: [] }] as MediaServerCheck[]),
+    shares_data_with: s.shares ? [hash(9000 + id)] : [],
+    shares_data_with_other_clients: s.shares ? [{ client_id: 1, client_name: 'Deluge', hash: hash(9100 + id) }] : [],
+    possible_linked_copies: s.linked ? [hash(9200 + id)] : [],
+    reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,
+    approval_revoked: s.revoked ? { at: iso(0.4 * H), from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
+    action_tag: action === 'tag' ? rule.action_tag : null,
+    media,
+    reasons: s.reasons,
+    decided_at: decided ? iso((s.supersededH - 10) * H) : null,
+    decided_by: decided ? (s.status === 'done' || s.status === 'failed' ? 'user:admin' : 'user:admin') : null,
+    executed_at: s.status === 'done' || s.status === 'failed' || s.status === 'gone' ? iso((s.supersededH - 20) * H) : null,
+    result_message: s.result ?? null,
+    created_at: supAt,
+    updated_at: iso(0.4 * H),
+  }
+})
+
+// A cross-seed and a couple of ordinary torrents for the torrents list.
+torrents.push({
+  ...torrents[2],
+  hash: hash(9003),
+  name: torrents[2].name,
+  candidate_id: null,
+  arr_instance_ids: [],
+  category: 'cross-seed',
+  headline_reason: 'not_grabbed_by_arr',
+  reasons: [{ code: 'not_grabbed_by_arr', message: 'No Sonarr/Radarr grab matches this hash' }],
+  superseded: false,
+  superseded_at: null,
+})
+
+// Torrents Sonarr/Radarr call replaced but Plex still lists: no candidate row (SPEC 5.5), visible via
+// GET /torrents?reason=still_in_media_server and counted in kept_by_media_server.
+for (const [i, name, title] of [
+  [1, 'Signal.Harbor.2003.1080p.BluRay.x264-GRP', 'Signal Harbor (2003)'],
+  [2, 'Tidal.Ballad.S01.1080p.WEB-DL.DDP5.1.H.264-GRP', 'Tidal Ballad - S01E01'],
+] as const) {
+  const msg = `Plex 'Plex' still lists ${title} (${i === 1 ? 'Movies' : 'TV Shows'})`
+  torrents.push({
+    ...torrents[0],
+    hash: hash(9500 + i),
+    name,
+    candidate_id: null,
+    category: i === 1 ? 'radarr' : 'sonarr',
+    size_bytes: Math.round((i === 1 ? 9.4 : 31.2) * GB),
+    headline_reason: 'still_in_media_server',
+    reasons: [{ code: 'still_in_media_server', message: msg }],
+    superseded: false,
+    superseded_at: null,
+    content_path: `/downloads/complete/${name}`,
+  })
+}
+
+// source_kind values as the runner sends them: arr | client | media_server
+const PARTIAL_FAILURES: Run['failures'] = [
+  { source_kind: 'media_server', source_id: 1, name: 'Plex', error: 'connection refused (127.0.0.1:32400)' },
+  { source_kind: 'client', source_id: 2, name: 'qBittorrent', error: 'file list fetch failed: timed out after 60 s' },
+  { source_kind: 'arr', source_id: 2, name: 'Sonarr Anime', error: 'Authentication failed (HTTP 401)' },
+]
+
+export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
+  const id = 120 - i
+  const started = (0.4 + i) * H
+  const partialAt = [0, 3, 16].indexOf(i)
+  const status: Run['status'] = partialAt >= 0 ? 'partial' : i === 9 ? 'failed' : 'succeeded'
+  return {
+    id,
+    trigger: i % 7 === 0 ? 'manual' : 'scheduled',
+    mode: 'report',
+    dry_run: i === 5,
+    status,
+    started_at: iso(started),
+    finished_at: iso(started - 42_000),
+    error: status === 'failed' ? 'Database is locked' : null,
+    failures: status === 'partial' ? [PARTIAL_FAILURES[partialAt]] : [],
+    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 3, waiting_for_indexing: 7 },
+  }
+})
+
+export const audit: Audit[] = []
+let auditId = 1
+export function pushAudit(a: Omit<Audit, 'id'>) {
+  audit.unshift({ ...a, id: auditId++ })
+}
+{
+  const base = { action: null, bytes_freed: null, client_id: null, client_name: null, details: {}, dry_run: false, hash: null, reasons: [], result: null, rule_id: null, rule_name: null, size_bytes: null, torrent_name: null }
+  const list: Omit<Audit, 'id'>[] = []
+  for (const r of [...runs].reverse()) {
+    list.push({ ...base, ts: r.started_at, run_id: r.id, actor: r.trigger === 'manual' ? 'user:admin' : 'scheduler', event: 'run_started', message: `${r.trigger === 'manual' ? 'Manual' : 'Scheduled'} run started (${r.mode}${r.dry_run ? ', dry run' : ''})` })
+    if (r.dry_run) {
+      for (const c of candidates.filter((c) => c.status === 'eligible').slice(0, 4))
+        list.push({ ...base, ts: r.started_at, run_id: r.id, actor: 'system', event: 'action', dry_run: true, result: 'dry_run', action: c.planned_action, client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, rule_id: c.rule_id, rule_name: c.rule_name, size_bytes: c.size_bytes, bytes_freed: 0, reasons: c.reasons, message: 'Dry run: would remove torrent and data' })
+    }
+    list.push({ ...base, ts: r.finished_at!, run_id: r.id, actor: 'system', event: 'run_finished', result: r.status, message: r.status === 'failed' ? `Run failed: ${r.error}` : r.status === 'partial' ? 'Run finished with source failures; no actions executed' : `Run finished: ${r.stats.superseded} superseded, ${r.stats.eligible} eligible` })
+  }
+  for (const c of candidates.filter((c) => c.executed_at)) {
+    list.push({ ...base, ts: c.executed_at!, run_id: 100, actor: 'user:admin', event: 'action', result: c.status === 'done' ? 'ok' : c.status === 'failed' ? 'failed' : 'gone', action: c.planned_action, client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, rule_id: c.rule_id, rule_name: c.rule_name, size_bytes: c.size_bytes, bytes_freed: c.status === 'done' ? c.size_bytes : 0, reasons: c.reasons, message: c.result_message ?? '' })
+  }
+  for (const c of candidates.filter((c) => c.decided_at)) {
+    const verb = c.status === 'skipped' ? 'skip' : c.status === 'excluded' ? 'exclude' : 'approve'
+    list.push({ ...base, ts: c.decided_at!, run_id: null, actor: 'user:admin', event: 'user_decision', result: 'ok', action: c.planned_action, client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, size_bytes: c.size_bytes, message: `${verb}: ${c.name}`, details: { verb } })
+  }
+  // Stone Ferry: approved while a cross-seed shared the data (kept); the cross-seed was removed, the next run revoked it (SPEC 6.6).
+  for (const c of candidates.filter((c) => c.name.startsWith('Stone.Ferry'))) {
+    list.push({ ...base, ts: iso(30 * H), run_id: null, actor: 'user:admin', event: 'user_decision', result: 'ok', action: 'remove_keep_data', client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, size_bytes: c.size_bytes, message: `approve: ${c.name} (pending_approval -> approved)`, details: { verb: 'approve', from: 'pending_approval', to: 'approved' } })
+    list.push({ ...base, ts: iso(0.4 * H), run_id: runs[0]?.id ?? null, actor: 'system', event: 'candidate_status', result: 'ok', client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, size_bytes: c.size_bytes, message: `${c.name}: approved -> pending_approval (approval revoked: the action is now remove with data, more destructive than approved)` })
+  }
+  list.push({ ...base, ts: iso(48 * H), run_id: null, actor: 'user:admin', event: 'config_changed', result: 'ok', message: 'Rule "Private HD tracker" changed: grace_hours, min_seed_time_hours', details: { fields: ['grace_hours', 'min_seed_time_hours'] } })
+  list.push({ ...base, ts: iso(30 * H), run_id: null, actor: 'user:admin', event: 'config_changed', result: 'ok', message: 'Instance "Sonarr Anime" changed: api_key', details: { fields: ['api_key'] } })
+  list.push({ ...base, ts: iso(72 * H), run_id: null, actor: 'user:admin', event: 'auth', result: 'ok', message: 'Login from 127.0.0.1' })
+  list.sort((a, b) => a.ts.localeCompare(b.ts))
+  list.forEach(pushAudit)
+}

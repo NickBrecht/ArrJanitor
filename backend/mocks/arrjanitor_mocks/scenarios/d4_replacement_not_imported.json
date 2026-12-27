@@ -1,0 +1,559 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-12-01T06:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Quiet Orchard",
+     "year": 2018,
+     "path": "/media/movies/Quiet Orchard (2018)",
+     "file_id": 5000
+    },
+    {
+     "id": 101,
+     "title": "Copper Valley",
+     "year": 2021,
+     "path": "/media/movies/Copper Valley (2021)",
+     "file_id": 5001
+    },
+    {
+     "id": 102,
+     "title": "Night Ferry",
+     "year": 2015,
+     "path": "/media/movies/Night Ferry (2015)",
+     "file_id": 5002
+    }
+   ],
+   "files": [
+    {
+     "id": 5000,
+     "path": "/media/movies/Quiet Orchard (2018)/Quiet.Orchard.2018.720p.WEB-DL-SYNTH.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-02T12:10:00Z",
+     "quality": "WEBDL-720p",
+     "release_group": "SYNTH",
+     "scene_name": "Quiet.Orchard.2018.720p.WEB-DL-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    },
+    {
+     "id": 5001,
+     "path": "/media/movies/Copper Valley (2021)/Copper.Valley.2021.720p.WEB-DL-SYNTH.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-02T12:10:00Z",
+     "quality": "WEBDL-720p",
+     "release_group": "SYNTH",
+     "scene_name": "Copper.Valley.2021.720p.WEB-DL-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 101
+    },
+    {
+     "id": 5002,
+     "path": "/media/movies/Night Ferry (2015)/Night.Ferry.2015.720p.WEB-DL-SYNTH.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-02T12:10:00Z",
+     "quality": "WEBDL-720p",
+     "release_group": "SYNTH",
+     "scene_name": "Night.Ferry.2015.720p.WEB-DL-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 102
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-02T12:00:00Z",
+     "source_title": "Quiet.Orchard.2018.720p.WEB-DL-SYNTH",
+     "download_id": "DCE2C77A9552190974CCBF754EA68FF651AD5652",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-dce2c77a9552190974ccbf754ea68ff651ad5652",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "DCE2C77A9552190974CCBF754EA68FF651AD5652",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-02T12:10:00Z",
+     "source_title": "Quiet.Orchard.2018.720p.WEB-DL-SYNTH",
+     "download_id": "DCE2C77A9552190974CCBF754EA68FF651AD5652",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Quiet.Orchard.2018.720p.WEB-DL-SYNTH/Quiet.Orchard.2018.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Quiet Orchard (2018)/Quiet.Orchard.2018.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-10-02T12:00:00Z",
+     "source_title": "Copper.Valley.2021.720p.WEB-DL-SYNTH",
+     "download_id": "00EDBDDDB1ACED5C730242DF3124CA73A76CE016",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-00edbdddb1aced5c730242df3124ca73a76ce016",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "00EDBDDDB1ACED5C730242DF3124CA73A76CE016",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-02T12:10:00Z",
+     "source_title": "Copper.Valley.2021.720p.WEB-DL-SYNTH",
+     "download_id": "00EDBDDDB1ACED5C730242DF3124CA73A76CE016",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Copper.Valley.2021.720p.WEB-DL-SYNTH/Copper.Valley.2021.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Copper Valley (2021)/Copper.Valley.2021.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "grabbed",
+     "date": "2026-10-02T12:00:00Z",
+     "source_title": "Night.Ferry.2015.720p.WEB-DL-SYNTH",
+     "download_id": "A85F30D4EA2F2DDAE74788FC4E804E22733A13C8",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-a85f30d4ea2f2ddae74788fc4e804e22733a13c8",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "A85F30D4EA2F2DDAE74788FC4E804E22733A13C8",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-02T12:10:00Z",
+     "source_title": "Night.Ferry.2015.720p.WEB-DL-SYNTH",
+     "download_id": "A85F30D4EA2F2DDAE74788FC4E804E22733A13C8",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5002",
+      "droppedPath": "/downloads/complete/Night.Ferry.2015.720p.WEB-DL-SYNTH/Night.Ferry.2015.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Night Ferry (2015)/Night.Ferry.2015.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "grabbed",
+     "date": "2026-11-21T12:00:00Z",
+     "source_title": "Quiet.Orchard.2018.1080p.BluRay-SYNTH",
+     "download_id": "83621127C2266CB7284021684FE8EDF7318C8A9A",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-21T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-83621127c2266cb7284021684fe8edf7318c8a9a",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "83621127C2266CB7284021684FE8EDF7318C8A9A",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "downloadFailed",
+     "date": "2026-11-22T12:00:00Z",
+     "source_title": "Quiet.Orchard.2018.1080p.BluRay-SYNTH",
+     "download_id": "83621127C2266CB7284021684FE8EDF7318C8A9A",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "message": "Manually marked as failed",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexer": "MockIndexer (Prowlarr)"
+     }
+    },
+    {
+     "id": 1008,
+     "event_type": "grabbed",
+     "date": "2026-12-01T06:00:00Z",
+     "source_title": "Copper.Valley.2021.1080p.BluRay-SYNTH",
+     "download_id": "36A606D48276FDE5DF563D82DCBE8EB03F70634E",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-12-01T05:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-36a606d48276fde5df563d82dcbe8eb03f70634e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "36A606D48276FDE5DF563D82DCBE8EB03F70634E",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1009,
+     "event_type": "grabbed",
+     "date": "2026-11-28T12:00:00Z",
+     "source_title": "Night.Ferry.2015.1080p.BluRay-SYNTH",
+     "download_id": "8EE44EC64674E8F53824FDCFF7E9A005011F87A9",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-28T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-8ee44ec64674e8f53824fdcff7e9a005011f87a9",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "8EE44EC64674E8F53824FDCFF7E9A005011F87A9",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    }
+   ],
+   "queue": [
+    {
+     "id": 1,
+     "download_id": "36A606D48276FDE5DF563D82DCBE8EB03F70634E",
+     "title": "Copper.Valley.2021.1080p.BluRay-SYNTH",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "status": "downloading",
+     "size": 1000000000,
+     "sizeleft": 500000000
+    },
+    {
+     "id": 2,
+     "download_id": "8EE44EC64674E8F53824FDCFF7E9A005011F87A9",
+     "title": "Night.Ferry.2015.1080p.BluRay-SYNTH",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "status": "completed",
+     "size": 1000000000,
+     "sizeleft": 500000000
+    }
+   ]
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "dce2c77a9552190974ccbf754ea68ff651ad5652",
+     "name": "Quiet.Orchard.2018.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Quiet.Orchard.2018.720p.WEB-DL-SYNTH/Quiet.Orchard.2018.720p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T12:00:00Z",
+     "completed_at": "2026-10-02T12:05:00Z",
+     "seeding_time_s": 5183700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/789661d92a19feceabc379f2c30cdc12/announce?passkey=789661d92a19feceabc379f2c30cdc12"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "00edbdddb1aced5c730242df3124ca73a76ce016",
+     "name": "Copper.Valley.2021.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Valley.2021.720p.WEB-DL-SYNTH/Copper.Valley.2021.720p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T12:00:00Z",
+     "completed_at": "2026-10-02T12:05:00Z",
+     "seeding_time_s": 5183700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/520b26a87d6d8e053e4b9fee35a14dca/announce?passkey=520b26a87d6d8e053e4b9fee35a14dca"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "a85f30d4ea2f2ddae74788fc4e804e22733a13c8",
+     "name": "Night.Ferry.2015.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Night.Ferry.2015.720p.WEB-DL-SYNTH/Night.Ferry.2015.720p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T12:00:00Z",
+     "completed_at": "2026-10-02T12:05:00Z",
+     "seeding_time_s": 5183700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/7917234c7cbd33f5047ca62293dec96a/announce?passkey=7917234c7cbd33f5047ca62293dec96a"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "83621127c2266cb7284021684fe8edf7318c8a9a",
+     "name": "Quiet.Orchard.2018.1080p.BluRay-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Quiet.Orchard.2018.1080p.BluRay-SYNTH/Quiet.Orchard.2018.1080p.BluRay-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "downloading",
+     "progress": 0.1,
+     "added_at": "2026-11-21T12:00:00Z",
+     "completed_at": null,
+     "seeding_time_s": 0,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/717edfecdc7a05ba4406885c24148964/announce?passkey=717edfecdc7a05ba4406885c24148964"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "36a606d48276fde5df563d82dcbe8eb03f70634e",
+     "name": "Copper.Valley.2021.1080p.BluRay-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Valley.2021.1080p.BluRay-SYNTH/Copper.Valley.2021.1080p.BluRay-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "downloading",
+     "progress": 0.45,
+     "added_at": "2026-12-01T06:00:00Z",
+     "completed_at": null,
+     "seeding_time_s": 0,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/43e78483e2f0d0c06724b06aff83fdc6/announce?passkey=43e78483e2f0d0c06724b06aff83fdc6"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "8ee44ec64674e8f53824fdcff7e9a005011f87a9",
+     "name": "Night.Ferry.2015.1080p.BluRay-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Night.Ferry.2015.1080p.BluRay-SYNTH/Night.Ferry.2015.1080p.BluRay-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-28T12:00:00Z",
+     "completed_at": "2026-11-28T12:05:00Z",
+     "seeding_time_s": 258900,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/06c8ca022c7d9774324e6d7da7f6e65d/announce?passkey=06c8ca022c7d9774324e6d7da7f6e65d"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  }
+ },
+ "plex": []
+}

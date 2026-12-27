@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>ArrJanitor</Name>
+  <Repository>ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1</Repository>
+  <Registry>https://github.com/NickBrecht/ArrJanitor/pkgs/container/arrjanitor</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/NickBrecht/ArrJanitor/issues</Support>
+  <Project>https://github.com/NickBrecht/ArrJanitor</Project>
+  <Overview>ArrJanitor removes torrents that Sonarr or Radarr have upgraded (superseded) from your download client, but only once your private-tracker seeding rules allow it: minimum seed time, minimum ratio and a grace period counted from the moment the torrent was replaced. Season packs are kept while any episode still uses them, and cross-seeded data is never deleted out from under another torrent. Starts in report-only mode, so nothing is removed until you choose manual approval or automatic mode. Supports any number of Sonarr/Radarr instances and Deluge, qBittorrent and Transmission clients. Web UI and REST API on port 8484; all state lives in /config. Optional Plex check: a torrent is never removed while Plex still lists a file that came from it. First start: the one-time setup token is printed in the container log and stored in /config/setup-token.</Overview>
+  <Changes>
+### 2.0.0-rc.1 (2026-12-27)
+First release candidate of ArrJanitor v2 (a rewrite; v1 settings are not imported). Pinned to this release candidate: pre-releases are never tagged latest. See CHANGELOG.md.
+  </Changes>
+  <Category>Downloaders: MediaApp:Other Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:8484]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/NickBrecht/ArrJanitor/master/unraid/arrjanitor.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/NickBrecht/ArrJanitor/master/unraid/arrjanitor.png</Icon>
+  <ExtraParams>--security-opt=no-new-privileges:true</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <Requires/>
+  <Config Name="WebUI Port" Target="8484" Default="8484" Mode="tcp" Description="Port for the web UI and REST API (container port 8484)." Type="Port" Display="always" Required="true" Mask="false">8484</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/arrjanitor" Mode="rw" Description="Database, logs and pre-upgrade backups. Contains your Sonarr/Radarr API keys and download-client passwords: keep it private." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/arrjanitor</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User id the app runs as (99 = nobody on Unraid). Must not be 0." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group id the app runs as (100 = users on Unraid). Must not be 0." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="umask for files created in /config." Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
+  <Config Name="TZ" Target="TZ" Default="Etc/UTC" Mode="" Description="Time zone for log timestamps, e.g. America/New_York. The UI always shows your browser's local time." Type="Variable" Display="advanced" Required="false" Mask="false">Etc/UTC</Config>
+  <Config Name="Allowed host names" Target="ARRJANITOR_ALLOWED_HOSTS" Default="" Mode="" Description="Only needed if you open the UI by host name (e.g. tower.local) or through a reverse proxy: comma-separated names, *.example.org for subdomains. Opening it by IP address (the WebUI button) always works. * disables the check (not recommended)." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Secure cookies" Target="ARRJANITOR_SECURE_COOKIES" Default="false" Mode="" Description="Set to true only if you reach ArrJanitor through an HTTPS reverse proxy." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Log level" Target="ARRJANITOR_LOG_LEVEL" Default="info" Mode="" Description="debug, info, warning or error." Type="Variable" Display="advanced" Required="false" Mask="false">info</Config>
+</Container>

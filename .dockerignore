@@ -1,0 +1,30 @@
+# Allow-list: only what the Dockerfile copies goes into the build context.
+*
+!Dockerfile
+!LICENSE
+!docker/entrypoint.sh
+!docker/healthcheck.py
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/src/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/public/
+!frontend/src/
+!frontend/tsconfig*.json
+!frontend/vite.config.ts
+!frontend/.oxlintrc.json
+
+# Never ship local state, caches or build output even if they sit inside allowed dirs.
+**/__pycache__
+**/*.py[cod]
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/.env
+**/*.env
+**/secrets.env
+**/secrets.json
+**/*.secret
+backend/src/arrjanitor/web/static

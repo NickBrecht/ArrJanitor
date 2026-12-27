@@ -1,48 +1,98 @@
 # ArrJanitor
-A python script designed to clean up Radarr/Sonarr downloads in Deluge. Designed to be ran in UnRaid.
 
+When Sonarr or Radarr upgrades a release, the old torrent keeps seeding in your download client forever. Its
+files are no longer hardlinked to anything in your library, so they just take up disk space. ArrJanitor finds
+those **superseded** torrents and removes them, but only once your private-tracker rules allow it.
 
-## Why ArrJanitor? 
+> **Status: 2.0.0-rc.1, first release candidate** of the v2 rewrite (branch `v2`). The image is not published
+> yet; once it is, it will be `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1`. See the [CHANGELOG](CHANGELOG.md).
+> The 2020 script is in `legacy/` for reference; v1 settings are not imported.
 
-Radarr & Sonarr handling downloads is great. And Deluge is a great client. However, I couldn't find a good solution for actually deleting torrents that have been upgraded & replaced with higher quality versions. There is some support for deleting torrents that reach certain seed time/ratio limits, however this applies globally to all torrents. There are also limitations typically in place on only deleting fully stopped torrents. Other alternatives involve automatically deleting a torrent when it is finished. Neither of these options are ideal for individuals using private trackers.
+## What it does
 
-That's where ArrJanitor comes in.
+- Reads the history and library of **any number of Sonarr and Radarr instances** (API v3: Sonarr 4,
+  Radarr 5 and later) and the torrents in your **download clients**.
+- A torrent becomes a removal candidate only when all of these are true:
+  - Sonarr or Radarr grabbed it.
+  - Every episode or movie it fed has since been **replaced by an imported** newer file. A season pack stays
+    as long as even one episode still uses it.
+  - It has finished downloading, and the *arr app is no longer handling it.
+- Before acting, it applies **safety rules** matched by tracker: minimum seed time, minimum ratio ("both" or
+  "either"), and a grace period counted from the moment the torrent was replaced. It also honours label
+  and hash exclusions and a cap on removals per run.
+- It never deletes data that a **cross-seed** still uses, in the same client or in another one (matched by
+  path, or by torrent name and size when the clients see different mount points). It removes only the
+  torrent, or skips it. Cross-seeds in their own folder (possibly symlinks) are protected too, unless you declare
+  that your cross-seed tool uses hardlinks or copies.
+- Optional **Plex check**: a torrent is never removed while Plex still lists a file that came from it (with
+  path mappings for when Plex and the *arr apps see different paths). Torrents kept this way are listed and
+  counted, so you can rescan Plex or empty its trash.
+- Reads download clients gently: file lists are fetched in small batches over a few scans and remembered, and
+  no data is deleted until every torrent's file list is known.
+- Sizes are in binary units (GiB), like Sonarr and Radarr.
+- **Modes:** *Report only* (the default; changes nothing), *Manual approval* (you approve each candidate),
+  *Automatic*. **Actions** per rule: remove with data, remove and keep data, pause, or add a label/tag.
+- If any Sonarr, Radarr, download client or Plex server cannot be read during a scan, **nothing is removed**
+  in that run.
+- Every decision and action goes into an **audit log**. Scans run on a schedule or on demand.
+- REST API under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs at
+  `/api/v1/docs`.
 
-## What is ArrJanitor?
+## Status (2.0.0-rc.1, 2026-12-27)
 
-A small python script to interface between Radarr/Sonarr instances and Deluge.ArrJanitor cleans up downloads from Radarr/Sonarr when higher quality torrents have been downloaded. ArrJanitor does allow for lower quality torrents to seed for several days (default is 4 days) before being removed from Deluge. 
+| Area | State |
+|---|---|
+| Superseded detection, safety rules, planning, execution, cross-client cross-seed protection | built; unit tests and end-to-end tests against mock servers |
+| REST API (instances, clients, media servers, rules, exclusions, scans, candidates, audit, dashboard, auth) | built and tested |
+| Sonarr, Radarr, Deluge 2.x, qBittorrent, Transmission, Plex integrations | built and tested against mocks; end-to-end runs cover real removals (approve path) in all three clients, and Plex |
+| File-list indexing (batched, cached, blocks data deletes until complete; refetch before acting) | built; end-to-end tested, incl. a mock Deluge that fails on oversized requests |
+| In-place upgrades (same library path) with the Plex check | built; end-to-end tested: kept while Plex is stale, candidate once Plex shows the new size |
+| Plex check (never remove what Plex still lists) | built; end-to-end tested with a mock Plex |
+| Web UI (dashboard, candidates, activity, rules, instances, download clients, media servers, settings) | built; loads under the strict CSP in a headless browser |
+| Security hardening (setup token, host allow-list, security headers, private config files) | built and tested |
+| Docker image, Unraid template | `2.0.0-rc.1` built from the release commit and tested locally (smoke test, e2e and security tests inside the image, acceptance walk); **not published** |
+| CI (lint, tests, amd64 + arm64 image to ghcr.io on tags) | workflow written; **never run on GitHub**. Every job's steps were run locally from a clean clone for 2.0.0-rc.1, except the arm64 image build |
+| Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, multiple users | not in the first release |
 
-ArrJanitor identifies duplicates by movieId (Radarr) and episodeId + seriesID (Sonarr). If there are duplicates and if the torrents have passed the desired days_to_seed, then it will attempt to delete the torrent and data. The script will keep the most recent copy to be grabbed by Radarr/Sonarr. ArrJanitor will only remove files that have been upgraded within a single instance of Radarr. Example being if Radarr and Radarr4k download the same movie, ArrJanitor will not consider this a duplicate.
+## Install
 
-ArrJanitor only supports Deluge >2.0. It does not work with Deluge 1.3 or any other torrent client currently.
+No image is published yet. When it is, use the tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1` (release candidates
+are never tagged `latest`). Supported versions of Sonarr, Radarr, the download clients and Plex:
+[support matrix](docs/user/support-matrix.md).
 
-## Where?
+- **Unraid:** use the Community Applications template in [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml).
+  See [docs/user/install.md](docs/user/install.md#unraid).
+- **Docker / Compose:** see [docs/user/install.md](docs/user/install.md#docker).
 
-ArrJanitor was designed to be ran in UnRaid via userscripts with python 3.8 installed. However, any OS with a python >3.6 environment should be able to run it.
+```bash
+docker run -d --name arrjanitor \
+  -p 8484:8484 \
+  -v /path/to/appdata/arrjanitor:/config \
+  -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=Etc/UTC \
+  --security-opt no-new-privileges \
+  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1   # not published yet: build it yourself, see install.md
+```
 
-## How? 
+Then open `http://<host-ip>:8484` and create the admin account with the **one-time setup token** from the
+container log (`docker logs arrjanitor | grep "Setup token"`) or from `/config/setup-token`. See
+[First run](docs/user/first-run.md).
 
-To get this up and running on UnRaid, you must install:
-* [UserScripts](https://forums.unraid.net/topic/48286-plugin-ca-user-scripts/)
-* [NerdPack](https://forums.unraid.net/topic/35866-unraid-6-nerdpack-cli-tools-iftop-iotop-screen-kbd-etc/)
+Opening the UI by **host name** (`http://tower.local:8484`) or through a **reverse proxy** needs that name in
+`ARRJANITOR_ALLOWED_HOSTS` (e.g. `-e ARRJANITOR_ALLOWED_HOSTS=tower.local,arrjanitor.example.org`); by IP address it
+always works. Behind an HTTPS proxy also set `ARRJANITOR_SECURE_COOKIES=true`.
 
+## Documentation
 
-Within NerdPack, enable the following:
+- [Install: Unraid, Docker, building the image](docs/user/install.md)
+- [First run](docs/user/first-run.md)
+- [How the safety rules work](docs/user/safety-rules.md)
+- [Plex check and path mappings](docs/user/plex.md)
+- [Supported versions and "Test failed" messages](docs/user/support-matrix.md)
+- [FAQ and known limitations](docs/user/faq.md)
+- [CHANGELOG](CHANGELOG.md)
+- [Security model and review](docs/security/threat-model.md)
+- For developers: [docs/DEV.md](docs/DEV.md), [docs/SPEC.md](docs/SPEC.md), [docker/dev/README.md](docker/dev/README.md)
 
-* python3
-* libffi
-* python-pip
-* python-setuptools
+## Licence
 
-From there, go to UserScripts and add a new script named ArrJanitor.
-
-Edit your newly created script and paste the contents of ArrJanitor.py. Make sure to remove the "#!/bin/bash" at the top that UserScripts automatically adds. Fill in your information for the relative Radarr, Sonarr, and Deluge URLs & API keys/passwords. If you're not running one of these services, just leave '' in place. For example, if you have 2 Radarr instances, 1 Sonarr, and Deluge, your configuration should look something like this:
-
-
-![example image](https://i.imgur.com/Bw2Nco3.jpg)
-
-
-ArrJanitor has a default days_to_seed value of 4. Changing this value will allow you to dial in how many days you want to keep lower grade torrents around for (0 will examine any completed torrent).
-
-
-
+MIT, see [LICENSE](LICENSE).

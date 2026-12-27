@@ -1,0 +1,675 @@
+"""Rules, exclusions, runs, torrents, candidates, audit, dashboard."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import delete, func, or_, select, tuple_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from arrjanitor.contracts.models import ExclusionKind, Mode, ReasonCode, RuleAction
+from arrjanitor.db import models
+from arrjanitor.scheduler import compute_next_run
+from arrjanitor.services import lifecycle
+from arrjanitor.services.audit import audit
+from arrjanitor.services.bootstrap import get_settings
+from arrjanitor.services.configs import ordered_rules
+from arrjanitor.services.runner import RunInProgressError, RunManager
+
+from ..deps import Principal, get_db, require_auth
+from ..errors import ApiError, conflict, not_found
+from ..schemas import (
+    AuditEvent,
+    AuditOut,
+    BulkError,
+    CandidateActionOut,
+    CandidateBulkIn,
+    CandidateBulkOut,
+    CandidateOut,
+    CandidateSort,
+    CandidateStatus,
+    CandidateVerb,
+    DashboardOut,
+    ErrorCode,
+    ExclusionIn,
+    ExclusionOut,
+    FileIndexingOut,
+    Page,
+    RuleIn,
+    RuleOut,
+    RulePatch,
+    RunIn,
+    RunOut,
+    RunStatus,
+    RunTrigger,
+    SortOrder,
+    SourceHealth,
+    TorrentOut,
+)
+from ..serialize import (
+    audit_out,
+    candidate_out,
+    client_names,
+    exclusion_out,
+    file_index_progress,
+    page,
+    rule_out,
+    run_out,
+    torrent_out,
+)
+
+Auth = Annotated[Principal, Depends(require_auth)]
+Db = Annotated[Session, Depends(get_db)]
+PageNo = Annotated[int, Query(ge=1)]
+PageSize = Annotated[int, Query(ge=1, le=500)]
+
+
+def _manager(request: Request) -> RunManager:
+    return request.app.state.runs
+
+
+def _validation(field: str, msg: str) -> ApiError:
+    return ApiError(
+        422,
+        ErrorCode.VALIDATION_ERROR,
+        "request validation failed",
+        [{"loc": ["body", field], "msg": msg, "type": "value_error"}],
+    )
+
+
+# =============================================================================================== rules
+rules = APIRouter(prefix="/rules", tags=["rules"])
+
+
+def _get_rule(db: Session, rule_id: int) -> models.Rule:
+    row = db.get(models.Rule, rule_id)
+    if row is None:
+        raise not_found("rule")
+    return row
+
+
+def _check_rule(row: models.Rule) -> None:
+    if row.action == RuleAction.TAG.value and not row.action_tag:
+        raise _validation("action_tag", "action_tag is required when action is 'tag'")
+    if not row.is_default and not row.tracker_patterns:
+        raise _validation("tracker_patterns", "a non-default rule needs at least one tracker pattern")
+
+
+def _commit_rule(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise conflict("a rule with this name already exists") from exc
+
+
+@rules.get("", response_model=list[RuleOut], summary="All rules, evaluation order (default last)")
+def list_rules(_: Auth, db: Db) -> list[RuleOut]:
+    return [rule_out(r) for r in ordered_rules(db)]
+
+
+@rules.post("", response_model=RuleOut, status_code=201)
+def create_rule(body: RuleIn, p: Auth, db: Db) -> RuleOut:
+    data = body.model_dump(mode="json")
+    data["tracker_patterns"] = sorted(set(data["tracker_patterns"]))
+    row = models.Rule(**data, is_default=False)
+    _check_rule(row)
+    db.add(row)
+    _commit_rule(db)
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"rule '{row.name}' added",
+        details={"entity": "rule", "id": row.id, "fields": sorted(body.model_fields_set)},
+    )
+    return rule_out(row)
+
+
+@rules.get("/{rule_id}", response_model=RuleOut)
+def get_rule(rule_id: int, _: Auth, db: Db) -> RuleOut:
+    return rule_out(_get_rule(db, rule_id))
+
+
+@rules.patch("/{rule_id}", response_model=RuleOut)
+def patch_rule(rule_id: int, body: RulePatch, p: Auth, db: Db) -> RuleOut:
+    row = _get_rule(db, rule_id)
+    changes = body.model_dump(exclude_unset=True, mode="json")
+    if row.is_default:
+        if changes.get("tracker_patterns"):
+            raise conflict("the default rule cannot have tracker patterns")
+        if changes.get("enabled") is False:
+            raise conflict("the default rule cannot be disabled")
+    clearable = {"min_seed_time_hours", "min_ratio", "action_tag"}
+    for k, v in changes.items():
+        if v is None and k not in clearable:
+            continue
+        if k == "tracker_patterns":
+            v = sorted(set(v))
+        if k == "action_tag" and v == "":
+            v = None
+        setattr(row, k, v)
+    _check_rule(row)
+    _commit_rule(db)
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"rule '{row.name}' updated",
+        details={"entity": "rule", "id": row.id, "fields": sorted(changes)},
+    )
+    return rule_out(row)
+
+
+@rules.delete("/{rule_id}", status_code=204, summary="409 for the default rule")
+def delete_rule(rule_id: int, p: Auth, db: Db) -> None:
+    row = _get_rule(db, rule_id)
+    if row.is_default:
+        raise conflict("the default rule cannot be deleted")
+    name = row.name
+    db.delete(row)
+    db.commit()
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"rule '{name}' deleted",
+        details={"entity": "rule", "id": rule_id, "fields": []},
+    )
+
+
+# ========================================================================================== exclusions
+exclusions = APIRouter(prefix="/exclusions", tags=["exclusions"])
+
+
+def _add_exclusion(db: Session, kind: ExclusionKind, value: str, note: str | None) -> models.Exclusion:
+    row = models.Exclusion(kind=kind.value, value=value.strip().lower(), note=note)
+    db.add(row)
+    return row
+
+
+@exclusions.get("", response_model=list[ExclusionOut])
+def list_exclusions(_: Auth, db: Db) -> list[ExclusionOut]:
+    rows = db.scalars(select(models.Exclusion).order_by(models.Exclusion.kind, models.Exclusion.value))
+    return [exclusion_out(r) for r in rows]
+
+
+@exclusions.post("", response_model=ExclusionOut, status_code=201, summary="409 if (kind, value) exists")
+def create_exclusion(body: ExclusionIn, p: Auth, db: Db) -> ExclusionOut:
+    row = _add_exclusion(db, body.kind, body.value, body.note)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise conflict("this exclusion already exists") from exc
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"exclusion {row.kind}={row.value} added",
+        details={"entity": "exclusion", "id": row.id, "fields": ["kind", "value"]},
+    )
+    return exclusion_out(row)
+
+
+@exclusions.delete(
+    "/{exclusion_id}", status_code=204, summary="Hash exclusions: matching 'excluded' candidates return to 'waiting'"
+)
+def delete_exclusion(exclusion_id: int, p: Auth, db: Db) -> None:
+    row = db.get(models.Exclusion, exclusion_id)
+    if row is None:
+        raise not_found("exclusion")
+    kind, value = row.kind, row.value
+    db.delete(row)
+    if kind == ExclusionKind.HASH.value:
+        for cand in db.scalars(
+            select(models.Candidate).where(
+                models.Candidate.hash == value, models.Candidate.status == CandidateStatus.EXCLUDED.value
+            )
+        ):
+            cand.status = CandidateStatus.WAITING.value
+    db.commit()
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"exclusion {kind}={value} deleted",
+        details={"entity": "exclusion", "id": exclusion_id, "fields": []},
+    )
+
+
+# =============================================================================================== runs
+runs = APIRouter(prefix="/runs", tags=["runs"])
+
+
+@runs.get("", response_model=Page[RunOut], summary="Newest first")
+def list_runs(
+    _: Auth,
+    db: Db,
+    page_no: Annotated[int, Query(ge=1, alias="page")] = 1,
+    page_size: PageSize = 50,
+    status: RunStatus | None = None,
+) -> Page[RunOut]:
+    stmt = select(models.Run).order_by(models.Run.id.desc())
+    if status is not None:
+        stmt = stmt.where(models.Run.status == status.value)
+    rows, total = page(db, stmt, page_no, page_size)
+    return Page[RunOut](items=[run_out(r) for r in rows], total=total, page=page_no, page_size=page_size)
+
+
+@runs.post("", response_model=RunOut, status_code=202, summary="Scan now; 409 if a run is in progress")
+def start_run(body: RunIn, request: Request, p: Auth, db: Db) -> RunOut:
+    try:
+        run_id = _manager(request).start(RunTrigger.MANUAL, dry_run=body.dry_run)
+    except RunInProgressError as exc:
+        raise ApiError(409, ErrorCode.CONFLICT, "a run is already in progress", {"run_id": exc.run_id}) from exc
+    row = db.get(models.Run, run_id)
+    assert row is not None
+    db.refresh(row)
+    return run_out(row)
+
+
+@runs.get("/{run_id}", response_model=RunOut)
+def get_run(run_id: int, _: Auth, db: Db) -> RunOut:
+    row = db.get(models.Run, run_id)
+    if row is None:
+        raise not_found("run")
+    return run_out(row)
+
+
+# =========================================================================================== torrents
+torrents = APIRouter(prefix="/torrents", tags=["torrents"])
+
+
+@torrents.get("", response_model=Page[TorrentOut], summary="Latest snapshot, sorted by name")
+def list_torrents(
+    _: Auth,
+    db: Db,
+    page_no: Annotated[int, Query(ge=1, alias="page")] = 1,
+    page_size: PageSize = 50,
+    client_id: int | None = None,
+    superseded: bool | None = None,
+    arr_only: bool = False,
+    q: Annotated[str | None, Query(max_length=200, description="case-insensitive substring of name")] = None,
+    hash: Annotated[str | None, Query(max_length=64, description="exact info hash (any case)")] = None,  # noqa: A002
+    reason: Annotated[
+        ReasonCode | None, Query(description="headline reason, e.g. still_in_media_server (kept by a media server)")
+    ] = None,
+) -> Page[TorrentOut]:
+    stmt = select(models.Torrent).order_by(func.lower(models.Torrent.name), models.Torrent.hash)
+    if hash is not None:
+        stmt = stmt.where(models.Torrent.hash == hash.strip().lower())
+    if reason is not None:
+        stmt = stmt.where(models.Torrent.headline_reason == reason.value)
+    if client_id is not None:
+        stmt = stmt.where(models.Torrent.client_id == client_id)
+    if superseded is not None:
+        stmt = stmt.where(models.Torrent.superseded.is_(superseded))
+    if arr_only:
+        stmt = stmt.where(models.Torrent.headline_reason != "not_grabbed_by_arr")
+    if q:
+        stmt = stmt.where(models.Torrent.name.ilike(f"%{_like(q)}%", escape="\\"))
+    rows, total = page(db, stmt, page_no, page_size)
+    names = client_names(db)
+    cand_ids = {
+        (cid, h): i
+        for cid, h, i in db.execute(select(models.Candidate.client_id, models.Candidate.hash, models.Candidate.id))
+    }
+    items = [torrent_out(r, names, cand_ids.get((r.client_id, r.hash))) for r in rows]
+    return Page[TorrentOut](items=items, total=total, page=page_no, page_size=page_size)
+
+
+_HASH_PREFIX = re.compile(r"[0-9a-fA-F]{6,64}")
+
+
+def _like(q: str) -> str:
+    return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+# ========================================================================================= candidates
+candidates = APIRouter(prefix="/candidates", tags=["candidates"])
+
+
+def _get_candidate(db: Session, candidate_id: int) -> models.Candidate:
+    row = db.get(models.Candidate, candidate_id)
+    if row is None:
+        raise not_found("candidate")
+    return row
+
+
+def _apply_verb(db: Session, cand: models.Candidate, verb: CandidateVerb, p: Principal, mode: Mode) -> None:
+    """Validate and apply one verb (no commit). Raises ApiError 409 when not allowed."""
+    current = CandidateStatus(cand.status)
+    if verb is CandidateVerb.APPROVE and mode is not Mode.MANUAL:
+        raise conflict("approve is only available in manual mode")
+    if current not in lifecycle.VERB_FROM[verb]:
+        raise ApiError(
+            409,
+            ErrorCode.CONFLICT,
+            f"cannot {verb.value} a candidate in status '{current.value}'",
+            {"status": current.value},
+        )
+    new = lifecycle.VERB_TO[verb]
+    if verb is CandidateVerb.EXCLUDE:
+        exists = db.scalar(
+            select(models.Exclusion).where(
+                models.Exclusion.kind == ExclusionKind.HASH.value, models.Exclusion.value == cand.hash
+            )
+        )
+        if exists is None:
+            _add_exclusion(db, ExclusionKind.HASH, cand.hash, f"excluded from candidate {cand.id}")
+    if verb is CandidateVerb.RESET and current is CandidateStatus.EXCLUDED:
+        db.execute(
+            delete(models.Exclusion).where(
+                models.Exclusion.kind == ExclusionKind.HASH.value, models.Exclusion.value == cand.hash
+            )
+        )
+    cand.status = new.value
+    cand.decided_by, cand.decided_at = p.actor, datetime.now(UTC)
+    cand.approval_revoked = None  # the owner decided again (SPEC 6.6)
+    names = client_names(db)
+    audit(
+        db,
+        actor=p.actor,
+        event="user_decision",
+        result="ok",
+        client_id=cand.client_id,
+        client_name=names.get(cand.client_id),
+        hash=cand.hash,
+        torrent_name=cand.name,
+        rule_id=cand.rule_id,
+        rule_name=cand.rule_name,
+        action=cand.planned_action,
+        size_bytes=cand.size_bytes,
+        reasons=cand.reasons,
+        message=f"{verb.value}: {cand.name} ({current.value} -> {new.value})",
+        details={"verb": verb.value, "from": current.value, "to": new.value},
+        commit=False,
+    )
+
+
+def _verb_endpoint(verb: CandidateVerb):  # noqa: ANN202
+    def handler(candidate_id: int, request: Request, p: Auth, db: Db) -> CandidateActionOut:
+        cand = _get_candidate(db, candidate_id)
+        mode = Mode(get_settings(db)["mode"])
+        _apply_verb(db, cand, verb, p, mode)
+        db.commit()
+        apply_id = _manager(request).request_apply() if verb is CandidateVerb.APPROVE else None
+        db.refresh(cand)
+        return CandidateActionOut(candidate=candidate_out(cand, client_names(db)), apply_run_id=apply_id)
+
+    handler.__name__ = f"{verb.value}_candidate"
+    return handler
+
+
+_CANDIDATE_SORT = {
+    CandidateSort.SUPERSEDED_AT: models.Candidate.superseded_at,
+    CandidateSort.ELIGIBLE_AT: models.Candidate.eligible_at,
+    CandidateSort.SIZE_BYTES: models.Candidate.size_bytes,
+    CandidateSort.RECLAIMABLE_BYTES: models.Candidate.reclaimable_bytes,
+    CandidateSort.NAME: func.lower(models.Candidate.name),
+}
+
+
+def _media_title_matches(pattern: str):  # noqa: ANN202 - SQL expression
+    """EXISTS over the candidate's media JSON list: any item whose title matches (SQLite json_each)."""
+    item = func.json_each(models.Candidate.media).table_valued("value").alias("media_item")
+    title = func.json_extract(item.c.value, "$.title")
+    return select(1).select_from(item).where(title.ilike(pattern, escape="\\")).exists()
+
+
+@candidates.get("", response_model=Page[CandidateOut], summary="Filter, sort and page candidates")
+def list_candidates(
+    _: Auth,
+    db: Db,
+    page_no: Annotated[int, Query(ge=1, alias="page")] = 1,
+    page_size: PageSize = 50,
+    status: Annotated[list[CandidateStatus] | None, Query(description="repeatable")] = None,
+    client_id: int | None = None,
+    rule_id: int | None = None,
+    tracker_host: Annotated[str | None, Query(max_length=255, description="exact, case-insensitive")] = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="substring of the torrent name or a media title, or a hash prefix"),
+    ] = None,
+    sort: CandidateSort = CandidateSort.SUPERSEDED_AT,
+    order: SortOrder = SortOrder.ASC,
+) -> Page[CandidateOut]:
+    key = _CANDIDATE_SORT[sort]
+    primary = key.desc() if order is SortOrder.DESC else key.asc()
+    # NULL eligible_at (not yet computable) always last; id keeps paging stable
+    tie = models.Candidate.id.desc() if order is SortOrder.DESC else models.Candidate.id.asc()
+    stmt = select(models.Candidate).order_by(key.is_(None), primary, tie)
+    if status:
+        stmt = stmt.where(models.Candidate.status.in_([s.value for s in status]))
+    if client_id is not None:
+        stmt = stmt.where(models.Candidate.client_id == client_id)
+    if rule_id is not None:
+        stmt = stmt.where(models.Candidate.rule_id == rule_id)
+    if tracker_host:
+        stmt = stmt.where(models.Candidate.tracker_host == tracker_host.strip().lower().rstrip("."))
+    if q and q.strip():
+        needle = q.strip()
+        pattern = f"%{_like(needle)}%"
+        cond = or_(models.Candidate.name.ilike(pattern, escape="\\"), _media_title_matches(pattern))
+        if _HASH_PREFIX.fullmatch(needle):
+            cond = or_(cond, models.Candidate.hash.startswith(needle.lower(), autoescape=True))
+        stmt = stmt.where(cond)
+    rows, total = page(db, stmt, page_no, page_size)
+    names = client_names(db)
+    keys = [(r.client_id, r.hash) for r in rows]
+    torrents = (
+        {
+            (t.client_id, t.hash): t
+            for t in db.scalars(
+                select(models.Torrent).where(tuple_(models.Torrent.client_id, models.Torrent.hash).in_(keys))
+            )
+        }
+        if keys
+        else {}
+    )
+    return Page[CandidateOut](
+        items=[candidate_out(r, names, torrents) for r in rows], total=total, page=page_no, page_size=page_size
+    )
+
+
+@candidates.get("/{candidate_id}", response_model=CandidateOut)
+def get_candidate(candidate_id: int, _: Auth, db: Db) -> CandidateOut:
+    return candidate_out(_get_candidate(db, candidate_id), client_names(db))
+
+
+@candidates.post("/bulk", response_model=CandidateBulkOut)
+def bulk_candidates(body: CandidateBulkIn, request: Request, p: Auth, db: Db) -> CandidateBulkOut:
+    mode = Mode(get_settings(db)["mode"])
+    updated: list[int] = []
+    errors: list[BulkError] = []
+    for cid in dict.fromkeys(body.ids):
+        cand = db.get(models.Candidate, cid)
+        if cand is None:
+            errors.append(BulkError(id=cid, code=ErrorCode.NOT_FOUND, message="candidate not found"))
+            continue
+        try:
+            _apply_verb(db, cand, body.verb, p, mode)
+            updated.append(cid)
+        except ApiError as exc:
+            errors.append(BulkError(id=cid, code=exc.code, message=exc.message))
+    db.commit()
+    apply_id = _manager(request).request_apply() if body.verb is CandidateVerb.APPROVE and updated else None
+    return CandidateBulkOut(updated=updated, errors=errors, apply_run_id=apply_id)
+
+
+for _verb in CandidateVerb:
+    candidates.add_api_route(
+        f"/{{candidate_id}}/{_verb.value}",
+        _verb_endpoint(_verb),
+        methods=["POST"],
+        response_model=CandidateActionOut,
+        summary={
+            CandidateVerb.APPROVE: "Manual mode only (409 otherwise); starts an apply run",
+            CandidateVerb.SKIP: "Do not act on this candidate until reset",
+            CandidateVerb.EXCLUDE: "Creates a hash exclusion",
+            CandidateVerb.RESET: "From skipped/approved/excluded back to waiting (removes a hash exclusion)",
+        }[_verb],
+    )
+
+
+# ============================================================================================== audit
+audit_log = APIRouter(prefix="/audit", tags=["audit"])
+
+
+@audit_log.get("", response_model=Page[AuditOut], summary="Newest first")
+def list_audit(
+    _: Auth,
+    db: Db,
+    page_no: Annotated[int, Query(ge=1, alias="page")] = 1,
+    page_size: PageSize = 50,
+    event: Annotated[list[AuditEvent] | None, Query(description="repeatable")] = None,
+    run_id: int | None = None,
+    hash: Annotated[str | None, Query(max_length=64)] = None,  # noqa: A002
+    since: datetime | None = None,
+    until: datetime | None = None,
+    include_dry_run: bool = True,
+) -> Page[AuditOut]:
+    stmt = select(models.AuditEntry).order_by(models.AuditEntry.id.desc())
+    if event:
+        stmt = stmt.where(models.AuditEntry.event.in_([e.value for e in event]))
+    if run_id is not None:
+        stmt = stmt.where(models.AuditEntry.run_id == run_id)
+    if hash:
+        stmt = stmt.where(models.AuditEntry.hash == hash.lower())
+    for value, op in ((since, "ge"), (until, "le")):
+        if value is not None:
+            value = value if value.tzinfo else value.replace(tzinfo=UTC)
+            col = models.AuditEntry.ts
+            stmt = stmt.where(col >= value if op == "ge" else col <= value)
+    if not include_dry_run:
+        stmt = stmt.where(models.AuditEntry.dry_run.is_(False))
+    rows, total = page(db, stmt, page_no, page_size)
+    return Page[AuditOut](items=[audit_out(r) for r in rows], total=total, page=page_no, page_size=page_size)
+
+
+# ========================================================================================== dashboard
+dashboard = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+@dashboard.get("", response_model=DashboardOut)
+def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
+    settings = get_settings(db)
+    counts = {s: 0 for s in CandidateStatus}
+    reclaimable = ready = reclaimable_uncertain = ready_uncertain = 0
+    for status, n, size in db.execute(
+        select(
+            models.Candidate.status, func.count(), func.coalesce(func.sum(models.Candidate.reclaimable_bytes), 0)
+        ).group_by(models.Candidate.status)
+    ):
+        st = CandidateStatus(status)
+        counts[st] = n
+        if st in lifecycle.ACTIVE:
+            reclaimable += size
+    reclaimable_uncertain = (
+        db.scalar(
+            select(func.coalesce(func.sum(models.Candidate.reclaimable_bytes), 0)).where(
+                models.Candidate.status.in_([x.value for x in lifecycle.ACTIVE]),
+                models.Candidate.reclaimable_uncertain.is_(True),
+            )
+        )
+        or 0
+    )
+    held = 0  # ready candidates whose data deletion waits for file-list indexing (SPEC 4.4)
+    for reasons, size, uncertain in db.execute(
+        select(
+            models.Candidate.reasons, models.Candidate.reclaimable_bytes, models.Candidate.reclaimable_uncertain
+        ).where(models.Candidate.status.in_([x.value for x in lifecycle.READY]))
+    ):
+        if any(r.get("code") == ReasonCode.FILE_LISTS_INCOMPLETE.value for r in reasons or ()):
+            held += size or 0
+        else:
+            ready += size or 0
+            ready_uncertain += (size or 0) if uncertain else 0
+    kept_by_media = db.scalar(
+        select(func.count()).where(models.Torrent.headline_reason == ReasonCode.STILL_IN_MEDIA_SERVER.value)
+    )
+    freed_q = select(func.coalesce(func.sum(models.AuditEntry.bytes_freed), 0)).where(
+        models.AuditEntry.event == AuditEvent.ACTION.value,
+        models.AuditEntry.result == "ok",
+        models.AuditEntry.dry_run.is_(False),
+    )
+    freed_total = db.scalar(freed_q) or 0
+    freed_30d = db.scalar(freed_q.where(models.AuditEntry.ts >= datetime.now(UTC) - timedelta(days=30))) or 0
+    last = db.scalar(select(models.Run).order_by(models.Run.id.desc()).limit(1))
+    evaluated_at = db.scalar(
+        select(models.Run.started_at).where(models.Run.status == "succeeded").order_by(models.Run.id.desc()).limit(1)
+    )
+    recent = db.scalars(
+        select(models.AuditEntry)
+        .where(models.AuditEntry.event == AuditEvent.ACTION.value)
+        .order_by(models.AuditEntry.id.desc())
+        .limit(10)
+    )
+
+    def health(model: type) -> tuple[int, int, int]:
+        total = db.scalar(select(func.count()).select_from(model)) or 0
+        enabled = db.scalar(select(func.count()).select_from(model).where(model.enabled.is_(True))) or 0
+        failing = (
+            db.scalar(
+                select(func.count()).select_from(model).where(model.enabled.is_(True), model.last_error.is_not(None))
+            )
+            or 0
+        )
+        return total, enabled, failing
+
+    progress = file_index_progress(db)
+    it, ie, ifl = health(models.ArrInstance)
+    ct, ce, cf = health(models.DownloadClient)
+    mt, me, mf = health(models.MediaServer)
+    return DashboardOut(
+        mode=settings["mode"],
+        reclaimable_bytes=reclaimable,
+        ready_bytes=ready,
+        ready_after_indexing_bytes=held,
+        reclaimable_uncertain_bytes=reclaimable_uncertain,
+        ready_uncertain_bytes=ready_uncertain,
+        kept_by_media_server=kept_by_media or 0,
+        evaluated_at=evaluated_at,
+        freed_bytes_total=freed_total,
+        freed_bytes_30d=freed_30d,
+        candidate_counts=counts,
+        last_run=run_out(last) if last else None,
+        running_run_id=_manager(request).running_run_id,
+        # the env switch ARRJANITOR_SCHEDULER=false means no scheduler task runs at all
+        next_run_at=compute_next_run(db, request.app.state.started_at) if request.app.state.env.scheduler else None,
+        recent_actions=[audit_out(r) for r in recent],
+        sources=SourceHealth(
+            instances_total=it,
+            instances_enabled=ie,
+            instances_failing=ifl,
+            clients_total=ct,
+            clients_enabled=ce,
+            clients_failing=cf,
+            media_servers_total=mt,
+            media_servers_enabled=me,
+            media_servers_failing=mf,
+        ),
+        file_indexing=[
+            FileIndexingOut(client_id=cid, client_name=cname, indexed=k, total=n)
+            for cid, cname in db.execute(
+                select(models.DownloadClient.id, models.DownloadClient.name)
+                .where(models.DownloadClient.enabled.is_(True))
+                .order_by(models.DownloadClient.name)
+            )
+            for k, n in [progress.get(cid, (0, 0))]
+            if k < n
+        ],
+    )
+
+
+ROUTERS = [rules, exclusions, runs, torrents, candidates, audit_log, dashboard]

@@ -1,0 +1,847 @@
+# ArrJanitor v2: technical specification
+
+Status: 2.0.0-rc.1, 2026-12-27. This document is the source of requirements for ArrJanitor v2; user-visible changes
+are listed in `CHANGELOG.md`.
+This document plus the committed code it points to is the contract. Where code and prose disagree, the
+**code in `backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the
+disagreement is a bug: please open a GitHub issue. Changes to the contracts or the API go through a pull request
+that updates this document, the code and `docs/api/openapi.json` together.
+
+Section index: 1 Stack, 2 Repository layout, 3 Data model, 4 Python interfaces, 5 Superseded detection,
+6 Safety rules, planning, modes, 7 Runs and scheduler, 8 REST API, 9 Mock servers, 10 Testing,
+11 Runtime config, 12 Delivery status, 13 Later, 14 Design decisions.
+
+---
+
+## 1. Stack and decisions
+
+| Area | Choice | Why |
+|---|---|---|
+| Language | Python 3.13 (requires >=3.12) | VM has 3.13; image uses `python:3.13-slim` |
+| Packaging | `uv` + `pyproject.toml` + `uv.lock` (hatchling) | single static binary, no pip on the VM, reproducible lock |
+| Web | FastAPI + uvicorn, pydantic v2 | generates OpenAPI for the frontend |
+| DB | SQLite (WAL) via SQLAlchemy 2.x ORM, Alembic migrations run at startup | boring, one file in `/config`; Alembic is the standard versioned-migration tool |
+| HTTP clients | `httpx.Client` (synchronous) | Engine and adapters are sync; runs execute in one worker thread, so no async needed in libraries |
+| Scheduler | one asyncio task in the app (no APScheduler) | only "every N minutes" + "scan now"; one run at a time |
+| Auth | stdlib `hashlib.scrypt` passwords, server-side session table, `X-Api-Key` | no crypto deps; sessions revocable |
+| Tests | pytest, FastAPI TestClient, in-memory fakes (`contracts/testing.py`), localhost mock servers | no real services in tests |
+| Lint | ruff (lint + format), line length 120 | one tool |
+| Frontend | React 19 + TypeScript + Vite 8, types generated from OpenAPI with `openapi-typescript` | frontend never hand-writes API types |
+| Node | v26 LTS | current active LTS |
+| Contracts | stdlib frozen dataclasses + `typing.Protocol` | Engine stays dependency-free and trivially fakeable |
+
+Rules that apply to all code:
+- All datetimes are timezone-aware UTC. API emits ISO-8601 with offset. UI converts to browser local time.
+- Hashes / download ids are lowercase everywhere (`contracts.models.normalize_hash`).
+- Sizes in integer bytes. Durations in `timedelta` inside Python; hours (float) in the API.
+- Secrets never appear in logs, exceptions, audit details, or API responses (section 8.5).
+- Tracker announce URLs contain passkeys: they are secrets. Only hostnames leave the adapter layer's
+  in-memory objects (DB and API store `tracker_hosts`).
+
+## 2. Repository layout
+
+```
+arrjanitor/
+  README.md, CHANGELOG.md, LICENSE
+  Dockerfile, .dockerignore, docker/   image, entrypoint (PUID/PGID/UMASK/TZ), smoke and dev scripts
+  unraid/arrjanitor.xml                Unraid template
+  .github/workflows/                   CI
+  legacy/ArrJanitor.py                 the 2020 script, read-only reference
+  docs/
+    SPEC.md, DEV.md                    this specification, developer setup
+    api/openapi.json                   generated: backend/scripts/export_openapi.py (checked in CI)
+    user/                              user documentation
+    security/                          threat model and security review
+  backend/
+    pyproject.toml, uv.lock            dependencies (locked; image builds use `uv sync --frozen`)
+    scripts/                           OpenAPI export
+    src/arrjanitor/
+      __init__.py __main__.py app.py config.py scheduler.py
+      contracts/                       shared interfaces between the layers below, plus test fakes
+      api/                             schemas.py = API contract, routes/, deps.py, errors.py
+      auth/  db/  services/            auth, models + migrations, runner/bootstrap/audit
+      web/__init__.py                  web/static/ is filled at image build with frontend/dist
+      engine/                          detect, evaluate, plan, execute: pure library, no HTTP/DB/clock
+      integrations/                    Sonarr/Radarr clients, Deluge/qBittorrent/Transmission adapters, Plex, factory.py
+    mocks/arrjanitor_mocks/            mock servers and scenario builder (test-only package, not in the image)
+    tests/
+      conftest.py                      shared fixtures: env, client, admin
+      api/  engine/  integrations/     unit and component tests per layer
+      e2e/                             mocks + backend wired together, marker `e2e`
+  frontend/                            React + TS + Vite UI; src/api/schema.d.ts is generated, do not hand-edit
+```
+
+Layers talk only through `contracts/` (dataclasses and protocols): `engine` never does I/O, `integrations` never
+decides, `services/runner.py` wires them to the database and the API. A change to a contract updates its fakes in
+`contracts/testing.py` and the tests of every layer that uses it.
+
+## 3. Domain model and database schema
+
+Source of truth: `backend/src/arrjanitor/db/models.py`, migration `db/migrations/versions/0001_initial_schema.py`.
+SQLite file `/config/arrjanitor.db`, WAL, `foreign_keys=ON`. Migrations run at startup; before upgrading an
+existing DB to a newer revision the file is copied to `/config/backups/arrjanitor-<oldrev>-<UTC>.db`.
+Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
+
+**Migration policy (from 2.0.0-rc.1).**
+- Alembic revisions in `db/migrations/versions/` (0001-0006 today), applied forward to head at every start,
+  in one transaction per revision. The pre-migration copy above is made only when an existing database is behind.
+- A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
+  deleted; every schema change is a new revision on top of head. One head only (no branches).
+- No downgrades: the app never runs `alembic downgrade`, and revisions need no working `downgrade()`. Going back
+  to an older version = stop, restore the pre-upgrade backup, start the older image (user steps in
+  `docs/user/install.md`, "Going back to an older version"). A database newer than the image (unknown revision)
+  fails startup with Alembic's error rather than being touched.
+- Owner data (settings, rules, exclusions, decisions, audit, secrets) is never dropped by a migration within a
+  major version: columns are added with defaults or backfilled; removing one waits for the next major version and
+  is listed in `CHANGELOG.md`. Caches (torrent snapshot, file lists, history blobs) may be cleared by a migration;
+  they rebuild on the next scan.
+- Every new revision ships with a test that upgrades a database created at the previous head with data in it
+  (pattern: `tests/api/test_app.py::test_upgrade_from_0001_backs_up_and_migrates`; the newer-database refusal is
+  `test_database_newer_than_the_image_is_refused_untouched`) and with a `CHANGELOG.md` line.
+- `arrjanitor reset-password` (8.2) and other offline commands refuse a database that is not at head; they never
+  migrate.
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
+| `admin_user` | the single admin | `username`, `password_hash` (`scrypt$n$r$p$salt$hash`) |
+| `auth_session` | UI sessions | `token_hash` (sha256 of cookie), `csrf_token`, `expires_at` |
+| `arr_instance` | Sonarr/Radarr instances | `name` unique, `kind`, `url`, `api_key` (secret), `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error` |
+| `download_client` | Deluge/qBit/Transmission | `name` unique, `kind`, `url`, `username`, `password` (secret), `enabled`, ... |
+| `rule` | safety rules | `is_default`, `priority`, `tracker_patterns` JSON, `min_seed_time_hours`, `min_ratio`, `seed_requirement`, `grace_hours`, `action`, `action_tag`, `enabled` |
+| `exclusion` | global exclusions | `kind` (`label`/`hash`), `value` (lowercase), unique (kind, value) |
+| `run` | one scan/apply | `trigger`, `mode`, `dry_run`, `status`, `stats` JSON (`RunStats`), `failures` JSON |
+| `torrent` | latest snapshot per (client_id, hash) | client fields + `tracker_hosts`, `arr_instance_ids`, `superseded`, `superseded_at`, `headline_reason`, `reasons`, file-list cache `files`, `file_sizes`, `files_for_name`, `files_for_size`, `files_fetched_at` (4.4, migration 0004) |
+| `arr_history_state` | incremental history blob per arr instance (4.5) | `instance_id` PK (cascade), `blob`, `updated_at` |
+| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
+| `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
+| `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details` |
+
+Seeded on first start: all settings defaults, a random 32-hex `api_key`, and the default rule:
+min seed time 336 h (14 days), min ratio 1.0, requirement `any`, grace 96 h (legacy's 4 days),
+action `remove_with_data`, no tracker patterns, priority 10000. Mode starts as `report`.
+
+Secrets are stored in plaintext in the DB, like Sonarr/Radarr do; protecting `/config` is the host's job.
+Encrypting them at rest is listed in section 13.
+
+## 4. Python interfaces between layers
+
+All in `backend/src/arrjanitor/contracts/` (stdlib only). Read the docstrings; they are normative.
+
+- `models.py`: enums (`ArrKind`, `ClientKind`, `HistoryEventType`, `TorrentState`, `RuleAction`,
+  `SeedRequirement`, `Mode`, `CrossSeedPolicy`, `ExclusionKind`, `MediaStatus`, `DecisionStatus`,
+  `ReasonCode`, `ActionStatus`), configs (`ArrInstanceConfig`, `DownloadClientConfig`, secrets hidden from
+  `repr`), arr data (`MediaRef`, `ArrHistoryEvent`, `MediaFile`, `LibraryItem`, `ArrSnapshot`), client data
+  (`TorrentInfo`, `ClientCapabilities`, `ClientSnapshot`), `ScanSnapshot`, policy (`Rule`, `Exclusion`, `Policy`).
+- `arr.py`: `ArrClient` protocol: `test_connection()`, `fetch_history()`, `fetch_library()`,
+  `fetch_queue_download_ids()`, `snapshot()`, `close()`.
+- `media_server.py`: `MediaServerClient` protocol: `test_connection()`, `list_files()`, `close()`; models
+  `MediaServerKind`, `MediaServerConfig` (token hidden from `repr`), `PathMapping`, `apply_path_mappings()`,
+  `MediaServerFile`, `MediaServerSnapshot`; engine results `MediaServerCheck`, `MediaServerMatch`,
+  constant `MEDIA_SERVER_CHECK`. Factory `integrations.factory.make_media_server_client(MediaServerConfig)`;
+  client code in `integrations/media/` (Integrations). Fake: `contracts.testing.FakeMediaServerClient`.
+- `models.tracker_host(url)` / `tracker_hosts(urls)`: the one way to turn announce URLs into persistable hosts.
+- `download_client.py`: `DownloadClientAdapter` protocol: `capabilities`, `test_connection()`,
+  `list_torrents()`, `remove(hash, delete_data=)`, `pause(hash)`, `add_tag(hash, tag)`, `close()`.
+- `engine.py`: result types (`Reason`, `MediaAssessment`, `TorrentAssessment`, `CandidateDecision`,
+  `PlannedAction`, `DeferredAction`, `ActionPlan`, `ActionResult`) and `EngineProtocol` with
+  `detect`, `evaluate`, `plan`, `execute`. `arrjanitor.engine` exports these four as module functions with
+  identical signatures (enforced by `tests/api/test_contracts.py`).
+- `errors.py`: `IntegrationError` > `ServiceUnreachableError`, `AuthenticationError`, `ProtocolError`,
+  `TorrentNotFoundError`. Adapters raise nothing else.
+- `testing.py`: `FakeArrClient`, `FakeDownloadClient` (records `calls`, applies removals, injectable failures).
+
+Integrations factory (fixed signatures, `integrations/factory.py`):
+`make_arr_client(ArrInstanceConfig) -> ArrClient`, `make_download_client(DownloadClientConfig) -> DownloadClientAdapter`.
+
+Data mapping that Integrations must implement (Sonarr 4 / Radarr 5+ API v3). **Checked against sanitized real
+samples** (Sonarr 4.0.20, Radarr 7.0.3, kept outside the repo). Findings: every value inside `record.data` is a
+**string** (e.g. `"fileId": "12345"`, `"size": "1000"`), parse defensively; import records carry `data.fileId`,
+which equals the library file id (`episodefile.id` / `movieFile.id`) and the file's `dateAdded` equals the import
+`date` to the second; `episodeFileDeleted`/`movieFileDeleted` records have no `downloadId` and no `fileId`;
+the upgrade-delete is recorded ~1 s before the replacing import; `grabbed.data.torrentInfoHash` exists but
+`record.downloadId` (uppercase hex) is the id to use. Radarr 7 must be accepted (never hard-reject newer majors).
+Renames (verified 2026-12-27 against two sanitized Sonarr `episodeFileRenamed` records; no Radarr
+`movieFileRenamed` sample yet, Radarr uses the same HistoryService keys): `data.sourcePath` (old) and `data.path`
+(new) are both **absolute** library paths and differ; `data.sourceRelativePath` / `data.relativePath` are the same
+paths relative to the series folder (ignored); `data.size` is a string; the record has `episodeId` but **no
+`downloadId`** (so `download_id` is None) and no `fileId`. One sample moved the file to another directory, not just
+another name, so chains must not assume the directory is unchanged (5.1 compares whole paths; Engine's orphan-rename
+rule, 5.5 R8, covers moves without a history event).
+
+| Contract field | Sonarr | Radarr |
+|---|---|---|
+| `ArrHistoryEvent.event_id` | `record.id` | `record.id` |
+| `occurred_at` | `record.date` | `record.date` |
+| `media` | `MediaRef(instance, EPISODE, record.episodeId)` | `MediaRef(instance, MOVIE, record.movieId)` |
+| `download_id` | `normalize_hash(record.downloadId)` | same |
+| `imported_file_id` | `int(data.fileId)` (string in the API; None if absent/unparsable) | same |
+| `imported_path` / `dropped_path` | `data.importedPath` / `data.droppedPath` | same |
+| `renamed_from` / `renamed_to` | `normalize_path(data.sourcePath)` / `normalize_path(data.path)` (verified, Sonarr) | same keys (no sample yet) |
+| `delete_reason` | `data.reason` | same |
+| `LibraryItem.title` | `"{series.title} - S{ss}E{ee} - {episode.title}"` | `"{title} ({year})"` |
+| `MediaFile` | `/episodefile?seriesId=` `id`, `path`, `size`, `dateAdded` (no episode ids in it: join via `episode.episodeFileId`) | `movie.movieFile` `id`, `path`, `size`, `dateAdded` (`movie.movieFileId` == `movieFile.id`) |
+| `TorrentInfo.content_path` | Deluge `save_path/name`; qBit `content_path` (single-file: the file); Transmission `downloadDir/name` | |
+| `seeding_time` | Deluge `seeding_time`; qBit `seeding_time`; Transmission `secondsSeeding` | |
+| `completed_at` | Deluge `completed_time` (0 = None); qBit `completion_on` (<=0 = None); Transmission `doneDate` (0 = None) | |
+| `ratio` | Deluge `ratio` (<0 = None); qBit `ratio`; Transmission `uploadRatio` (<0 = None) | |
+| `category` / `tags` | Deluge `label` / (); qBit `category` / `tags` split on ","; Transmission None / `labels` | |
+| `file_sizes` | Deluge `files[].size`; qBit `/torrents/files` `size`; Transmission `files[].length` (same order as `files`) | |
+| `is_complete` | progress == 1.0 and state not checking (Deluge `is_finished`, qBit `progress==1`, Transmission `percentDone==1 and leftUntilDone==0`) | |
+
+
+### 4.4 Two-phase torrent file lists (runner + Integrations + Engine)
+Listing every torrent's files in one request is expensive (a real Deluge with ~3,600 torrents has choked on it),
+yet a missing file list can **remove protection**: Engine is monotonic (5.5), so knowing more files only ever finds
+more sharers and more media-server matches. A torrent whose list is unknown may be a sharer the engine cannot see
+(Engine hole 1: a same-client cross-seed whose top folder was renamed so that its files sit outside its reported
+`content_path`). Therefore:
+1. `DownloadClientAdapter.list_torrents()` is one cheap request and leaves `files`/`file_sizes` None.
+2. **Cache.** The runner keeps each torrent's last fetched list on its torrent row, valid while `name`, `size_bytes`,
+   `content_path` and `save_path` are all unchanged; a changed torrent's list is void until refetched.
+3. **Indexing (every client, one or many).** Every torrent without a valid cached list is fetched with
+   `fetch_files`, phase-1-superseded torrents first, in **sequential** calls of `file_fetch_batch_size` (<= 100,
+   default 100) hashes, `file_fetch_pause_ms` (default 250) apart, at most `file_fetch_max_batches` (default 10)
+   calls per client per run. The first runs on a large client warm the cache (3,600 torrents: 4 runs); afterwards
+   only new or changed torrents are fetched.
+4. **Incomplete index blocks deletes.** While any torrent of a client has no known list, no `delete_data` action
+   executes for that client; with more than one client enabled, an incomplete client blocks `delete_data` actions in
+   **every** client (its unknown lists may be cross-client sharers, 6.4). The planned action is deferred with reason
+   `FILE_LISTS_INCOMPLETE` ("still indexing file lists (deluge 1,200 of 3,600); data is not deleted until every
+   torrent's file list is known"), shown on the candidate; candidates are still detected and listed; non-deleting
+   actions (pause, tag, remove keeping data) are not blocked. In **every mode** (report, manual and dry runs too)
+   each eligible delete-data candidate of a blocked client carries `FILE_LISTS_INCOMPLETE` instead of its planning
+   reason, so the queue shows what automatic mode would do; `DashboardOut.ready_bytes` excludes those candidates and
+   `ready_after_indexing_bytes` sums them; `RunStats.waiting_for_indexing` counts them. Progress:
+   `ClientOut.file_lists_indexed/_total`, `DashboardOut.file_indexing`.
+5. **Complete answers only** (Engine hole 2). A requested hash missing from the `fetch_files` answer fails the
+   client (run `partial`, `last_error` "file list fetch failed: no file list for N torrent(s) the client still
+   lists") unless a fresh `list_torrents()` in the same run confirms it is gone; gone torrents are dropped from the
+   run's snapshot. Any `fetch_files` exception also fails the client.
+6. **Fresh lists before acting** (Engine hole 3). Before a real (non-dry) run executes anything, the runner refetches,
+   bypassing the cache, the lists of every planned torrent and of its known sharers (`shares_data_with`,
+   `shares_data_with_other_clients`), then re-runs `detect`, `evaluate` and `plan` on that snapshot and executes the
+   new plan. A failure there is a client failure (`before acting: ...`): partial, nothing executes. Accepted residual:
+   a torrent that is not a known sharer and whose files were renamed inside the client without changing name, size or
+   paths keeps a stale cached list until it changes.
+7. Adapters without `fetch_files` (older code) keep working: whatever `list_torrents` returned is used.
+
+### 4.5 Persisted arr history state
+`make_arr_client(config, *, history_store=None)`. The runner passes a `contracts.history_store.HistoryStateStore`
+backed by table `arr_history_state(instance_id PK -> arr_instance ON DELETE CASCADE, blob, updated_at)`, committed
+with the run's source state. The integrations layer owns the blob (versioned, embeds the config digest, ignored when it does
+not match or cannot be decoded -> full read), loads it when the in-process cache is empty, and saves after each
+consistent read. So the first scan after a container restart is incremental too. Blobs hold no secrets.
+
+## 5. Superseded detection (Engine: `detect`)
+
+Goal: a torrent is `superseded` only when we can **positively prove**, for every instance that grabbed it,
+that every library item it fed is now served by a file from a later import of a different download.
+Anything ambiguous is kept with a reason. Constant: `IMPORT_MATCH_TOLERANCE = 120 s`.
+
+Inputs: `ScanSnapshot` (only enabled instances/clients that were read successfully; failures listed).
+Output: one `TorrentAssessment` per torrent in every client snapshot, sorted by `(client_id, hash)`.
+
+### 5.1 Indexes (per instance `i`, events sorted by `(occurred_at, event_id)`)
+- `GRABS_i(h)`: GRABBED events with `download_id == h`.
+- `IMPORTS_FROM_i(h)`: IMPORTED events with `download_id == h`.
+- `IMPORTS_i(m)`: all IMPORTED events for media `m`, any `download_id` (including `None`).
+- `RENAMES_i(m)`: FILE_RENAMED events for `m`.
+- `paths(e)` for an IMPORTED event `e`: start with `{normalize_path(e.imported_path)}`; walk `RENAMES_i(m)` with
+  `occurred_at >= e.occurred_at` in order; whenever `renamed_from` is in the set, add `renamed_to`.
+
+### 5.2 Per torrent `t` (hash `h`), checks in this order; the first failing check sets the headline reason
+1. `GI = {i : GRABS_i(h) non-empty}`. Empty -> `NOT_GRABBED_BY_ARR` (never a candidate: manual adds,
+   cross-seeds, other labels). An import without a matching grab does **not** count as grabbed (Q2).
+   If any instance failed to load, also append `INSTANCE_UNAVAILABLE`.
+2. `not t.is_complete` -> `NOT_COMPLETE`.
+3. `h` in `queue_download_ids` of any loaded instance -> `IN_ARR_QUEUE` (arr is still handling it).
+4. Any `i` in `GI` with empty `IMPORTS_FROM_i(h)` -> `NEVER_IMPORTED` (grabbed but import failed, was
+   blocked, ignored, or is pending manual import; see Q3).
+5. For each `i` in `GI` and each media `m` that appears in `IMPORTS_FROM_i(h)`, build a `MediaAssessment`:
+   - `last_own` = latest event of `IMPORTS_FROM_i(h)` for `m`; `imported_at = last_own.occurred_at`.
+   - `item = library_i.get(m)`; missing -> `REMOVED` (`MEDIA_REMOVED`). `item.current_file is None` ->
+     `MISSING` (`MEDIA_FILE_MISSING`).
+   - Find the producer `P` of `F = item.current_file` among `IMPORTS_i(m)`:
+     0. file-id match (strongest, verified on real data): events with `imported_file_id == F.file_id`;
+        if any, `P` = the latest;
+     a. else path match: events `e` with `normalize_path(F.path) in paths(e)`; if any, `P` = the latest;
+     b. else time match: events with `|e.occurred_at - F.date_added| <= 120 s`; if they all share one
+        `download_id` (None counts as a value), `P` = the latest of them;
+     c. else `P` = none -> `UNKNOWN` (`CURRENT_FILE_UNMATCHED`).
+   - `P.download_id == h` -> `CURRENT` (`STILL_CURRENT`).
+   - `P` is later than `last_own` (by `(occurred_at, event_id)`) -> `REPLACED`, `replaced_at = P.occurred_at`,
+     `replaced_by_download_id = P.download_id`.
+   - otherwise (current file attributed to an import older than ours) -> `UNKNOWN` (`CURRENT_FILE_UNMATCHED`).
+6. `superseded = True` iff every `MediaAssessment` from every instance in `GI` is `REPLACED`.
+   `superseded_at = max(replaced_at)` over all of them (the moment the **last** item stopped using it).
+   Reasons: `(SUPERSEDED,)`; otherwise the headline is the most protective code present in the order
+   `STILL_CURRENT, CURRENT_FILE_UNMATCHED, MEDIA_FILE_MISSING, MEDIA_REMOVED`, followed by the others.
+   `Reason.message` is a short sentence naming counts/titles, e.g. "3 of 10 episodes still use this torrent".
+
+FILE_DELETED events (`reason: Upgrade`) are informational only in the MVP (messages, not decisions).
+
+Ratified engine behaviour (2026-12-27; all choose "keep" where the text above is silent):
+- **R1** Any arr `SourceFailure` -> no torrent is superseded in that run (grabbed torrents get headline
+  `INSTANCE_UNAVAILABLE`; torrents only the failed instance grabbed show `NOT_GRABBED_BY_ARR` plus
+  `INSTANCE_UNAVAILABLE`). The runner freezes candidate state in such runs (section 7), so this never flips
+  candidates or revokes approvals.
+- **R2** An instance that imported from the hash without grabbing it (Q2 case) still counts as a user: its media
+  must also be `REPLACED`. `instance_ids` lists grabbers only.
+- **R3** A client listing the same hash twice: the non-superseded view wins.
+
+### 5.3 How the hard cases fall out (each has an engine unit test; the starred ones also an e2e test)
+| # | Case | Expected |
+|---|---|---|
+| D1* | Movie upgraded: A imported, later B imported, current file from B | A superseded at B's import time |
+| D2* | Season pack P (10 eps); 9 eps upgraded by single-episode torrents, 1 still from P | P `STILL_CURRENT` |
+| D3 | Same, all 10 upgraded at different times | P superseded at the **latest** of the 10 replacement imports |
+| D4* | Newer release grabbed but download failed / import blocked / still in queue | old torrent `STILL_CURRENT` (no replacing import) |
+| D5 | Same hash grabbed twice (re-grab), imported twice; current file from the 2nd import | `CURRENT`; replacements must have a different download id |
+| D6 | A superseded by B, then user re-imports A (new IMPORTED with A's hash) | A `CURRENT` again (candidate -> `not_superseded`) |
+| D7 | Current file renamed after import (FILE_RENAMED chain) | path chain still attributes the file correctly |
+| D8 | Series moved to new root folder (no rename events), current file `dateAdded` within 120 s of B's import | time match -> B; A superseded |
+| D9 | Current file cannot be attributed | `CURRENT_FILE_UNMATCHED`, kept |
+| D10 | Episode/movie deleted from library, or file deleted without replacement | `MEDIA_REMOVED` / `MEDIA_FILE_MISSING`, kept |
+| D11 | Replacement was a manual import without download id (`download_id None`) | replaced (it was imported) |
+| D12* | Cross-seed of A (different hash, same data path, not grabbed by arr) | cross-seed `NOT_GRABBED_BY_ARR`; A handled by 6.4 |
+| D13 | Hash grabbed by two instances (e.g. sonarr + sonarr-anime); superseded in one only | not superseded |
+| D14 | Torrent incomplete / grabbed but never imported | `NOT_COMPLETE` / `NEVER_IMPORTED` |
+| D15 | Multi-episode file (S01E01E02) from A, replaced by B | both items `REPLACED` |
+| D16 | Uppercase download id in arr, lowercase hash in client | matched |
+
+### 5.5 Media-server check (engine: inside `detect`)
+
+Goal: never act on a torrent while any enabled media server (Plex now; Jellyfin/Emby later behind the same
+`MediaServerClient` protocol) still lists a file that came from it.
+
+Inputs: `ScanSnapshot.media_servers` (one `MediaServerSnapshot` per enabled server read successfully, each with its
+`path_mappings` and `files`) and `failures` with `source_kind == "media_server"`.
+
+Applied **after** step 5, only to torrents for which step 6 would say superseded (every media item `REPLACED`):
+1. Any `media_server` failure in the snapshot -> not superseded, headline `MEDIA_SERVER_UNAVAILABLE` (same
+   fail-safe as R1; the runner also makes the run `partial`, freezes candidates and executes nothing).
+2. For each server `S` (sorted by `server_id`), map every listed path into the arr namespace:
+   `arr_path = apply_path_mappings(file.path, S.path_mappings)` (contracts/models.py: normalised, longest prefix,
+   whole path components; unmapped paths unchanged).
+3. **Path match**: the torrent is listed by `S` if any `arr_path` equals a path in `paths(e)` (5.1, rename chain
+   included) for any IMPORTED event `e` from this hash, in any instance in `GI` (and R2 importers).
+   Every path ever produced by its imports counts, including old paths of files the arr has since deleted: a
+   server that has not rescanned yet still shows them, and the user wants that to keep the torrent.
+4. **Name+size match**: the torrent is listed by `S` if any listed file has a known `size_bytes` equal to the size
+   of a torrent file and the same base name (case-insensitive). Torrent files = `files` with `file_sizes`
+   (`save_path`-relative; base name = last component); if `files`/`file_sizes` are None, use
+   `(basename(content_path), size_bytes)` as the only file. Unknown sizes never match.
+5. If any server lists it: not superseded, headline `STILL_IN_MEDIA_SERVER`, message names the first server and
+   item, e.g. "Plex 'home' still lists The Movie (2024) (Movies)"; the assessment's `superseded_at` is None.
+6. `TorrentAssessment.media_server_checks` = one `MediaServerCheck` per server in the snapshot for every torrent
+   that reached this step (listed or not), with up to 10 `MediaServerMatch`es sorted by `(item_title, server_path)`;
+   `()` for torrents stopped earlier and when no server is configured.
+7. No media server configured (or all disabled) -> this section is skipped; behaviour is exactly as before.
+
+Ratified engine interpretations (2026-12-27, all protective, each pinned by an Engine test):
+- **R8** Step 3's path set also contains *orphan renames*: a FILE_RENAMED whose `renamed_from` is in no earlier
+  import's chain (file moved without a history event, e.g. a series root-folder move) is credited to the latest
+  import of that item before it. Used only to keep torrents, never for 5.2 attribution.
+- **R9** Step 3: the import's `dropped_path` also counts (a library pointed at the download folder).
+- **R10** Step 2: each server path is matched both mapped and unmapped, so a mapping that applies but is wrong
+  cannot hide a listed file.
+- **R11** A server snapshot with zero files is `MEDIA_SERVER_UNAVAILABLE` in the engine too (the runner already
+  fails it: both layers). With a failure and a listing at once, reasons are `[MEDIA_SERVER_UNAVAILABLE,
+  STILL_IN_MEDIA_SERVER]`; `media_server_checks` are still filled for the servers that were read.
+- **R12 In-place upgrades** (decided 2026-12-27): the replacement often lands at the **same library path**
+  (naming without a quality token, propers/repacks, same-quality re-grabs), so the listed path is the NEW file. A
+  listed file `L` of server `S` does **not** count as a step-3 path match when all of these hold:
+  1. `arr_path(L)` (mapped or unmapped, R10) equals `normalize_path(F.path)` where `F = item.current_file` of a media
+     item `m` of this torrent whose `MediaAssessment` is `REPLACED` (step 5: `F` attributed to a different, later
+     import `P`), and
+  2. `L.size_bytes` and `F.size_bytes` are both known (not None) and **equal** (the server has demonstrably seen the
+     new file).
+  If either size is unknown, or they differ (the server has not rescanned), the path match stands: kept. Such a
+  file is not reported in `MediaServerCheck.matches`. Only that path is discounted: any other listed path from the
+  torrent's imports (rename chain, R8, R9) still protects, and step 4 (name + size against the torrent's own files)
+  is unchanged, so a new file that is byte-identical in name and size to the old torrent's file keeps it (accepted).
+  Contract inputs: `MediaFile.size_bytes` (arr `episodefile.size` / `movieFile.size`) and
+  `MediaServerFile.size_bytes` (Plex `Part.size`); both are already filled by Integrations.
+- **R12 as implemented (071f87e):** for a path shared by several REPLACED items, every arr size must be known and
+  equal to the listed size; other listed files at the same path still protect.
+- **R12b** (ratified 2026-12-27, protective extension): the current-file paths of the torrent's REPLACED items are
+  also checked when they are **not** among the torrent's own import paths. A listing there with a different or
+  unknown size means the server still shows an older file at that path that history may not attribute (our file
+  moved without a history event, then replaced in place) -> kept (`match: path`) until the server rescans.
+- **Known and accepted residual risks of R12** (pinned by Engine tests):
+  1. *Same size, different content*: if the replacement has exactly the old file's byte count and the server has not
+     rescanned, the stale entry is indistinguishable and is discounted
+     (`test_residual_risk_same_size_different_content_is_superseded`); identical byte counts across video releases
+     are very unlikely.
+  2. *Untracked move, then replacement at a different path*, with the server still listing the moved path: no history
+     ties that path to the torrent, only name+size (step 4) protects. Engine's simulator: 6 of 1,179 superseded
+     torrents over 300 random worlds.
+- **Monotonic in file lists** (needed by 4.4): adding `files`/`file_sizes` to any torrent never makes a
+  not-superseded torrent superseded, never removes a `shares_data_with*` entry and never turns `delete_data` from
+  False to True. A torrent with unknown files falls back to `(basename(content_path), size_bytes)` (step 4).
+
+Engine capability: `arrjanitor.engine.CAPABILITIES` (frozenset) must contain
+`contracts.engine.MEDIA_SERVER_CHECK` once this is implemented. Until then the runner treats every enabled media
+server as a failed source (`partial`, nothing executes, message "the engine does not implement the media-server
+check yet"), so a half-built feature can never let a deletion through.
+
+Runner rules: a server whose listing is **empty** is a failure ("listed no library files; treated as
+unavailable": a wrong token or unmounted library must never mean "nothing is listed"); `last_file_count`,
+`last_sync_at`, `last_error` are stored per server; check results are stored on the candidate
+(`CandidateOut.media_server_checks`) and the reasons on the torrent row.
+
+Test cases (engine unit tests; starred ones also e2e with the mock Plex):
+| # | Case | Expected |
+|---|---|---|
+| D17* | Movie upgraded in Radarr (B imported), Plex not rescanned: still lists A's old library path | A `STILL_IN_MEDIA_SERVER` |
+| D18* | Plex lists only B's file | A superseded, check `listed: false` |
+| D19 | Plex paths are `/data/media/...`, arr paths `/media/...`; mapping `/data/media -> /media` configured; Plex lists A's old path | kept; without the mapping the path match fails (name+size may still match) |
+| D20* | Plex unreachable (or token rejected) | run `partial`, `MEDIA_SERVER_UNAVAILABLE`, candidates frozen, zero actions |
+| D21 | Two Plex servers; one lists only B, the other still lists A | kept; message names the second server |
+| D22 | No media servers configured | identical results to D1-D16 |
+| D23 | A's import was renamed (FILE_RENAMED); Plex lists the renamed path | kept |
+| D24 | Plex lists a file with A's torrent file name and size at an unrelated, unmapped path | kept (`match: name_size`) |
+| D25 | Same base name, different size | no match |
+| D26 | Season pack fully replaced in Sonarr, Plex still lists one episode file from the pack | pack kept |
+| D27 | Plex listing empty | runner: failure -> `partial` |
+| D28 | In-place upgrade: B imported to A's library path; Plex lists that path with B's size (rescanned) | A superseded (`listed: false`) |
+| D29 | In-place upgrade; Plex lists that path with A's (old) size: not rescanned | A kept, `STILL_IN_MEDIA_SERVER` (`match: path`) |
+| D30 | In-place upgrade; Plex size or arr current size unknown (None) | A kept |
+| D31 | D28, but Plex also lists an older path of A's import (rename chain) | A kept |
+| D32 | D28, and B's file has the same base name and size as A's torrent file | A kept (`match: name_size`, accepted) |
+| D33 | Season pack fully replaced in place; Plex rescanned all episodes but one (old size) | pack kept |
+| P1 | Property test: for random worlds, a torrent with any file listed by any server (path or name+size) is never `superseded`, never ELIGIBLE, never planned | holds |
+
+## 6. Safety rules, planning, modes, actions (Engine: `evaluate`, `plan`, `execute`)
+
+`evaluate` processes only assessments with `superseded=True` and returns one `CandidateDecision` each.
+
+### 6.1 Rule selection (tracker matching)
+- Tracker host = `models.tracker_host(url)`: `urlsplit(url).hostname`, lowercased, trailing dot stripped
+  (R4); empty/None skipped. Works for http(s) and udp. Patterns are compared the same way. The persisted and
+  returned `tracker_hosts` use the same function, so what the UI shows is what rules match.
+- Pattern `example.org` matches host `example.org` and any subdomain (`tracker.example.org`).
+  Pattern `*.example.org` matches subdomains only. Patterns are lowercase DNS names (validated by the API).
+- Candidates: enabled non-default rules sorted by `(priority, id)`. Walk the torrent's trackers in client
+  order; the first rule (in rule order) with a pattern matching any tracker host wins; `tracker_host` = the
+  first host of that torrent that matched it. No match (or no trackers) -> the default rule, `tracker_host` =
+  first tracker host or None.
+
+### 6.2 Checks (all evaluated; every failure adds a reason)
+1. Exclusions: `label` matches `category` or any `tag` (case-insensitive, exact, trimmed) -> `EXCLUDED_LABEL`;
+   `hash` equals the hash -> `EXCLUDED_HASH`. Either -> status `KEEP`.
+2. Grace: `now - superseded_at >= rule.grace` else `GRACE_NOT_ELAPSED`.
+3. Seed thresholds. Seed time = `seeding_time` if not None, else `now - completed_at` if `completed_at`,
+   else unknown. Ratio = `ratio` or unknown. Unknown value for a configured threshold -> that threshold
+   fails with `SEED_DATA_UNKNOWN`.
+   - none configured -> pass; `ALL` -> every configured threshold must pass; `ANY` -> at least one.
+   - failures report `SEED_TIME_NOT_MET` / `RATIO_NOT_MET` (only when the requirement as a whole fails).
+4. Cross-seed (6.4).
+- Status: `KEEP` if excluded or cross-seed `SKIP`; else `WAITING` if grace or seed requirement fails; else
+  `ELIGIBLE` with reasons `(ELIGIBLE, [CROSS_SEED_DATA_KEPT])`.
+- `eligible_at` (display only): max of `superseded_at + grace` and, if a seed-time threshold is what is
+  missing, `now + (min_seed_time - seed_time)`; None when it depends on ratio or data is unknown.
+
+Ratified (R5): a configured threshold of 0 still needs known data (`SEED_DATA_UNKNOWN` otherwise); ratio NaN or
+negative and negative `seeding_time` are unknown; `completed_at`/`superseded_at` in the future (clock skew) fail
+seed time / grace. WAITING decisions carry the effective action, `delete_data` and `reclaimable_bytes` (UI shows
+them as "potential"). For ELIGIBLE, `eligible_at` = end of grace.
+
+### 6.3 Actions
+| `RuleAction` | adapter call | `delete_data` | `reclaimable_bytes` |
+|---|---|---|---|
+| `remove_with_data` | `remove(h, delete_data=True)` | True | `size_bytes` |
+| `remove_keep_data` | `remove(h, delete_data=False)` | False | 0 |
+| `pause` | `pause(h)` | False | 0 |
+| `tag` | `add_tag(h, rule.action_tag)` (API requires `action_tag`; Engine copies it into `CandidateDecision.action_tag` and `PlannedAction.tag`) | False | 0 |
+`reclaimable_bytes` is an estimate: data also hardlinked elsewhere frees nothing (filesystem checks: section 13).
+
+### 6.4 Shared data (cross-seeds)
+Two torrents in the **same client** share data if `content_path`s are equal, or one is a path-prefix
+(directory) of the other, or (when both have `files`) any `save_path/file` path is common.
+If the candidate shares data with any other torrent in that client (`shares_data_with`, sorted hashes):
+- policy `remove_torrent_only` (default): `remove_with_data` becomes `remove_keep_data`
+  (reason `CROSS_SEED_DATA_KEPT`, `delete_data=False`, reclaimable 0); other actions unchanged.
+- policy `skip`: status `KEEP`, reason `CROSS_SEED_SKIPPED`.
+Across **different clients** (security F3, ratified 2026-12-27; only when the snapshot has more than one client),
+another client's torrent shares data if `content_path`s are equal, **or** torrent name (NFC, case-folded) and total
+size are equal, **or** any file has the same base name (NFC, case-folded) and size; an unknown size on either side
+counts as equal. Files < 1 MiB, and typical extras (`.txt .nfo .sfv .md5 .jpg .jpeg .png .gif .url .exe .srr
+.nzb`) whose size is unknown, are ignored so boilerplate like "RARBG.txt" does not make everything shared. Paths are
+not compared otherwise (mount points differ between containers). Same-client copies with equal name+size in
+different directories: see "possible linked copies" below (until 2735289 they were treated as separate data). Those
+cross-client matches apply the same policy and are listed in
+`CandidateDecision.shares_data_with_other_clients` as `(client_id, hash)` (API: `CandidateOut.
+shares_data_with_other_clients`); `shares_data_with` stays same-client only.
+Ratified (R6): every data path is compared (content_path plus every `save_path/file`, equality or directory
+prefix). A candidate with an empty `content_path` never deletes data (downgraded with `CROSS_SEED_DATA_KEPT`).
+
+**Possible linked copies (same client, ratified 2026-12-27; 2.0.0-rc.1).** Within ONE
+client, another torrent whose data does not overlap by path (rule above) but matches by torrent name + total size, or
+by any file base name + size (same normalisation and F3 thresholds: files < 1 MiB and size-less extras ignored, unknown
+size on either side counts as equal), in a DIFFERENT directory is a *possible linked copy*: a cross-seed tool may have
+made it with symlinks (deleting this data breaks it), hardlinks or copies (deleting is safe). Link types are not
+visible through client APIs, so the global setting `cross_seeds_use_hardlinks` (`Policy.cross_seeds_use_hardlinks`,
+default **false** = protective; only literal `True` turns it off) decides:
+- false (default): treated like shared data. Policy `skip` -> `KEEP` with `POSSIBLE_LINKED_COPY`; otherwise
+  `remove_with_data` -> `remove_keep_data`, `delete_data=False`, reclaimable 0, info reason `POSSIBLE_LINKED_COPY`
+  ("N other torrent(s) in this client have the same files in another directory; if they were linked with symlinks,
+  deleting this data would break them"). **Behaviour change:** such copies were previously assumed separate data and
+  the data was deleted.
+- true: the action is unchanged; data is deleted, but the other copy may hold the same blocks (hardlink), so
+  `CandidateDecision.reclaimable_uncertain=True` and the ELIGIBLE message adds "may not free space". `reclaimable_bytes`
+  stays the full size (an upper bound).
+- Either way the hashes are listed in `CandidateDecision.possible_linked_copies` (sorted, same client). Real path
+  overlap is always sharing (above); the setting never overrides it nor cross-client (F3) matches.
+- API: `SettingsOut/SettingsPatch.cross_seeds_use_hardlinks`; `CandidateOut.possible_linked_copies`,
+  `.reclaimable_uncertain` (false whenever `delete_data` is false); `DashboardOut.reclaimable_uncertain_bytes`,
+  `.ready_uncertain_bytes` (the parts of `reclaimable_bytes` / `ready_bytes` that may not be freed; UI shows "up to").
+  UI: the setting carries a warning (turn on only if the cross-seed tool uses hardlinks or copies, never symlinks).
+- General caveat: `reclaimable_bytes` is always an upper bound when the arr imported by hardlink (the library file
+  keeps the blocks); only the uncertain cases above are flagged.
+
+### 6.5 Planning (`plan`) and execution (`execute`)
+- Ordered by `(superseded_at, key)`. `REPORT`: no actions; every ELIGIBLE -> deferred `REPORT_MODE`.
+  `MANUAL`: ELIGIBLE and key in `approved` -> action; other ELIGIBLE -> deferred `NOT_APPROVED`.
+  `AUTO`: all ELIGIBLE. Then keep the first `max_actions` (0 = none); rest deferred `CAP_REACHED`.
+- `execute(dry_run=True)` calls nothing and returns `DRY_RUN` per action. Real execution per action:
+  OK; `TorrentNotFoundError` -> `GONE`; `ServiceUnreachableError`/`AuthenticationError` -> `FAILED` and all
+  later actions for that client `ABORTED`; other `IntegrationError` -> `FAILED`, continue. Never raises.
+- The runner never calls `execute(dry_run=False)` in a run that has any source failure (section 7).
+- Ratified (R7): an invalid policy (not exactly one enabled default rule, TAG rule without tag) makes `evaluate`
+  raise `ValueError`; the runner fails the run with `invalid rules: ...` and executes nothing. `execute` treats
+  any `dry_run` other than literal `False` as a dry run; a non-IntegrationError from an adapter -> FAILED and that
+  client's remaining actions ABORTED; the same key twice in a plan -> the second is ABORTED; error text is
+  truncated to 500 chars.
+
+### 6.6 Modes and candidate lifecycle (runner; the engine is stateless)
+Candidate rows exist for every torrent that has ever been superseded. Each run maps the Engine decision
+`D` and the mode to a status:
+
+| Previous status | D = KEEP | D = WAITING | D = ELIGIBLE |
+|---|---|---|---|
+| (new), waiting, eligible, pending_approval, kept, not_superseded, failed | `kept` | `waiting` | report: `eligible`; manual: `pending_approval`; auto: executed -> `done`/`failed`/`gone` (or stays `eligible` if deferred by cap) |
+| approved | `kept` (approval revoked, audited) | `waiting` (revoked) | executed -> `done`/`failed`/`gone` (cap: stays `approved`) |
+| skipped, excluded, done, gone | unchanged (sticky) | unchanged | unchanged |
+Additionally: no longer superseded -> `not_superseded` (except sticky); torrent absent from a client that
+was read successfully -> `gone` (except `done`). `failed` in manual mode needs a new approval.
+`pause`/`tag` actions run once: the candidate becomes `done` and is not acted on again unless `reset`.
+Approval scope (2.0.0-rc.1): an approval covers the action the candidate showed when approved, or a less
+destructive one (rank tag < pause < remove keep data < remove with data; `delete_data` false -> true always counts as
+more destructive). If a later evaluation makes the action more destructive (e.g. `cross_seeds_use_hardlinks` turned
+on, a sharer disappeared, the rule changed), the key is not passed to `plan` as approved, the candidate moves
+`approved -> pending_approval` (decided_by/at cleared, audited "approval revoked: the action is now ..."), and nothing
+runs until it is approved again (`services/lifecycle.py::approval_covers`). The candidate then carries
+`approval_revoked = {at, from_action, to_action}` (DB JSON, migration 0006; `CandidateOut.approval_revoked`, null
+otherwise), kept across runs until the next owner verb (approve/skip/exclude/reset) clears it.
+User verbs (API 8.3): approve (`pending_approval`, `failed`; manual mode only) -> `approved` and starts an
+apply run (or queues one right after the current run); skip -> `skipped`; exclude -> `excluded` + hash
+exclusion; reset (`skipped`, `approved`, `excluded`; for excluded it deletes the hash exclusion) -> `waiting`
+until the next run recomputes it. Deleting a hash exclusion also returns its `excluded` candidates to `waiting`.
+Candidates in `skipped`, `excluded`, `done`, `gone` are **never passed to `plan`** (the runner filters them), so
+auto mode cannot act on a skipped torrent. Every status change writes an audit `candidate_status` entry; every
+verb writes `user_decision`.
+
+**Mode change**: `PATCH /settings` with a different `mode` re-plans the existing queue at
+once, without a scan and without executing anything (`lifecycle.status_on_mode_change`):
+| New mode | eligible | pending_approval | approved | every other status |
+|---|---|---|---|---|
+| manual | `pending_approval` | unchanged | unchanged | unchanged |
+| auto | unchanged | `eligible` | `eligible` | unchanged |
+| report | unchanged | `eligible` | `eligible` (approval cleared) | unchanged |
+Approvals moved to `eligible` lose `decided_by`/`decided_at`; switching back to manual does not restore them. One
+audit `candidate_status` entry summarises the change ("mode changed to manual: 27 candidate(s) re-planned (27
+eligible -> pending_approval)"), not one per candidate. A run already in progress finishes with the mode it started
+with; the next run recomputes everything.
+
+**Kept by a media server**: a torrent the arrs call replaced but a media server still lists is not
+superseded (5.5), so it gets no candidate; it is findable as `GET /torrents?reason=still_in_media_server` (the reason
+message names the server and item), counted in `RunStats.kept_by_media_server`, the `run_finished` message ("9 kept
+by media server") and `DashboardOut.kept_by_media_server`.
+A partial run does not evaluate: torrents already in the snapshot keep the verdict of the last
+evaluated run (`superseded`, `headline_reason`, reasons), with this run's outage reasons (`instance_unavailable`,
+`media_server_unavailable`) appended, so the kept list, `RunStats.kept_by_media_server` and the dashboard count stay
+at their last evaluated values during e.g. a Plex outage. Only torrents new to the snapshot take the partial run's
+view. `DashboardOut.evaluated_at` is the start of the last `succeeded` run ("as of" for these values).
+
+## 7. Runs and scheduler
+
+A run (`services/runner.py`), executed in a single worker thread, at most one at a time (`409` otherwise):
+1. Insert `run` (status `running`), audit `run_started`.
+2. Build configs from enabled instances/clients; for each, `make_*` + `snapshot()`/`list_torrents()`.
+   Errors -> `SourceFailure`, instance/client `last_error`; successes update `last_sync_at`, clear `last_error`.
+3. `detect` -> `evaluate` (Policy from DB) -> `plan(mode, approved keys, max_actions_per_run)`.
+   `dry_run` runs plan as `AUTO` regardless of mode and execute with `dry_run=True` (audit `action` entries
+   with `dry_run=true`, result `dry_run`); candidate statuses are still updated per the real mode.
+4. If any `SourceFailure` (arr instance or client): status `partial`, **no real actions**, and the candidate
+   lifecycle is **frozen** (decided 2026-12-27): no new candidates, no status changes, no revoked
+   approvals, no `not_superseded`/`gone` flips, reasons untouched. Only `run.stats`/`failures`, source
+   `last_error` and the torrent snapshot of clients that were read are updated. Otherwise `execute`.
+   `RunStats.evaluated` is false for partial runs and the `run_finished` message says "not evaluated (N source(s)
+   failed: names)": its counts are not a statement about the library.
+5. Persist `torrent` snapshot (per successfully read client: upsert seen, delete absent), candidates (6.6; skipped
+   in partial runs),
+   audit `action` per result, `run.stats`, status `succeeded` (or `failed` with `error` on an exception;
+   failed runs execute nothing after the exception point).
+Scheduler: asyncio task started in the app lifespan; when `scheduler_enabled`, a `scheduled` run starts every
+`scan_interval_minutes` measured from the previous run's start; first run 60 s after startup. No scheduled run (and
+`next_run_at` null) until first-run setup is done and at least one enabled instance and one enabled client exist. Settings
+changes take effect immediately (`next_run_at` recomputed; null when `scheduler_enabled` is false or the process runs with `ARRJANITOR_SCHEDULER=false`). `POST /runs` = "scan now" (`manual`).
+Approvals start an `apply` run (same pipeline, manual mode).
+
+## 8. REST API (`/api/v1`)
+
+Machine-readable contract: `docs/api/openapi.json` (regenerated by `backend/scripts/export_openapi.py`; served live
+at `/api/v1/openapi.json`, Swagger UI at `/api/v1/docs`). Pydantic models: `backend/src/arrjanitor/api/schemas.py`.
+Status: **every endpoint below is implemented** (no 501 remains). `not_implemented` stays in `ErrorCode` but
+is unused.
+
+**API stability (from 2.0.0-rc.1).** `/api/v1` and `docs/api/openapi.json` are the public contract for the UI
+and for scripts using the API key.
+- Within v1, changes are additive only: new endpoints, new optional request fields, new response fields, new
+  enum values in responses (clients must ignore unknown fields and tolerate unknown enum values, e.g. a new
+  `ReasonCode`). Nothing is removed, renamed, retyped or made required; defaults and units (bytes, UTC, hours)
+  keep their meaning; `ErrorCode` values and their HTTP statuses stay.
+- A breaking change goes to a new prefix (`/api/v2`), with v1 kept for at least one minor release and the
+  change listed in `CHANGELOG.md`. Security fixes are the only exception (e.g. refusing an input that was
+  unsafe), and they are called out in the changelog.
+- Release candidates may still change the contract before 2.0.0; any change is listed in `CHANGELOG.md`.
+- Not public: the Python contracts in `contracts/` (team interfaces), the database schema, the mock servers,
+  and `/api/v1/docs` page layout. CI checks the export with `export_openapi.py --check`, so a contract change
+  cannot land without the reviewed `openapi.json` diff.
+
+### 8.1 Conventions
+- JSON only, snake_case. IDs are integers. Datetimes ISO-8601 UTC. Sizes in bytes.
+- Lists that can grow (runs, torrents, candidates, audit) are paged: `?page=1&page_size=50` (max 500) ->
+  `{"items": [...], "total": n, "page": 1, "page_size": 50}`. Small lists (instances, clients, rules,
+  exclusions) are plain arrays.
+- Create = `POST` (201, returns the object). Update = `PATCH` with partial body (omitted = unchanged;
+  for nullable numeric rule fields, explicit `null` clears). Delete = `DELETE` (204).
+- Errors: always `{"error": {"code": <ErrorCode>, "message": str, "details": null | object | list}}`.
+  Codes and statuses: `validation_error` 422 (details: `[{loc, msg, type}]`, never echoes input values),
+  `secret_required` 422 (URL origin changed without re-entering the secret, details `[{loc: ["body", field]}]`),
+  `unauthorized` 401, `setup_required` 401, `csrf_failed` 403, `forbidden` 403, `not_found` 404,
+  `conflict` 409, `rate_limited` 429, `not_implemented` 501, `internal_error` 500.
+
+### 8.2 Authentication
+- Locked-out owner (2.0.0-rc.1): `arrjanitor reset-password [--username NAME] [--password-stdin]` inside the
+  container, as the app user (`docker exec -it -u <PUID>:<PGID> <container> arrjanitor reset-password`). Prompts
+  twice (or reads one line from stdin), same 8-256 length rule, sets the hash, deletes **all** sessions, audits
+  `event=auth, actor=cli` (no password in the entry). Refuses: no database or no admin yet (use the setup token),
+  a database not at head, root on a database owned by another uid (root-owned WAL/SHM files would lock the app
+  out). Works while the server runs (WAL). The in-memory login lockout is not cleared; it expires within 5 min.
+  Code `services/password_reset.py`, tests `tests/api/test_password_reset.py`.
+- First run: `GET /auth/state` -> `setup_required: true`. `POST /auth/setup {setup_token, username, password>=8}`
+  creates the admin (409 afterwards) and logs in. Until then every protected endpoint returns 401 `setup_required`.
+- Setup token (security F1): while no admin exists, every start logs one WARNING line
+  `Setup token: <token> (...)` (exempt from log redaction) and keeps the token in `<config>/setup-token` (0600);
+  a restart reuses the file, so an earlier log line stays valid. A wrong or missing token gives 401
+  `setup_token_invalid` (422 when the field is absent) and counts towards the per-IP failure limit below. After
+  setup the file is deleted and the token is void. Operators read it from `docker logs` or the file.
+- Session: `POST /auth/login` sets cookie `arrjanitor_session` (HttpOnly, SameSite=Lax, Path=/,
+  `Secure` when `ARRJANITOR_SECURE_COOKIES=true`), lifetime `session_ttl_hours` (default 720). Response and
+  `GET /auth/state` include `csrf_token`; cookie-authenticated `POST/PUT/PATCH/DELETE` must send header
+  `X-CSRF-Token: <csrf_token>` or get 403 `csrf_failed`. The SPA keeps it in memory and refetches
+  `/auth/state` on load.
+- API key: header `X-Api-Key: <key>` (no CSRF needed; query-string keys are not accepted). The key is
+  generated at first start; it is visible only in the response of `POST /settings/api-key/regenerate`.
+  (UI: Settings shows masked key + "Regenerate" which displays the new key once.)
+- Failed logins and wrong setup tokens: 10 per client IP per 5 min -> 429. Password change ends all other sessions.
+  Behind a reverse proxy every client has the proxy's IP (`proxy_headers` stays off so `X-Forwarded-For` cannot be
+  forged), so the limit is effectively global there; accepted, documented for users together with
+  `ARRJANITOR_SECURE_COOKIES=true` for HTTPS proxies. No global cap: it would let anyone lock the owner out.
+- Rejected `X-Api-Key` values (security F6) are not rate limited (128-bit key) but logged: one WARNING
+  `rejected invalid X-Api-Key from <ip>` at most per minute, with a count of the ones suppressed since; never any
+  key material.
+- Public (no auth): `GET /health`, `GET /auth/state`, `POST /auth/setup`, `POST /auth/login`, OpenAPI + docs.
+
+### 8.3 Endpoints
+| Method + path | Body | Response | Notes |
+|---|---|---|---|
+| GET `/health` | | `HealthOut` | Docker HEALTHCHECK target |
+| GET `/system/status` | | `SystemStatusOut` | |
+| GET `/auth/state` | | `AuthStateOut` | |
+| POST `/auth/setup` | `SetupIn` | 201 `SessionOut` | 409 when done |
+| POST `/auth/login` | `LoginIn` | `SessionOut` | 401, 429 |
+| POST `/auth/logout` | | 204 | |
+| PUT `/auth/password` | `PasswordChangeIn` | 204 | session auth only (403 with API key) |
+| GET / PATCH `/settings` | `SettingsPatch` | `SettingsOut` | `api_key` always masked |
+| POST `/settings/api-key/regenerate` | | `ApiKeyOut` | only place a secret is returned |
+| GET / POST `/instances` | `InstanceIn` | `InstanceOut[]` / 201 `InstanceOut` | 409 duplicate name |
+| GET / PATCH / DELETE `/instances/{id}` | `InstancePatch` | `InstanceOut` / 204 | |
+| POST `/instances/test` | `InstanceTestIn` | `TestResultOut` | unsaved form; `api_key == MASK` + `id` uses stored key |
+| POST `/instances/{id}/test` | | `TestResultOut` | always 200; `ok` tells the result |
+| `/download-clients...` | `ClientIn` / `ClientPatch` / `ClientTestIn` | `ClientOut` ... | same shape as instances; `password` MASK or null |
+| `/media-servers...` | `MediaServerIn` / `MediaServerPatch` / `MediaServerTestIn` | `MediaServerOut` ... | same shape and secret rules as instances; `token` MASK; `path_mappings` list replaces the stored list on PATCH |
+| GET / POST `/rules` | `RuleIn` | `RuleOut[]` / 201 | list in evaluation order, default last |
+| GET / PATCH / DELETE `/rules/{id}` | `RulePatch` | `RuleOut` / 204 | default rule: cannot delete, disable, or get patterns (409) |
+| GET / POST `/exclusions`, DELETE `/exclusions/{id}` | `ExclusionIn` | `ExclusionOut[]` / 201 / 204 | 409 duplicate |
+| GET `/runs?page&page_size&status` | | `Page[RunOut]` | newest first |
+| POST `/runs` | `RunIn {dry_run}` | 202 `RunOut` | scan now; 409 if running |
+| GET `/runs/{id}` | | `RunOut` | poll until status != running |
+| GET `/torrents?page&page_size&client_id&superseded&arr_only&q&hash&reason` | | `Page[TorrentOut]` | latest snapshot; `hash` exact, any case; `reason` = headline reason code (e.g. `still_in_media_server`) |
+| GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
+| GET `/candidates/{id}` | | `CandidateOut` | |
+| POST `/candidates/{id}/approve\|skip\|exclude\|reset` | | `CandidateActionOut` | 409 if verb not allowed from current status (6.6) or approve outside manual mode |
+| POST `/candidates/bulk` | `CandidateBulkIn {ids, verb}` | `CandidateBulkOut` | per-id errors, one apply run |
+| GET `/audit?page&page_size&event(repeatable)&run_id&hash&since&until&include_dry_run` | | `Page[AuditOut]` | newest first |
+| GET `/dashboard` | | `DashboardOut` | reclaimable/ready/freed bytes, counts per status, last/next run, 10 recent actions, source health |
+
+### 8.4 Service URLs (SSRF / secret exfiltration)
+- Instance/client URLs are normalized (lowercase host, no trailing slash) and must be `http(s)://host[:port][/base]`:
+  no credentials, query or fragment. Private and loopback addresses are allowed (that is the use case);
+  link-local (incl. 169.254.169.254), multicast, unspecified, broadcast, `fd00:ec2::254` and metadata host
+  names are refused. Literal IPs are checked on save; names are resolved and checked at use time (tests and
+  every run). DNS-rebinding between check and connect is not prevented (accepted risk; admin-only feature).
+- Changing a URL's scheme/host/port on PATCH requires the secret in the same request (`secret_required`),
+  and `POST .../test` with a masked secret only works against the stored origin. A stolen session therefore
+  cannot point a stored API key or password at another host.
+- Connection tests return only `ok`, a sanitized message and a version, never response bodies.
+- Integrations must not follow redirects (`follow_redirects=False`) so a service cannot bounce requests carrying
+  the API key to another host (a known limitation, see section 13).
+- Logs pass through a redaction filter (`logging_setup.py`: `apikey=`, `password`, credentials in URLs, long
+  tokens in announce paths).
+
+### 8.5 Secret masking
+- Responses: secret fields (`api_key`, `password`, settings `api_key`) are `"********"` when set, `null` when unset.
+- Requests: on PATCH, a secret equal to `"********"` or omitted means unchanged; `""` clears a nullable secret.
+- Never log request bodies; validation errors drop `input`; audit `config_changed` lists field names only.
+- Integrations must not include URLs with credentials, tracker URLs, cookies or keys in exception messages.
+
+### 8.6 Host header (DNS rebinding, security F2)
+- Every HTTP/WebSocket request must carry a `Host` that is an IP literal (v4 or v6, any port), `localhost`, or a
+  name listed in `ARRJANITOR_ALLOWED_HOSTS` (comma separated; `*.example.org` matches subdomains only; trailing
+  dots and case ignored). Otherwise 400 `invalid_host` before routing (JSON; a small static, script-free HTML
+  page when the request `Accept`s `text/html`); the first rejection per host name is logged with a hint. `ARRJANITOR_ALLOWED_HOSTS=*` turns the check off and logs a startup warning.
+- Users who open the UI by name (`http://tower.local:8484`, a reverse proxy host) must list that name.
+
+### 8.7 Browser security headers (security F5)
+- All responses: `Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none';
+  base-uri 'none'; object-src 'none'; form-action 'self'`, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`;
+  no `server` header (`uvicorn.run(server_header=False)`). The SPA must not need inline scripts/styles
+  (`<style>` elements, `style="..."` in HTML, `eval`); React `style={{...}}` props are fine.
+- The same CSP applies to `/api/v1/docs`, which is a self-hosted, script-free endpoint reference rendered from the
+  OpenAPI schema (plus `/api/v1/docs/style.css`); no third-party assets, no `'unsafe-inline'` (security N2). The
+  machine-readable schema stays at `/api/v1/openapi.json` for external viewers.
+
+### 8.8 File permissions (security F4)
+- The process umask is 077 (set before the log file opens and again at app start), so the DB, `-wal`/`-shm`,
+  `backups/*`, `logs/*` and `setup-token` are created 0600 and `logs/`, `backups/` 0700 whatever the container
+  `UMASK`. At start, existing files with those names are chmod-ed to 0600 (best effort; failures ignored). The
+  config dir's own mode and unrelated files in it are left alone.
+
+## 9. Mock-server contract (Integrations)
+
+Package `arrjanitor_mocks` (`backend/mocks/`), FastAPI apps on `127.0.0.1` only, never shipped.
+
+Python API (used by the integration and e2e tests):
+```python
+from arrjanitor_mocks import MockWorld, start_mocks   # names fixed
+world = MockWorld.from_file("scenarios/d2_season_pack.json")   # or build in code (builder below)
+with start_mocks(world, kinds=("sonarr", "radarr", "deluge")) as mocks:   # ephemeral ports
+    mocks.url("sonarr")            # "http://127.0.0.1:<port>"
+    mocks.credentials("deluge")    # {"password": "mock-deluge"}
+    mocks.calls("deluge")          # list of {"method": ..., "params": ...} mutating calls received
+    mocks.set_world(world2)        # replace state (all mocks)
+```
+CLI for manual UI work and e2e: `python -m arrjanitor_mocks --scenario FILE|NAME [--ports default] [--host ADDR]`
+(`--host` other than 127.0.0.1 prints a warning; never expose mocks beyond a test network); default ports
+sonarr 18989, radarr 17878, deluge 18112, qbittorrent 18080, transmission 19091; prints URLs + credentials.
+
+Each mock also exposes an unauthenticated control API: `GET/PUT /__mock__/world`, `GET /__mock__/calls`,
+`POST /__mock__/reset`, `PUT /__mock__/faults {"mode": null|"auth"|"http500"|"timeout"|"bad_json", "paths": [..]}`.
+
+World (one JSON document for all five so hashes line up). Integrations defines the exact schema in
+`arrjanitor_mocks/world.py` (pydantic) and a builder with at least: `add_series`, `add_episode`, `add_movie`,
+`grab`, `import_`, `rename`, `delete_file`, `fail_download`, `queue`, `add_torrent(client, ...)`,
+`add_cross_seed`. Fixed credentials: Sonarr key `mock-sonarr-key`, Radarr `mock-radarr-key`, Deluge password
+`mock-deluge`, qBittorrent `admin`/`mock-qbit`, Transmission `mock`/`mock-transmission`.
+Canonical scenario files `arrjanitor_mocks/scenarios/` for cases D1, D2, D4, D12, D17, D18,
+`d28_inplace_upgrade_plex_rescanned`, `d29_inplace_upgrade_plex_stale`, `d33_inplace_pack_one_not_rescanned`
+(R12: torrent A and later B imported to the SAME library path, `*FileDeleted` reason Upgrade one second before B's
+import, current file = B's file id, path and size; Plex lists the path with B's size (D28) or A's (D29); D33 a
+4-episode pack replaced in place, Plex rescanned 3 of 4; path mappings `/data/movies -> /media/movies`,
+`/data/tv -> /media/tv`), and `demo_small.json` (small mixed library, every status). D30-D32 are engine-level only.
+Built-in worlds (`arrjanitor_mocks/worlds.py`, generated deterministically on start, no file): `--scenario demo`
+(a realistic library for acceptance walks) and `--scenario scale` (about 3,700 torrents, 250 series, 49k history
+records) for performance checks.
+
+Endpoints each mock must emulate (status codes, auth failures, paging, field names as the real API):
+| Mock | Endpoints |
+|---|---|
+| Sonarr v3 | `X-Api-Key` (401 otherwise). `GET /api/v3/system/status`, `GET /api/v3/history` (page, pageSize, sortKey=date, sortDirection, eventType repeatable, downloadId; response `{page,pageSize,sortKey,sortDirection,totalRecords,records}`), `GET /api/v3/series`, `GET /api/v3/episode?seriesId=`, `GET /api/v3/episodefile?seriesId=`, `GET /api/v3/queue` (paged) |
+| Radarr v3 | same auth; `system/status`, `history` (records with `movieId`), `GET /api/v3/movie` (`hasFile`, embedded `movieFile`), `GET /api/v3/queue` |
+| Deluge 2.x | `POST /json` JSON-RPC with `_session_id` cookie: `auth.login`, `auth.check_session`, `web.connected`, `web.get_hosts`, `web.connect`, `daemon.get_version`, `core.get_torrents_status(filter, keys)`, `core.remove_torrent(hash, remove_data)`, `core.pause_torrent([hash])`, `core.get_enabled_plugins`, `label.get_labels`, `label.add`, `label.set_torrent` |
+| qBittorrent v2 | `POST /api/v2/auth/login` (form; `SID` cookie; "Ok."/"Fails."), `GET /api/v2/app/version`, `/app/webapiVersion`, `GET /api/v2/torrents/info`, `/torrents/trackers?hash=`, `/torrents/files?hash=`, `POST /torrents/delete` (hashes, deleteFiles), `/torrents/stop` and `/torrents/pause`, `/torrents/addTags` |
+| Plex | `X-Plex-Token` header (401 otherwise; a `?X-Plex-Token=` query must be rejected by the mock so a client that sends it fails tests), `Accept: application/json`. `GET /identity`, `GET /library/sections` (Directory: key, type movie/show/artist, title, Location[].path, refreshing), `GET /library/sections/{key}/all?type=1\|4` paged with `X-Plex-Container-Start`/`X-Plex-Container-Size` (headers or same-named query params) -> `MediaContainer{offset,size,totalSize,Metadata[]}`, Metadata with `ratingKey`, `type`, `title`, `year`, `grandparentTitle`, `parentIndex`, `index`, `Media[].Part[]{file,size}`. Fault modes as the others; a fault on one page must fail the whole listing. World gains `plex: [{name, token, sections: [...]}]` and builder helpers `plex_add_movie`, `plex_add_episode`, `plex_remove`. Default port 32401 |
+| Transmission | `POST /transmission/rpc`, basic auth, 409 + `X-Transmission-Session-Id` handshake; `session-get`, `torrent-get` (fields incl. hashString, name, downloadDir, totalSize, status, percentDone, leftUntilDone, doneDate, addedDate, secondsSeeding, uploadRatio, uploadedEver, trackers, labels, files), `torrent-remove` (delete-local-data), `torrent-stop`, `torrent-set` (labels) |
+
+Mocks must record mutating calls and apply them to the world (removed torrents disappear).
+
+## 10. Testing
+
+- `cd backend && uv run pytest -q` runs everything; e2e tests are marked `@pytest.mark.e2e` (select them with
+  `-m e2e`).
+- Engine: unit tests per case D1-D16 and every safety rule/plan/execute branch using contract dataclasses and
+  `FakeDownloadClient` only. **Every deletion path is tested in dry-run and real mode** (hard rule for contributions).
+- Integrations: each adapter against its mock, including auth failure, session expiry/re-login, paging,
+  timeouts, `TorrentNotFoundError`, and that no secret appears in raised messages.
+- API: tests per endpoint (auth, CSRF, masking, validation, status codes), runner tests with fakes.
+- e2e: start mocks + backend (TestClient or uvicorn on 127.0.0.1), configure through the public API only,
+  `POST /runs`, assert `/candidates`, approve, check mock `calls`.
+- No test may open a socket to anything but `127.0.0.1`.
+
+## 11. Runtime configuration
+
+- Port **8484** (not used by Sonarr 8989, Radarr 7878, Lidarr 8686, Readarr 8787, Prowlarr 9696, Bazarr 6767,
+  Overseerr/Jellyseerr 5055, Ombi 3579, Tautulli 8181, qBittorrent 8080, Deluge 8112, Transmission 9091,
+  SABnzbd 8080/9090, NZBGet 6789).
+- Environment variables: `ARRJANITOR_CONFIG_DIR` (default `/config`), `ARRJANITOR_HOST` (`0.0.0.0`),
+  `ARRJANITOR_PORT` (`8484`), `ARRJANITOR_LOG_LEVEL` (`info`), `ARRJANITOR_STATIC_DIR` (default
+  `<package>/web/static`), `ARRJANITOR_SECURE_COOKIES` (`false`), `ARRJANITOR_SCHEDULER` (`true`; `false` turns the
+  background scheduler off, used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals + `localhost`; 8.6). Container entrypoint: `PUID` (99),
+  `PGID` (100), `UMASK` (022), `TZ` (affects log timestamps only).
+- `/config` layout: `arrjanitor.db` (+ `-wal`, `-shm`), `backups/` (pre-migration copies), `logs/arrjanitor.log`
+  (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup). All owner-only (8.8).
+- Build: `[build-system]` pins `hatchling==1.33.0`; `[tool.uv] build-constraint-dependencies` pins it and its
+  dependencies (recorded in `uv.lock`), so `uv sync --frozen` image builds are reproducible (security F9).
+- Image: multi-stage; `node:26` builds `frontend/dist` -> copied to `arrjanitor/web/static`; runtime
+  `python:3.13-slim` with the venv from `uv sync --frozen --no-dev`; entrypoint fixes `/config` ownership,
+  applies UMASK, drops to PUID:PGID, runs `arrjanitor`; `HEALTHCHECK` curls/pythons `/api/v1/health`;
+  `EXPOSE 8484`; `VOLUME /config`.
+
+## 12. Delivery status
+
+All MVP scope is implemented for 2.0.0-rc.1: report-only scans end to end against mocks (M1); manual approval, real
+actions and audit (M2); automatic mode, packaging and hardening (M3). Release readiness is tracked in
+`docs/RELEASE_CHECKLIST.md`.
+
+## 13. Later (not MVP; keep the design open)
+Usenet clients; orphan/unlinked-file cleanup; cross-seed cleanup; hardlink-aware freed-space and an optional
+filesystem `st_nlink` check before `remove_with_data` (needs path mappings + mounts); notifications;
+multi-user roles; Lidarr/Readarr/Prowlarr; incremental history sync via `/history/since`; URL base for
+reverse proxies; encrypting secrets at rest; per-rule max-actions and max-bytes caps; Transmission 4.1
+JSON-RPC 2.0 dialect; Deluge daemon (port 58846) direct RPC.
+
+## 14. Design decisions
+
+Decided 2026-12-27; each is the protective choice unless noted.
+
+- **Q1** Sonarr 4 / Radarr 5+ history `data` keys were checked against sanitized real records (mapping in section 4);
+  Radarr rename records are still unverified (known limitation).
+- **Q2** A torrent with an import but no GRABBED event (added to the client by hand, then imported via the queue) is
+  not arr-grabbed and never a candidate.
+- **Q3** Grabbed but never imported torrents (failed or blocked import, replaced by another release) are kept
+  (`NEVER_IMPORTED`). Possible later opt-in rule.
+- **Q4** Default rule: 14 days or ratio 1.0 (`any`), 96 h grace, remove with data. Report mode is the default, so
+  nothing is deleted until the user changes the mode; tune per tracker.
+- **Q5** Disabled instances are ignored entirely (the user disables them on purpose). A torrent used only by a
+  disabled instance can look superseded.
+- **Q6** Migrations use Alembic, run at startup with a backup (policy in section 3).
+- **Q7** A run with any source failure executes no actions at all (`partial`).
+- **Q8** Cross-seed handling ("remove the torrent only" or "skip") is a global setting (`cross_seed_policy`, default
+  remove torrent only), not per rule.
+- **Q9** Plex keeps listing deleted files (unavailable, in the trash) until "Empty trash" runs. By 5.5 those still
+  count as listed, so a torrent stays until Plex empties its trash (intended; the user docs explain it).

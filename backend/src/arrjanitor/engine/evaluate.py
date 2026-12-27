@@ -1,0 +1,460 @@
+"""Safety rules (SPEC section 6.1, 6.2, 6.4): rule selection, exclusions, grace, seeding, shared data."""
+
+from __future__ import annotations
+
+import bisect
+import math
+import posixpath
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from arrjanitor.contracts.engine import CandidateDecision, Reason, TorrentAssessment, TorrentKey
+from arrjanitor.contracts.models import (
+    CrossSeedPolicy,
+    DecisionStatus,
+    ExclusionKind,
+    Policy,
+    ReasonCode,
+    Rule,
+    RuleAction,
+    ScanSnapshot,
+    SeedRequirement,
+    TorrentInfo,
+    normalize_hash,
+    normalize_path,
+    tracker_host,
+)
+
+from ._common import as_utc, fmt_dt, fmt_hours, fold_name, require_aware, torrent_files
+
+# ------------------------------------------------------------------------------------------ trackers
+
+
+def host_of(url: str) -> str | None:
+    """Host used for rule matching: ``models.tracker_host`` (what the runner persists) without a trailing dot.
+
+    "tracker.example.org." is the same host as "tracker.example.org"; not stripping it would let a torrent slip
+    past its tracker rule to a possibly more lenient default rule. The URL is a secret: never put it in a message.
+    """
+    if not isinstance(url, str):
+        return None
+    return tracker_host(url)  # lowercased, trailing dot stripped (contract helper since f3ce896)
+
+
+def pattern_matches(pattern: str, host: str) -> bool:
+    p = pattern.strip().lower().rstrip(".")
+    if not p:
+        return False
+    if p.startswith("*."):
+        return host.endswith(p[1:])  # subdomains only
+    return host == p or host.endswith("." + p)
+
+
+def select_rule(policy_rules: Sequence[Rule], default: Rule, hosts: Sequence[str]) -> tuple[Rule, str | None]:
+    """First enabled non-default rule (by priority, id) with a pattern matching any host wins."""
+    for rule in policy_rules:
+        for host in hosts:
+            if any(pattern_matches(p, host) for p in rule.tracker_patterns):
+                return rule, host
+    return default, (hosts[0] if hosts else None)
+
+
+def _ordered_rules(policy: Policy) -> tuple[list[Rule], Rule]:
+    defaults = [r for r in policy.rules if r.is_default and r.enabled]
+    if len(defaults) != 1:
+        raise ValueError(f"policy must contain exactly one enabled default rule (found {len(defaults)})")
+    others = sorted((r for r in policy.rules if r.enabled and not r.is_default), key=lambda r: (r.priority, r.id))
+    for r in [*others, defaults[0]]:
+        if r.action is RuleAction.TAG and not (r.action_tag or "").strip():
+            raise ValueError(f"rule {r.id} has action 'tag' but no action_tag")
+    return others, defaults[0]
+
+
+# --------------------------------------------------------------------------------------- shared data
+
+
+def _data_paths(t: TorrentInfo) -> set[str]:
+    paths: set[str] = set()
+    cp = normalize_path(t.content_path)
+    if cp:
+        paths.add(cp)
+    if t.files:
+        base = normalize_path(t.save_path) or ""
+        for f in t.files:
+            p = normalize_path(posixpath.join(base, f) if base else f)
+            if p:
+                paths.add(p)
+    return paths
+
+
+def _ancestors(path: str) -> list[str]:
+    out = []
+    cur = path
+    while True:
+        parent = posixpath.dirname(cur)
+        if not parent or parent == cur:
+            break
+        out.append(parent)
+        cur = parent
+    return out
+
+
+# F3: other clients usually see the same files under other mount points, so paths cannot be compared there.
+# Torrents in different clients are also treated as sharing data when their torrent name + total size match, or
+# when any file has the same base name and size (unknown size on either side counts as a match: protective).
+# Tiny files (< 1 MiB, e.g. "RARBG.txt") and, when the size is unknown, typical extras are ignored so that
+# boilerplate files do not make every torrent "shared"; a real cross-seed always shares its large files too.
+_MIN_SIGNATURE_BYTES = 1 << 20
+_EXTRA_EXTENSIONS = frozenset(
+    {".txt", ".nfo", ".sfv", ".md5", ".jpg", ".jpeg", ".png", ".gif", ".url", ".exe", ".srr", ".nzb"}
+)
+
+
+def _signatures(t: TorrentInfo) -> list[tuple[str, int | None]]:
+    out = []
+    for name, size in torrent_files(t):
+        if size is not None and size < _MIN_SIGNATURE_BYTES:
+            continue
+        if size is None and posixpath.splitext(name)[1] in _EXTRA_EXTENSIONS:
+            continue
+        out.append((name, size))
+    return out
+
+
+class _SharedDataIndex:
+    """Finds torrents whose data overlaps: equal paths, or one path inside the other (SPEC 6.4).
+
+    Protective superset of the spec: content_path and every save_path/file are all compared with each other,
+    not only file-vs-file when both torrents list files.
+    """
+
+    def __init__(self, snapshot: ScanSnapshot) -> None:
+        self.exact: dict[tuple[int, str], set[str]] = defaultdict(set)  # (client, path) -> hashes
+        self.under: dict[tuple[int, str], set[str]] = defaultdict(set)  # (client, dir) -> hashes with data below
+        self.content: dict[str, set[tuple[int, str]]] = defaultdict(set)  # content_path -> (client, hash)
+        self.paths: dict[TorrentKey, set[str]] = {}
+        self.torrents: dict[TorrentKey, TorrentInfo] = {}
+        self.by_torrent: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)  # (name, total size)
+        # file name -> keys (any size / unknown size), (file name, size) -> keys; queried per distinct signature set
+        self.by_name: dict[str, set[TorrentKey]] = defaultdict(set)
+        self.by_name_unsized: dict[str, set[TorrentKey]] = defaultdict(set)
+        self.by_name_size: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)
+        self._memo: dict[tuple, frozenset[TorrentKey]] = {}
+        self._client_memo: dict[tuple, list[str]] = {}
+        self.multi_client = len({cs.client_id for cs in snapshot.clients}) > 1
+        for cs in snapshot.clients:
+            for t in cs.torrents:
+                h = normalize_hash(t.hash) or ""
+                key = (t.client_id, h)
+                self.torrents.setdefault(key, t)
+                ps = _data_paths(t)
+                self.paths.setdefault(key, set()).update(ps)
+                for p in ps:
+                    self.exact[(t.client_id, p)].add(h)
+                    for a in _ancestors(p):
+                        self.under[(t.client_id, a)].add(h)
+                cp = normalize_path(t.content_path)
+                if cp:
+                    self.content[cp].add(key)
+                # name/size index for every torrent: other clients (F3) and same-client linked copies (6.4)
+                self.by_torrent[(fold_name(t.name), t.size_bytes)].add(key)
+                for name, size in _signatures(t):
+                    self.by_name[name].add(key)
+                    if size is None:
+                        self.by_name_unsized[name].add(key)
+                    else:
+                        self.by_name_size[(name, size)].add(key)
+
+    def same_client(self, key: TorrentKey) -> set[str]:
+        client, h = key
+        found: set[str] = set()
+        for p in self.paths.get(key, ()):
+            found |= self.exact.get((client, p), set())
+            found |= self.under.get((client, p), set())
+            for a in _ancestors(p):
+                found |= self.exact.get((client, a), set())
+        found.discard(h)
+        return found
+
+    def _file_matches(self, sigs: frozenset[tuple[str, int | None]]) -> frozenset[TorrentKey]:
+        """Torrents in any client with a file of the same base name and size (unknown size on either side matches).
+        Memoised per signature set: cross-seeds and packs share one lookup, so the cost is index lookups plus the
+        size of the answer, never a scan over all torrents."""
+        found = self._memo.get(sigs)
+        if found is None:
+            acc: set[TorrentKey] = set()
+            for name, size in sigs:
+                if size is None:
+                    acc |= self.by_name.get(name, set())
+                else:
+                    acc |= self.by_name_size.get((name, size), set())
+                    acc |= self.by_name_unsized.get(name, set())
+            found = self._memo[sigs] = frozenset(acc)
+        return found
+
+    def _name_size_matches(self, key: TorrentKey) -> set[TorrentKey]:
+        """Torrents in any client with the same torrent name + total size, or a matching file (F3 rules)."""
+        t = self.torrents.get(key)
+        if t is None:
+            return set()
+        found = set(self.by_torrent.get((fold_name(t.name), t.size_bytes), ()))
+        found |= self._file_matches(frozenset(_signatures(t)))
+        found.discard(key)
+        return found
+
+    def other_clients(self, key: TorrentKey) -> set[tuple[int, str]]:
+        """Torrents in other clients with the same content_path, or the same name + size (F3)."""
+        t = self.torrents.get(key)
+        if t is None or not self.multi_client:
+            return set()
+        found = {k for k in self._name_size_matches(key) if k[0] != key[0]}
+        cp = normalize_path(t.content_path)
+        if cp:
+            found |= {k for k in self.content.get(cp, ()) if k[0] != key[0]}
+        return found
+
+    def same_client_copies(self, key: TorrentKey, exclude: Sequence[str] = ()) -> tuple[str, ...]:
+        """Sorted hashes in the SAME client with the same files by name + size (possibly in another directory): a
+        possible link-based copy (cross-seed by symlink or hardlink), minus ``key`` itself and ``exclude`` (path
+        overlaps, reported by same_client). The sorted per-client file-match list is memoised per signature set."""
+        t = self.torrents.get(key)
+        if t is None:
+            return ()
+        client, me = key
+        sigs = frozenset(_signatures(t))
+        ck = (client, sigs)
+        memo = self._client_memo.get(ck)
+        if memo is None:
+            hs = sorted(h for cid, h in self._file_matches(sigs) if cid == client)
+            memo = self._client_memo[ck] = (hs, frozenset(hs))
+        base, base_set = memo
+        drop = {me, *exclude} & base_set
+        add = sorted(
+            h for cid, h in self.by_torrent.get((fold_name(t.name), t.size_bytes), ())
+            if cid == client and h not in base_set and h != me and h not in exclude
+        )  # fmt: skip
+        if not drop and not add:
+            return tuple(base)
+        out = [h for h in base if h not in drop] if drop else list(base)
+        for h in add:
+            bisect.insort(out, h)
+        return tuple(out)
+
+
+# ------------------------------------------------------------------------------------------- checks
+
+
+@dataclass(frozen=True, slots=True)
+class _Seed:
+    passed: bool
+    reasons: list[Reason]
+    remaining_time: timedelta | None  # set when only seed time is missing and it is known
+
+
+def _seed_time(t: TorrentInfo, now: datetime) -> timedelta | None:
+    if t.seeding_time is not None:
+        return t.seeding_time if t.seeding_time >= timedelta(0) else None
+    if t.completed_at is not None:
+        return now - as_utc(t.completed_at)  # may be negative under clock skew: then it simply fails
+    return None
+
+
+def _ratio(t: TorrentInfo) -> float | None:
+    r = t.ratio
+    if r is None or not isinstance(r, int | float) or math.isnan(r) or r < 0:
+        return None
+    return float(r)
+
+
+def _check_seed(rule: Rule, t: TorrentInfo, now: datetime) -> _Seed:
+    results: list[tuple[str, bool, Reason | None]] = []  # (kind, ok, failure reason)
+    remaining: timedelta | None = None
+    if rule.min_seed_time is not None:
+        st = _seed_time(t, now)
+        need = rule.min_seed_time
+        if st is None:
+            results.append(("time", False, Reason(ReasonCode.SEED_DATA_UNKNOWN, "Seed time is unknown")))
+        elif st >= need:
+            results.append(("time", True, None))
+        else:
+            remaining = need - st
+            results.append(
+                (
+                    "time",
+                    False,
+                    Reason(
+                        ReasonCode.SEED_TIME_NOT_MET,
+                        f"Seeded {fmt_hours(st.total_seconds())} of the required {fmt_hours(need.total_seconds())}",
+                    ),
+                )
+            )
+    if rule.min_ratio is not None:
+        r = _ratio(t)
+        if r is None:
+            results.append(("ratio", False, Reason(ReasonCode.SEED_DATA_UNKNOWN, "Ratio is unknown")))
+        elif r >= rule.min_ratio:
+            results.append(("ratio", True, None))
+        else:
+            msg = f"Ratio {r:.2f} is below the required {rule.min_ratio:g}"
+            results.append(("ratio", False, Reason(ReasonCode.RATIO_NOT_MET, msg)))
+    if not results:
+        return _Seed(True, [], None)
+    oks = [ok for _, ok, _ in results]
+    passed = all(oks) if rule.seed_requirement is SeedRequirement.ALL else any(oks)
+    if passed:
+        return _Seed(True, [], None)
+    failures = [r for _, ok, r in results if not ok and r is not None]
+    if rule.seed_requirement is SeedRequirement.ALL:
+        only_time_missing = all(kind == "time" for kind, ok, _ in results if not ok)
+    else:
+        only_time_missing = True  # ANY: meeting the time threshold alone is enough
+    return _Seed(False, failures, remaining if only_time_missing else None)
+
+
+def _label_excluded(t: TorrentInfo, labels: set[str]) -> str | None:
+    values = [t.category, *t.tags]
+    for v in values:
+        if v is not None and v.strip().lower() in labels:
+            return v.strip()
+    return None
+
+
+def _decide(
+    a: TorrentAssessment,
+    t: TorrentInfo | None,
+    policy: Policy,
+    rules: list[Rule],
+    default: Rule,
+    shared: _SharedDataIndex,
+    now: datetime,
+) -> CandidateDecision:
+    if t is None:  # superseded assessment without a torrent in the snapshot: nothing to judge, keep
+        return CandidateDecision(
+            a, DecisionStatus.KEEP, default.id, default.name, None, None, False, (), 0, None,
+            (Reason(ReasonCode.SEED_DATA_UNKNOWN, "Torrent is not in the client snapshot"),),
+        )  # fmt: skip
+    hosts: list[str] = []
+    for url in t.trackers:
+        hh = host_of(url)
+        if hh and hh not in hosts:
+            hosts.append(hh)
+    rule, tracker = select_rule(rules, default, hosts)
+    rule_note = f"rule '{rule.name}'"
+
+    keep: list[Reason] = []
+    wait: list[Reason] = []
+    info: list[Reason] = []
+
+    # 1. exclusions
+    labels = {e.value.strip().lower() for e in policy.exclusions if e.kind is ExclusionKind.LABEL and e.value.strip()}
+    hashes = {normalize_hash(e.value) for e in policy.exclusions if e.kind is ExclusionKind.HASH}
+    hit = _label_excluded(t, labels)
+    if hit is not None:
+        keep.append(Reason(ReasonCode.EXCLUDED_LABEL, f"Excluded by label '{hit}'"))
+    if a.key[1] in hashes:
+        keep.append(Reason(ReasonCode.EXCLUDED_HASH, "This torrent is excluded"))
+
+    # 2. grace, counted from superseded_at
+    superseded_at = as_utc(a.superseded_at) if a.superseded_at else None
+    grace_end = superseded_at + rule.grace if superseded_at else None
+    if grace_end is None or now < grace_end:
+        when = fmt_dt(grace_end) if grace_end else "unknown"
+        wait.append(Reason(ReasonCode.GRACE_NOT_ELAPSED, f"Grace period of {rule_note} ends {when}"))
+
+    # 3. seeding
+    seed = _check_seed(rule, t, now)
+    wait.extend(seed.reasons)
+
+    # 4. shared data
+    action = rule.action
+    same = sorted(shared.same_client(a.key))
+    other = sorted(shared.other_clients(a.key))
+    has_path = bool(normalize_path(t.content_path))
+    if same or other or not has_path:
+        parts = []
+        if same:
+            parts.append(f"{len(same)} other torrent(s) in this client")
+        if other:
+            parts.append(f"{len(other)} torrent(s) in other clients (same path, or same name and size)")
+        what = " and ".join(parts) if parts else "an unknown data path"
+        if policy.cross_seed_policy is CrossSeedPolicy.SKIP and (same or other):
+            keep.append(Reason(ReasonCode.CROSS_SEED_SKIPPED, f"Shares data with {what}; cross-seed policy is skip"))
+        elif action is RuleAction.REMOVE_WITH_DATA:
+            action = RuleAction.REMOVE_KEEP_DATA
+            info.append(
+                Reason(ReasonCode.CROSS_SEED_DATA_KEPT, f"Shares data with {what}: the torrent is removed, data kept")
+            )
+
+    # 4b. possible link-based copies in the same client (another directory, same files by name + size). Symlink
+    # cross-seeds point into this torrent's data, so deleting it breaks them; hardlinks/copies are independent.
+    # We cannot see link types, so the default is protective; the owner may declare "hardlinks or copies"
+    # (Policy.cross_seeds_use_hardlinks; only literal True counts).
+    linked = shared.same_client_copies(a.key, exclude=same)
+    hardlinks = policy.cross_seeds_use_hardlinks is True
+    if linked and not hardlinks:
+        msg = (
+            f"{len(linked)} other torrent(s) in this client have the same files in another directory; if they were "
+            "linked with symlinks, deleting this data would break them"
+        )
+        if policy.cross_seed_policy is CrossSeedPolicy.SKIP:
+            keep.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}; cross-seed policy is skip"))
+        elif action is RuleAction.REMOVE_WITH_DATA:
+            action = RuleAction.REMOVE_KEEP_DATA
+            info.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}: the torrent is removed, data kept"))
+
+    delete_data = action is RuleAction.REMOVE_WITH_DATA
+    reclaimable = t.size_bytes if delete_data else 0
+    space_note = ""
+    if delete_data and linked:  # declared hardlinks: deleting is safe, but the other copy keeps the blocks in use
+        space_note = (
+            f"; may not free space: {len(linked)} other torrent(s) in this client have the same files (hardlinks "
+            "keep the data on disk)"
+        )
+    extra = {"possible_linked_copies": linked, "reclaimable_uncertain": bool(space_note)}
+
+    tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None
+    others = tuple(other)
+    if keep:
+        return CandidateDecision(
+            a, DecisionStatus.KEEP, rule.id, rule.name, tracker, None, False, tuple(same), 0, None,
+            tuple(keep + wait + info), None, others, **{**extra, "reclaimable_uncertain": False},
+        )  # fmt: skip
+    if wait:
+        eligible_at: datetime | None = grace_end
+        if seed.reasons:
+            seed_end = None if seed.remaining_time is None else now + seed.remaining_time
+            eligible_at = None if seed_end is None else max(d for d in (grace_end, seed_end) if d is not None)
+        return CandidateDecision(
+            a, DecisionStatus.WAITING, rule.id, rule.name, tracker, action, delete_data, tuple(same), reclaimable,
+            eligible_at, tuple(wait + info), tag, others, **extra,
+        )  # fmt: skip
+    eligible = Reason(
+        ReasonCode.ELIGIBLE, f"All safety checks of {rule_note} passed; action: {action.value}{space_note}"
+    )
+    return CandidateDecision(
+        a, DecisionStatus.ELIGIBLE, rule.id, rule.name, tracker, action, delete_data, tuple(same), reclaimable,
+        grace_end, (eligible, *info), tag, others, **extra,
+    )  # fmt: skip
+
+
+def evaluate(
+    assessments: Sequence[TorrentAssessment],
+    snapshot: ScanSnapshot,
+    policy: Policy,
+    now: datetime,
+) -> list[CandidateDecision]:
+    """Safety rules, SPEC section 6, for assessments with superseded=True. Sorted by key."""
+    now = require_aware(now, "now")
+    rules, default = _ordered_rules(policy)
+    shared = _SharedDataIndex(snapshot)
+    out: dict[TorrentKey, CandidateDecision] = {}
+    for a in assessments:
+        if not a.superseded or a.key in out:
+            continue
+        out[a.key] = _decide(a, shared.torrents.get(a.key), policy, rules, default, shared, now)
+    return [out[k] for k in sorted(out)]
+
+
+__all__ = ["evaluate", "host_of", "pattern_matches", "select_rule"]

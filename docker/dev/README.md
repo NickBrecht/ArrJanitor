@@ -1,0 +1,110 @@
+# Rootless Docker on the dev VM
+
+The VM has no root access, so Docker runs **rootless**, entirely in user space. Everything lives in
+`~/.local/share/arrjanitor-toolchain/docker/` (binaries, image store, sockets, logs). Nothing is installed
+system-wide, no systemd unit is created, and the daemon stops when you stop it (or at reboot).
+
+| Piece | Version | Where |
+|---|---|---|
+| docker CLI, dockerd, containerd, runc (static) | 29.10.2 | `.../docker/bin/` |
+| docker-rootless-extras (rootlesskit 3.4, `dockerd-rootless.sh`) | 29.10.2 | `.../docker/bin/` |
+| buildx CLI plugin (sha256 checked against the release) | v0.39.1 | `.../docker/config/cli-plugins/` |
+| image store / data-root | | `.../docker/data/` |
+| socket, pid files, daemon log | | `.../docker/run/` |
+
+## Commands
+
+```bash
+cd ~/arrjanitor
+docker/dev/rootless-docker.sh install          # one-time download (already done 2026-12-27)
+docker/dev/rootless-docker.sh start            # start the daemon in the background
+docker/dev/rootless-docker.sh status
+eval "$(docker/dev/rootless-docker.sh env)"    # PATH, DOCKER_HOST, DOCKER_CONFIG for this shell
+docker version
+docker/dev/build.sh                            # build arrjanitor:dev from HEAD (+ uncommitted packaging files)
+docker/smoke-test.sh                           # health, uid 99:100, /config ownership + UMASK, restart, PUID=0 refused
+docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
+```
+
+Run the image locally (loopback only):
+
+```bash
+mkdir -p /tmp/aj-config
+docker run -d --name aj -p 127.0.0.1:18484:8484 -v /tmp/aj-config:/config arrjanitor:dev
+curl -s http://127.0.0.1:18484/api/v1/health
+docker rm -f aj
+# Files in /tmp/aj-config are owned by subordinate uids (e.g. 100098 for PUID 99); remove them with
+docker run --rm -v /tmp/aj-config:/c busybox:1.37 sh -c 'rm -rf /c/* /c/.[!.]*'
+```
+
+## How it works / why these settings
+
+- **User namespace**: rootlesskit maps container root to uid 1000 (the invoking host user) and container uids 1..65536 to the
+  subordinate range 100000-165535 from `/etc/subuid`/`/etc/subgid`, via the setuid `newuidmap`/`newgidmap`
+  that the VM already has. Inside the image, PUID 99 shows up on the host as uid 100098.
+- **Network**: `slirp4netns` and `pasta` are not installed, so the daemon uses rootlesskit's **built-in**
+  `gvisor-tap-vsock` driver (a user-space TCP/IP stack compiled into the rootlesskit binary) with the
+  `builtin` port driver. Containers cannot reach the host's 127.0.0.1 (`--disable-host-loopback`).
+- **Firewall**: the VM has no `iptables`, so dockerd runs with `--firewall-backend=nftables`; `nft` is executed
+  inside the rootless network namespace only. It never touches the host's rules.
+- **Published ports** default to `127.0.0.1` (`--ip=127.0.0.1`), so `-p 18484:8484` is loopback-only. Always
+  write `-p 127.0.0.1:...` anyway.
+- **Storage**: native `overlayfs` in the user namespace (kernel 6.12); no fuse-overlayfs needed.
+- `/usr/sbin` is added to `PATH` only for the daemon (it needs `sysctl` and `nft` inside its namespace).
+- Images pulled: `python:3.13-slim-trixie`, `node:26-trixie-slim`, `ghcr.io/astral-sh/uv:0.14.0`, `busybox:1.37`.
+  Nothing is ever pushed.
+
+Limits of rootless mode on this VM (fine for development): no cpuset/io cgroup controls; `docker stats`
+memory/cpu work; ports below 1024 cannot be published.
+
+## Acceptance demo (app + mock services)
+
+```bash
+cd ~/arrjanitor
+docker/dev/demo.sh start     # builds arrjanitor:<version> (e.g. 2.0.0-rc.1) from HEAD + the mocks image, starts both
+AJ_DEMO_NOBUILD=1 docker/dev/demo.sh start   # reuse the images already built (no rebuild)
+docker/dev/demo.sh status    # URL, setup token (while setup is pending), service URLs to type into the UI
+docker/dev/demo.sh stop      # removes the containers and the network; the app state volume is kept
+docker/dev/demo.sh reset     # stop and delete the app state: the next start is a first run again
+AJ_DEMO_WORLD=scale docker/dev/demo.sh start   # owner scale: 1 Deluge with ~3,700 torrents, ~49k Sonarr history, 21k Plex items
+```
+
+The UI is at `http://127.0.0.1:18484` (`AJ_DEMO_PORT` changes the port). `AJ_DEMO_BIND=<address>` is an
+**optional** override that publishes the UI on another host address (default `127.0.0.1`, loopback only). Anything
+else opens the demo to that network and prints a warning; only use it once the owner has approved it. The mock
+ports are always published on `127.0.0.1` only. The setup token is printed by
+`start`/`status`, is in `docker logs aj-demo`, and in `/config/setup-token` inside the container. In the UI add:
+
+| Service | URL | Secret |
+|---|---|---|
+| Sonarr | `http://aj-demo-mocks:18989` | API key `mock-sonarr-key` |
+| Radarr | `http://aj-demo-mocks:17878` | API key `mock-radarr-key` |
+| Deluge | `http://aj-demo-mocks:18112` | password `mock-deluge` |
+| qBittorrent | `http://aj-demo-mocks:18080` | `admin` / `mock-qbit` |
+| Plex | `http://aj-demo-mocks:32401` | token `mock-plex-token`; path mappings `/data/movies -> /media/movies`, `/data/tv -> /media/tv` |
+
+**Why two containers.** Rootless Docker here runs with `--disable-host-loopback`, so a container cannot reach the
+host's `127.0.0.1`, and the mocks only listen on loopback. The mocks therefore run in their own container
+(`arrjanitor-mocks:dev`, `docker/dev/mocks.Dockerfile`, built on the app image so it needs no extra downloads) on a
+private Docker network `aj-demo`, started as `python -m arrjanitor_mocks --scenario <name> --host 0.0.0.0` so they
+listen on all interfaces inside that container only.
+The app reaches them by container name. Their ports are also published on `127.0.0.1` so the host can use the
+mock control API: `GET /__mock__/calls` (recorded removals with their delete-data flag), `GET /__mock__/requests`,
+`PUT /__mock__/faults {"mode":"auth","paths":[]}` to break a service and `{"mode":null}` to heal it.
+
+**The worlds** are the mocks' built-in scenarios (`backend/mocks/arrjanitor_mocks/worlds.py`, deterministic, dates
+rebased to "now" when the mocks start). `AJ_DEMO_WORLD=owner` uses the scenario `demo`; any other value is passed as
+the scenario name (`scale`, or one of the test scenarios such as `d29_inplace_upgrade_plex_stale`):
+
+- `owner` (`demo`): 346 torrents (Deluge 254, qBittorrent 92), Radarr 120 movies (half upgraded: waiting for grace, waiting
+  for seed time, cross-seeded in the same client and in the other client, still listed by Plex), Sonarr 18 series
+  with a season pack each (fully replaced by renamed singles, fully replaced in place with the same file names,
+  partly replaced), 45 non-arr torrents, 300 Plex items. Every 5th movie and every 3rd pack use
+  `tracker.privatehd.example`, meant for a tracker rule (30 days and ratio 2.0).
+- `scale`: Sonarr + Deluge + Plex only; 1,000 season packs (3,698 torrents) of which 40 are fully replaced.
+
+To simulate an in-place upgrade or a stale Plex in a running demo, edit the world through the control API
+(`GET`/`PUT /__mock__/world` on any mock port), for example set a Plex part's `size` back to the old file's size.
+
+The mocks keep their world in memory: a restart of the mocks brings back torrents that ArrJanitor removed. The app
+state lives in the volume `aj-demo-config` (`aj-demo-config-scale` for the scale world).

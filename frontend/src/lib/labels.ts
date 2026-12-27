@@ -1,0 +1,326 @@
+// Human wording for API enums (SPEC 5, 6). Keep wording aligned with the spec.
+import type {
+  ArrKind,
+  AuditEvent,
+  Candidate,
+  Dashboard,
+  CandidateStatus,
+  CandidateVerb,
+  ClientKind,
+  MediaServerKind,
+  MediaStatus,
+  Mode,
+  ReasonCode,
+  RuleAction,
+  Rule,
+  Run,
+  RunStatus,
+} from '../api/types'
+import { formatBytes, formatCount, formatHours, formatRatio, formatRelative, plural } from './format'
+
+export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'muted' | 'accent'
+
+export const MODE_LABEL: Record<Mode, string> = {
+  report: 'Report only',
+  manual: 'Manual approval',
+  auto: 'Automatic',
+}
+export const MODE_TONE: Record<Mode, Tone> = { report: 'info', manual: 'warn', auto: 'danger' }
+export const MODE_HELP: Record<Mode, string> = {
+  report: 'Scans and reports candidates. Nothing is ever removed, paused or tagged.',
+  manual: 'Candidates that pass every safety rule wait in the review queue. Approving one runs its action.',
+  auto: 'Candidates that pass every safety rule are acted on automatically on each run, up to the per-run cap.',
+}
+
+export const STATUS_LABEL: Record<CandidateStatus, string> = {
+  waiting: 'Waiting',
+  eligible: 'Eligible',
+  pending_approval: 'Pending approval',
+  approved: 'Approved',
+  skipped: 'Skipped',
+  excluded: 'Excluded',
+  done: 'Done',
+  failed: 'Failed',
+  gone: 'Gone',
+  not_superseded: 'Not superseded',
+  kept: 'Kept',
+}
+export const STATUS_TONE: Record<CandidateStatus, Tone> = {
+  waiting: 'info',
+  eligible: 'accent',
+  pending_approval: 'warn',
+  approved: 'warn',
+  skipped: 'muted',
+  excluded: 'muted',
+  done: 'ok',
+  failed: 'danger',
+  gone: 'muted',
+  not_superseded: 'muted',
+  kept: 'muted',
+}
+export const STATUS_HELP: Record<CandidateStatus, string> = {
+  waiting: 'Superseded, but the grace period or seed requirement is not met yet.',
+  eligible: 'Passes every safety rule.',
+  pending_approval: 'Passes every safety rule and waits for your approval.',
+  approved: 'Approved; the action runs in the next apply run.',
+  skipped: 'You skipped it. It stays skipped until reset.',
+  excluded: 'You excluded it by hash. It is never acted on.',
+  done: 'The action was carried out.',
+  failed: 'The action failed. In manual mode it needs a new approval.',
+  gone: 'The torrent is no longer in the download client.',
+  not_superseded: 'No longer superseded (for example re-imported).',
+  kept: 'Kept by an exclusion or the cross-seed policy.',
+}
+/** Status help that depends on the mode (SPEC 6.6): what happens next to an eligible / pending candidate. */
+export function statusHelp(status: CandidateStatus, mode: Mode | null): string {
+  if (status === 'eligible') {
+    if (mode === 'auto') return 'Passes every safety rule. Automatic mode: its action runs in the next scan.'
+    if (mode === 'manual') return 'Passes every safety rule. Manual approval mode: it moves to Pending approval when the queue is refreshed.'
+    return 'Passes every safety rule. Report-only mode: nothing will be done.'
+  }
+  if (status === 'pending_approval' && mode === 'auto') return 'Passes every safety rule. Automatic mode: its action runs in the next scan without approval.'
+  if (status === 'pending_approval' && mode === 'report') return 'Was waiting for approval; report-only mode does nothing with it.'
+  return STATUS_HELP[status]
+}
+
+export const ALL_STATUSES = Object.keys(STATUS_LABEL) as CandidateStatus[]
+
+export const ACTION_LABEL: Record<RuleAction, string> = {
+  remove_with_data: 'Remove torrent and data',
+  remove_keep_data: 'Remove torrent, keep data',
+  pause: 'Pause',
+  tag: 'Add label/tag only',
+}
+export const ACTION_TONE: Record<RuleAction, Tone> = {
+  remove_with_data: 'danger',
+  remove_keep_data: 'warn',
+  pause: 'info',
+  tag: 'info',
+}
+
+export const VERB_LABEL: Record<CandidateVerb, string> = {
+  approve: 'Approve',
+  skip: 'Skip',
+  exclude: 'Exclude',
+  reset: 'Reset',
+}
+
+export const REASON_LABEL: Record<ReasonCode, string> = {
+  not_grabbed_by_arr: 'Not grabbed by Sonarr/Radarr',
+  never_imported: 'Never imported',
+  still_current: 'Still in use by the library',
+  current_file_unmatched: 'Current file could not be attributed',
+  media_file_missing: 'Library file missing',
+  media_removed: 'Removed from library',
+  in_arr_queue: 'Still in the arr queue',
+  instance_unavailable: 'An instance was unavailable',
+  still_in_media_server: 'Still listed in media server',
+  media_server_unavailable: 'Media server unavailable',
+  not_complete: 'Download not complete',
+  superseded: 'Superseded',
+  excluded_label: 'Excluded by label',
+  excluded_hash: 'Excluded by hash',
+  grace_not_elapsed: 'Grace period not elapsed',
+  seed_time_not_met: 'Seed time not met',
+  ratio_not_met: 'Ratio not met',
+  seed_data_unknown: 'Seed data unknown',
+  cross_seed_skipped: 'Cross-seed: skipped',
+  cross_seed_data_kept: 'Cross-seed: data kept',
+  possible_linked_copy: 'Possible linked copy: data kept',
+  eligible: 'Eligible',
+  cap_reached: 'Per-run cap reached',
+  not_approved: 'Not approved yet',
+  report_mode: 'Report-only mode',
+  file_lists_incomplete: 'Waiting for file-list indexing',
+}
+const BLOCKING: ReasonCode[] = [
+  'grace_not_elapsed',
+  'seed_time_not_met',
+  'ratio_not_met',
+  'seed_data_unknown',
+  'excluded_label',
+  'excluded_hash',
+  'cross_seed_skipped',
+  'still_current',
+  'current_file_unmatched',
+  'still_in_media_server',
+  'media_server_unavailable',
+  'file_lists_incomplete',
+]
+export function reasonTone(code: ReasonCode): Tone {
+  if (code === 'eligible' || code === 'superseded') return 'accent'
+  if (code === 'cross_seed_data_kept' || code === 'possible_linked_copy') return 'warn'
+  if (BLOCKING.includes(code)) return 'warn'
+  return 'muted'
+}
+
+export const MEDIA_STATUS_LABEL: Record<MediaStatus, string> = {
+  current: 'Still current',
+  replaced: 'Replaced',
+  missing: 'File missing',
+  removed: 'Removed',
+  unknown: 'Unknown',
+}
+export const MEDIA_STATUS_TONE: Record<MediaStatus, Tone> = {
+  current: 'warn',
+  replaced: 'ok',
+  missing: 'muted',
+  removed: 'muted',
+  unknown: 'warn',
+}
+
+export const RUN_STATUS_TONE: Record<RunStatus, Tone> = {
+  running: 'info',
+  succeeded: 'ok',
+  partial: 'warn',
+  failed: 'danger',
+}
+export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
+  running: 'Running',
+  succeeded: 'Succeeded',
+  partial: 'Partial',
+  failed: 'Failed',
+}
+
+export const EVENT_LABEL: Record<AuditEvent, string> = {
+  run_started: 'Run started',
+  run_finished: 'Run finished',
+  candidate_status: 'Status change',
+  action: 'Action',
+  user_decision: 'User decision',
+  config_changed: 'Config changed',
+  auth: 'Auth',
+}
+export const ALL_EVENTS = Object.keys(EVENT_LABEL) as AuditEvent[]
+
+/** "Still listed in Plex: Movie (2020)" for candidates kept by a media server, else null. */
+export function mediaServerHeadline(c: Candidate): string | null {
+  const listed = c.media_server_checks.find((s) => s.listed)
+  if (listed) return `Still listed in ${listed.server_name}: ${listed.matches[0]?.item_title ?? 'an item'}`
+  if (c.reasons.some((r) => r.code === 'media_server_unavailable')) return 'Media server unavailable: kept until it can be checked'
+  return null
+}
+
+/** Short line under a candidate's status: why it is held back, when that is not obvious from the status. */
+export function candidateHeadline(c: Candidate): string | null {
+  const ms = mediaServerHeadline(c)
+  if (ms) return ms
+  if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
+  return null
+}
+
+  // Wording follows SPEC 4.4.
+export function indexingText(clientName: string, indexed: number, total: number): string {
+  return `Indexing file lists for ${clientName}: ${formatCount(indexed)} of ${formatCount(total)} torrents. Torrents are not deleted until indexing is complete; this takes a few scans on large clients.`
+}
+export const INDEXING_MULTI_CLIENT_NOTE =
+  'With several download clients, deleting data waits until every client is indexed: a torrent in one client can share files with a torrent in another, so one unindexed client holds back data deletion everywhere.'
+
+export const MEDIA_SERVER_LABEL: Record<MediaServerKind, string> = { plex: 'Plex' }
+export const ARR_LABEL: Record<ArrKind, string> = { sonarr: 'Sonarr', radarr: 'Radarr' }
+export const CLIENT_LABEL: Record<ClientKind, string> = {
+  deluge: 'Deluge',
+  qbittorrent: 'qBittorrent',
+  transmission: 'Transmission',
+}
+
+export function resultTone(result: string | null | undefined): Tone {
+  switch (result) {
+    case 'ok':
+    case 'succeeded':
+      return 'ok'
+    case 'failed':
+    case 'aborted':
+      return 'danger'
+    case 'dry_run':
+      return 'info'
+    case 'gone':
+    case 'partial':
+      return 'warn'
+    default:
+      return 'muted'
+  }
+}
+
+/**
+ * Verbs the UI offers per status (SPEC 6.6). The server is the authority and answers 409 otherwise.
+ * approve: pending_approval/failed, manual mode only. reset: skipped/approved/excluded (removes the hash exclusion).
+ */
+const STICKY: CandidateStatus[] = ['skipped', 'excluded', 'done', 'gone']
+export function allowedVerbs(status: CandidateStatus, mode: Mode): CandidateVerb[] {
+  const v: CandidateVerb[] = []
+  if (mode === 'manual' && (status === 'pending_approval' || status === 'failed')) v.push('approve')
+  if (!STICKY.includes(status)) v.push('skip')
+  if (status !== 'excluded' && status !== 'done' && status !== 'gone') v.push('exclude')
+  if (status === 'skipped' || status === 'approved' || status === 'excluded') v.push('reset')
+  return v
+}
+
+export function seedSummary(r: Pick<Rule, 'min_seed_time_hours' | 'min_ratio' | 'seed_requirement'>): string {
+  const parts: string[] = []
+  if (r.min_seed_time_hours !== null) parts.push(`seed ≥ ${formatHours(r.min_seed_time_hours)}`)
+  if (r.min_ratio !== null) parts.push(`ratio ≥ ${formatRatio(r.min_ratio)}`)
+  if (!parts.length) return 'No seed requirement'
+  return parts.join(r.seed_requirement === 'all' ? ' and ' : ' or ')
+}
+
+export function runSummary(r: Run): string {
+  const s = r.stats
+  // Partial runs: detection was not trusted, so 0 superseded is not a statement about the library.
+  if (!s.evaluated) {
+    const names = r.failures.map((f) => f.name).join(', ')
+    return `Not evaluated (partial run)${names ? `: ${names} could not be read` : ''} · ${plural(s.torrents_seen, 'torrent')} seen`
+  }
+  const parts = [`${plural(s.torrents_seen, 'torrent')} seen`, `${s.superseded} superseded`, `${s.eligible} eligible`, `${s.waiting} waiting`]
+  if (s.kept_by_media_server) parts.push(`${s.kept_by_media_server} kept by media server`)
+  if (s.waiting_for_indexing) parts.push(`${s.waiting_for_indexing} waiting for file-list indexing`)
+  if (s.actions_ok || s.actions_failed) parts.push(`${s.actions_ok} actions OK, ${s.actions_failed} failed`)
+  if (s.actions_dry_run) parts.push(`${s.actions_dry_run} dry-run actions`)
+  if (s.bytes_freed) parts.push(`${formatBytes(s.bytes_freed)} freed`)
+  return parts.join(' · ')
+}
+
+type SourceFailure = Run['failures'][number]
+
+/** Plain-language explanation of one source failure in a run. */
+export function failureHint(f: SourceFailure): string {
+  if (f.source_kind === 'media_server')
+    return `${f.name} could not be read, so ArrJanitor cannot tell whether it still lists these files. Every torrent stays kept until ${f.name} answers again; check its URL, token and that it is running (Media servers → Test).`
+  if (f.source_kind === 'client' && f.error.startsWith('file list fetch failed'))
+    return `The file lists of some torrents could not be read from ${f.name}. Without them ArrJanitor cannot match files safely, so nothing was decided this run. It retries on the next run; a large client may need a longer timeout (Download clients → Edit).`
+  if (f.source_kind === 'client') return `${f.name} could not be read. Check its URL and password (Download clients → Test).`
+  if (f.source_kind === 'arr') return `${f.name} could not be read. Check its URL and API key (Instances → Test).`
+  return `${f.name} could not be read.`
+}
+
+/** Why a partial run changed nothing (SPEC: candidate lifecycle is frozen while any source failed). */
+export const PARTIAL_RUN_HELP = 'Partial run: at least one source could not be read, so to stay safe nothing was removed and no candidate changed status. The next run tries again.'
+
+/** Plain sentence for a mode-change re-plan audit entry (details.moved = {"eligible -> pending_approval": 30}). */
+export function replanSummary(moved: Record<string, number>): string {
+  const parts = Object.entries(moved).map(([k, n]) => {
+    const [from, to] = k.split(' -> ') as [CandidateStatus, CandidateStatus]
+    return `${n} ${STATUS_LABEL[from] ?? from} → ${STATUS_LABEL[to] ?? to}`
+  })
+  return parts.length ? `Queue updated: ${parts.join(', ')}.` : 'The queue needed no changes.'
+}
+
+/** Official Plex support articles (plain external links; the app fetches nothing from them). */
+export const PLEX_HELP = {
+  trash: 'https://support.plex.tv/articles/200289326-emptying-library-trash/',
+  scan: 'https://support.plex.tv/articles/200289306-scanning-vs-refreshing-a-library/',
+} as const
+
+/** "as of the last evaluated run, 3 h ago" when the latest run was partial (its verdicts are the previous run's). */
+export function staleNote(d: (Pick<Dashboard, 'last_run'> & { evaluated_at?: string | null }) | null | undefined, now = Date.now()): string | null {
+  if (!d?.last_run || d.last_run.stats.evaluated) return null
+  return d.evaluated_at ? `as of the last evaluated run, ${formatRelative(d.evaluated_at, now)}` : 'from before the latest (partial) run'
+}
+
+/** Dashboard space with an uncertain part (SPEC 6.4: hardlinked cross-seeds may keep the blocks): "up to 12.6 GiB". */
+export function upTo(total: number, uncertain: number): string {
+  return uncertain > 0 ? `up to ${formatBytes(total)}` : formatBytes(total)
+}
+export const MAY_NOT_FREE_HELP = 'Data is deleted, but another torrent in the same client has the same files in another folder. If it is a hardlink, the space is freed only when that torrent is removed too.'
+export const HARDLINKS_LABEL = 'My cross-seeds use hardlinks or copies (not symlinks)'
+export const HARDLINKS_WARNING = "Turn this on only if your cross-seed tool links files with hardlinks or copies them. If it uses symlinks, leave it off: deleting the original's data would break the cross-seed."

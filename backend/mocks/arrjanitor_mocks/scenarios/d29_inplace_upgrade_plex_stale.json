@@ -1,0 +1,540 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-11T12:30:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Quiet Harbor",
+     "year": 2021,
+     "path": "/media/movies/Quiet Harbor (2021)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Quiet Harbor (2021)/Quiet Harbor (2021).mkv",
+     "size": 6000000000,
+     "date_added": "2026-11-11T12:30:00Z",
+     "quality": "Bluray-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Quiet.Harbor.2021.1080p.BluRay-SYNTH.mkv",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-22T12:00:00Z",
+     "source_title": "Quiet.Harbor.2021.720p.WEB-DL-SYNTH.mkv",
+     "download_id": "38D4EE46D9213EA246AE810F5ED24C3AAC33243B",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-38d4ee46d9213ea246ae810f5ed24c3aac33243b",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "38D4EE46D9213EA246AE810F5ED24C3AAC33243B",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-22T12:06:00Z",
+     "source_title": "Quiet.Harbor.2021.720p.WEB-DL-SYNTH.mkv",
+     "download_id": "38D4EE46D9213EA246AE810F5ED24C3AAC33243B",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Quiet.Harbor.2021.720p.WEB-DL-SYNTH.mkv/Quiet Harbor (2021).mkv",
+      "importedPath": "/media/movies/Quiet Harbor (2021)/Quiet Harbor (2021).mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-11T12:00:00Z",
+     "source_title": "Quiet.Harbor.2021.1080p.BluRay-SYNTH.mkv",
+     "download_id": "944E824B484BE93DC6A72AC1271BB669C4D61620",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Bluray-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-944e824b484be93dc6a72ac1271bb669c4d61620",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "944E824B484BE93DC6A72AC1271BB669C4D61620",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-11T12:29:59Z",
+     "source_title": "/media/movies/Quiet Harbor (2021)/Quiet Harbor (2021).mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "3000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-11T12:30:00Z",
+     "source_title": "Quiet.Harbor.2021.1080p.BluRay-SYNTH.mkv",
+     "download_id": "944E824B484BE93DC6A72AC1271BB669C4D61620",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Quiet.Harbor.2021.1080p.BluRay-SYNTH.mkv/Quiet Harbor (2021).mkv",
+      "importedPath": "/media/movies/Quiet Harbor (2021)/Quiet Harbor (2021).mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "6000000000",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  },
+  "sonarr": {
+   "kind": "sonarr",
+   "api_key": "mock-sonarr-key",
+   "version": "4.0.20.2911",
+   "series": [
+    {
+     "id": 1,
+     "title": "Lantern Street",
+     "year": 2022,
+     "path": "/media/tv/Lantern Street"
+    }
+   ],
+   "episodes": [
+    {
+     "id": 1001,
+     "series_id": 1,
+     "season": 1,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5001
+    }
+   ],
+   "movies": [],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/tv/Lantern Street/Season 01/Lantern Street - S01E01.mkv",
+     "size": 6000000000,
+     "date_added": "2026-11-11T12:30:00Z",
+     "quality": "Bluray-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Lantern.Street.S01E01.1080p.BluRay-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-22T12:00:00Z",
+     "source_title": "Lantern.Street.S01E01.720p.WEB-DL-SYNTH.mkv",
+     "download_id": "7EBCD6C38A720DF3F92CF6C23F8B744344D80D76",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-7ebcd6c38a720df3f92cf6c23f8b744344d80d76",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "7EBCD6C38A720DF3F92CF6C23F8B744344D80D76",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-22T12:06:00Z",
+     "source_title": "Lantern.Street.S01E01.720p.WEB-DL-SYNTH.mkv",
+     "download_id": "7EBCD6C38A720DF3F92CF6C23F8B744344D80D76",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Lantern.Street.S01E01.720p.WEB-DL-SYNTH.mkv/Lantern Street - S01E01.mkv",
+      "importedPath": "/media/tv/Lantern Street/Season 01/Lantern Street - S01E01.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-11T12:00:00Z",
+     "source_title": "Lantern.Street.S01E01.1080p.BluRay-SYNTH.mkv",
+     "download_id": "FB8B5E5EBE37A50C77A54144DC4912AE2C589E62",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-fb8b5e5ebe37a50c77a54144dc4912ae2c589e62",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "FB8B5E5EBE37A50C77A54144DC4912AE2C589E62",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-11T12:29:59Z",
+     "source_title": "/media/tv/Lantern Street/Season 01/Lantern Street - S01E01.mkv",
+     "download_id": null,
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "3000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-11T12:30:00Z",
+     "source_title": "Lantern.Street.S01E01.1080p.BluRay-SYNTH.mkv",
+     "download_id": "FB8B5E5EBE37A50C77A54144DC4912AE2C589E62",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Lantern.Street.S01E01.1080p.BluRay-SYNTH.mkv/Lantern Street - S01E01.mkv",
+      "importedPath": "/media/tv/Lantern Street/Season 01/Lantern Street - S01E01.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "6000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "38d4ee46d9213ea246ae810f5ed24c3aac33243b",
+     "name": "Quiet.Harbor.2021.720p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Quiet.Harbor.2021.720p.WEB-DL-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-22T12:00:00Z",
+     "completed_at": "2026-10-22T12:05:00Z",
+     "seeding_time_s": 3455700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker.example.org/d88d05b94894f41d1eb13df95427aaf5/announce?passkey=d88d05b94894f41d1eb13df95427aaf5"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "944e824b484be93dc6a72ac1271bb669c4d61620",
+     "name": "Quiet.Harbor.2021.1080p.BluRay-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Quiet.Harbor.2021.1080p.BluRay-SYNTH.mkv",
+       "size": 6000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-11T12:00:00Z",
+     "completed_at": "2026-11-11T12:05:00Z",
+     "seeding_time_s": 1727700,
+     "ratio": 1.5,
+     "uploaded": 9000000000,
+     "trackers": [
+      "https://tracker.example.org/bfff6544c78b90f7afbcf9d7ebad60bf/announce?passkey=bfff6544c78b90f7afbcf9d7ebad60bf"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "7ebcd6c38a720df3f92cf6c23f8b744344d80d76",
+     "name": "Lantern.Street.S01E01.720p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Lantern.Street.S01E01.720p.WEB-DL-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-22T12:00:00Z",
+     "completed_at": "2026-10-22T12:05:00Z",
+     "seeding_time_s": 3455700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker.example.org/babbec4a014dc20c9bd6baa2f485d138/announce?passkey=babbec4a014dc20c9bd6baa2f485d138"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "fb8b5e5ebe37a50c77a54144dc4912ae2c589e62",
+     "name": "Lantern.Street.S01E01.1080p.BluRay-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Lantern.Street.S01E01.1080p.BluRay-SYNTH.mkv",
+       "size": 6000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-11T12:00:00Z",
+     "completed_at": "2026-11-11T12:05:00Z",
+     "seeding_time_s": 1727700,
+     "ratio": 1.5,
+     "uploaded": 9000000000,
+     "trackers": [
+      "https://tracker.example.org/e4ff8e25a6fdf56d91ef752f5d04539b/announce?passkey=e4ff8e25a6fdf56d91ef752f5d04539b"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  }
+ },
+ "plex": [
+  {
+   "name": "plex",
+   "token": "mock-plex-token",
+   "version": "1.43.5.11079-b3b13e506",
+   "machine_identifier": "0123456789abcdef0123456789abcdef01234567",
+   "sections": [
+    {
+     "key": "1",
+     "type": "movie",
+     "title": "Movies",
+     "locations": [
+      "/media/movies"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000001",
+     "items": [
+      {
+       "rating_key": 50001,
+       "type": "movie",
+       "title": "Quiet Harbor",
+       "year": 2021,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/data/movies/Quiet Harbor (2021)/Quiet Harbor (2021).mkv",
+          "size": 3000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-11T12:30:00Z"
+      }
+     ]
+    },
+    {
+     "key": "2",
+     "type": "show",
+     "title": "TV Shows",
+     "locations": [
+      "/media/tv"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000002",
+     "items": [
+      {
+       "rating_key": 50002,
+       "type": "episode",
+       "title": "Episode 1",
+       "year": null,
+       "grandparent_title": "Lantern Street",
+       "parent_index": 1,
+       "index": 1,
+       "media": [
+        [
+         {
+          "file": "/data/tv/Lantern Street/Season 01/Lantern Street - S01E01.mkv",
+          "size": 3000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-11T12:30:00Z"
+      }
+     ]
+    },
+    {
+     "key": "3",
+     "type": "artist",
+     "title": "Music",
+     "locations": [
+      "/media/music"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000003",
+     "items": []
+    }
+   ]
+  }
+ ]
+}

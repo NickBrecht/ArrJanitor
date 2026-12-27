@@ -1,0 +1,911 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-21T12:20:00Z",
+ "instances": {
+  "sonarr": {
+   "kind": "sonarr",
+   "api_key": "mock-sonarr-key",
+   "version": "4.0.20.2911",
+   "series": [
+    {
+     "id": 1,
+     "title": "Copper Moon",
+     "year": 2023,
+     "path": "/media/tv/Copper Moon"
+    }
+   ],
+   "episodes": [
+    {
+     "id": 1001,
+     "series_id": 1,
+     "season": 1,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5004
+    },
+    {
+     "id": 1002,
+     "series_id": 1,
+     "season": 1,
+     "episode": 2,
+     "title": "Episode 2",
+     "file_id": 5005
+    },
+    {
+     "id": 1003,
+     "series_id": 1,
+     "season": 1,
+     "episode": 3,
+     "title": "Episode 3",
+     "file_id": 5006
+    },
+    {
+     "id": 1004,
+     "series_id": 1,
+     "season": 1,
+     "episode": 4,
+     "title": "Episode 4",
+     "file_id": 5007
+    }
+   ],
+   "movies": [],
+   "files": [
+    {
+     "id": 5004,
+     "path": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E01.mkv",
+     "size": 3000000000,
+     "date_added": "2026-11-21T12:20:00Z",
+     "quality": "Bluray-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Copper.Moon.S01E01.1080p.BluRay-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5005,
+     "path": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E02.mkv",
+     "size": 3000000000,
+     "date_added": "2026-11-21T12:20:00Z",
+     "quality": "Bluray-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Copper.Moon.S01E02.1080p.BluRay-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5006,
+     "path": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E03.mkv",
+     "size": 3000000000,
+     "date_added": "2026-11-21T12:20:00Z",
+     "quality": "Bluray-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Copper.Moon.S01E03.1080p.BluRay-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5007,
+     "path": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E04.mkv",
+     "size": 3000000000,
+     "date_added": "2026-11-21T12:20:00Z",
+     "quality": "Bluray-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Copper.Moon.S01E04.1080p.BluRay-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "8000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-001d8f215c8a8d563d7ec91d39876851a7ab61bf",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "8000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-001d8f215c8a8d563d7ec91d39876851a7ab61bf",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "8000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-001d8f215c8a8d563d7ec91d39876851a7ab61bf",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "8000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-001d8f215c8a8d563d7ec91d39876851a7ab61bf",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T12:10:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper Moon - S01E01.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E01.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T12:10:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper Moon - S01E02.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E02.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T12:10:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5002",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper Moon - S01E03.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E03.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T12:10:00Z",
+     "source_title": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "download_id": "001D8F215C8A8D563D7EC91D39876851A7AB61BF",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5003",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper Moon - S01E04.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E04.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1008,
+     "event_type": "grabbed",
+     "date": "2026-11-21T12:00:00Z",
+     "source_title": "Copper.Moon.S01E01.1080p.BluRay-SYNTH.mkv",
+     "download_id": "508E34145A129B9A1A150904690ED88C71FB2850",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-21T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-508e34145a129b9a1a150904690ed88c71fb2850",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "508E34145A129B9A1A150904690ED88C71FB2850",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1009,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-21T12:19:59Z",
+     "source_title": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E01.mkv",
+     "download_id": null,
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1010,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-21T12:20:00Z",
+     "source_title": "Copper.Moon.S01E01.1080p.BluRay-SYNTH.mkv",
+     "download_id": "508E34145A129B9A1A150904690ED88C71FB2850",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5004",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01E01.1080p.BluRay-SYNTH.mkv/Copper Moon - S01E01.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E01.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1011,
+     "event_type": "grabbed",
+     "date": "2026-11-21T12:00:00Z",
+     "source_title": "Copper.Moon.S01E02.1080p.BluRay-SYNTH.mkv",
+     "download_id": "B3E0AD78122ABBA3009DD13883CF1C0C07F92908",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-21T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-b3e0ad78122abba3009dd13883cf1c0c07f92908",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "B3E0AD78122ABBA3009DD13883CF1C0C07F92908",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1012,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-21T12:19:59Z",
+     "source_title": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E02.mkv",
+     "download_id": null,
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1013,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-21T12:20:00Z",
+     "source_title": "Copper.Moon.S01E02.1080p.BluRay-SYNTH.mkv",
+     "download_id": "B3E0AD78122ABBA3009DD13883CF1C0C07F92908",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5005",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01E02.1080p.BluRay-SYNTH.mkv/Copper Moon - S01E02.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E02.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1014,
+     "event_type": "grabbed",
+     "date": "2026-11-21T12:00:00Z",
+     "source_title": "Copper.Moon.S01E03.1080p.BluRay-SYNTH.mkv",
+     "download_id": "A929674B3B60BC8F815D4752B9E4883BD2F6CEF7",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-21T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-a929674b3b60bc8f815d4752b9e4883bd2f6cef7",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "A929674B3B60BC8F815D4752B9E4883BD2F6CEF7",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1015,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-21T12:19:59Z",
+     "source_title": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E03.mkv",
+     "download_id": null,
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1016,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-21T12:20:00Z",
+     "source_title": "Copper.Moon.S01E03.1080p.BluRay-SYNTH.mkv",
+     "download_id": "A929674B3B60BC8F815D4752B9E4883BD2F6CEF7",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5006",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01E03.1080p.BluRay-SYNTH.mkv/Copper Moon - S01E03.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E03.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1017,
+     "event_type": "grabbed",
+     "date": "2026-11-21T12:00:00Z",
+     "source_title": "Copper.Moon.S01E04.1080p.BluRay-SYNTH.mkv",
+     "download_id": "95C3C5DD47D5A822FB7921C4DCE532A52AD9C238",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-21T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-95c3c5dd47d5a822fb7921c4dce532a52ad9c238",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "95C3C5DD47D5A822FB7921C4DCE532A52AD9C238",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1018,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-21T12:19:59Z",
+     "source_title": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E04.mkv",
+     "download_id": null,
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1019,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-21T12:20:00Z",
+     "source_title": "Copper.Moon.S01E04.1080p.BluRay-SYNTH.mkv",
+     "download_id": "95C3C5DD47D5A822FB7921C4DCE532A52AD9C238",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5007",
+      "droppedPath": "/downloads/complete/Copper.Moon.S01E04.1080p.BluRay-SYNTH.mkv/Copper Moon - S01E04.mkv",
+      "importedPath": "/media/tv/Copper Moon/Season 01/Copper Moon - S01E04.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "001d8f215c8a8d563d7ec91d39876851a7ab61bf",
+     "name": "Copper.Moon.S01.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper.Moon.S01E01.720p.mkv",
+       "size": 2000000000
+      },
+      {
+       "path": "Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper.Moon.S01E02.720p.mkv",
+       "size": 2000000000
+      },
+      {
+       "path": "Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper.Moon.S01E03.720p.mkv",
+       "size": 2000000000
+      },
+      {
+       "path": "Copper.Moon.S01.720p.WEB-DL-SYNTH/Copper.Moon.S01E04.720p.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-12T12:00:00Z",
+     "completed_at": "2026-10-12T12:05:00Z",
+     "seeding_time_s": 4319700,
+     "ratio": 1.5,
+     "uploaded": 12000000000,
+     "trackers": [
+      "https://tracker.example.org/8f2ef0fbf4552844c1f6dda7d920a8e2/announce?passkey=8f2ef0fbf4552844c1f6dda7d920a8e2"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "508e34145a129b9a1a150904690ed88c71fb2850",
+     "name": "Copper.Moon.S01E01.1080p.BluRay-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Moon.S01E01.1080p.BluRay-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-21T12:00:00Z",
+     "completed_at": "2026-11-21T12:05:00Z",
+     "seeding_time_s": 863700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker.example.org/4d219828a1eb4011a69243b9fe2cdbf5/announce?passkey=4d219828a1eb4011a69243b9fe2cdbf5"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "b3e0ad78122abba3009dd13883cf1c0c07f92908",
+     "name": "Copper.Moon.S01E02.1080p.BluRay-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Moon.S01E02.1080p.BluRay-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-21T12:00:00Z",
+     "completed_at": "2026-11-21T12:05:00Z",
+     "seeding_time_s": 863700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker.example.org/dedd5e79d77b7d22047c3849dd6782df/announce?passkey=dedd5e79d77b7d22047c3849dd6782df"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "a929674b3b60bc8f815d4752b9e4883bd2f6cef7",
+     "name": "Copper.Moon.S01E03.1080p.BluRay-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Moon.S01E03.1080p.BluRay-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-21T12:00:00Z",
+     "completed_at": "2026-11-21T12:05:00Z",
+     "seeding_time_s": 863700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker.example.org/51d62940d7002c1a4c2da10cacf4663a/announce?passkey=51d62940d7002c1a4c2da10cacf4663a"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "95c3c5dd47d5a822fb7921c4dce532a52ad9c238",
+     "name": "Copper.Moon.S01E04.1080p.BluRay-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Copper.Moon.S01E04.1080p.BluRay-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-21T12:00:00Z",
+     "completed_at": "2026-11-21T12:05:00Z",
+     "seeding_time_s": 863700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker.example.org/de0e0f0eca73ee3f2fcc10d28380bbed/announce?passkey=de0e0f0eca73ee3f2fcc10d28380bbed"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  }
+ },
+ "plex": [
+  {
+   "name": "plex",
+   "token": "mock-plex-token",
+   "version": "1.43.5.11079-b3b13e506",
+   "machine_identifier": "0123456789abcdef0123456789abcdef01234567",
+   "sections": [
+    {
+     "key": "1",
+     "type": "movie",
+     "title": "Movies",
+     "locations": [
+      "/media/movies"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000001",
+     "items": []
+    },
+    {
+     "key": "2",
+     "type": "show",
+     "title": "TV Shows",
+     "locations": [
+      "/media/tv"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000002",
+     "items": [
+      {
+       "rating_key": 50001,
+       "type": "episode",
+       "title": "Episode 1",
+       "year": null,
+       "grandparent_title": "Copper Moon",
+       "parent_index": 1,
+       "index": 1,
+       "media": [
+        [
+         {
+          "file": "/data/tv/Copper Moon/Season 01/Copper Moon - S01E01.mkv",
+          "size": 3000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-21T12:20:00Z"
+      },
+      {
+       "rating_key": 50002,
+       "type": "episode",
+       "title": "Episode 2",
+       "year": null,
+       "grandparent_title": "Copper Moon",
+       "parent_index": 1,
+       "index": 2,
+       "media": [
+        [
+         {
+          "file": "/data/tv/Copper Moon/Season 01/Copper Moon - S01E02.mkv",
+          "size": 3000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-21T12:20:00Z"
+      },
+      {
+       "rating_key": 50003,
+       "type": "episode",
+       "title": "Episode 3",
+       "year": null,
+       "grandparent_title": "Copper Moon",
+       "parent_index": 1,
+       "index": 3,
+       "media": [
+        [
+         {
+          "file": "/data/tv/Copper Moon/Season 01/Copper Moon - S01E03.mkv",
+          "size": 3000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-21T12:20:00Z"
+      },
+      {
+       "rating_key": 50004,
+       "type": "episode",
+       "title": "Episode 4",
+       "year": null,
+       "grandparent_title": "Copper Moon",
+       "parent_index": 1,
+       "index": 4,
+       "media": [
+        [
+         {
+          "file": "/data/tv/Copper Moon/Season 01/Copper Moon - S01E04.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-21T12:20:00Z"
+      }
+     ]
+    },
+    {
+     "key": "3",
+     "type": "artist",
+     "title": "Music",
+     "locations": [
+      "/media/music"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000003",
+     "items": []
+    }
+   ]
+  }
+ ]
+}

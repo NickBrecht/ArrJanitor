@@ -1,0 +1,306 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-11T12:30:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Paper Lanterns",
+     "year": 2019,
+     "path": "/media/movies/Paper Lanterns (2019)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH.mkv",
+     "size": 25000000000,
+     "date_added": "2026-11-11T12:30:00Z",
+     "quality": "Remux-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-22T12:00:00Z",
+     "source_title": "Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH",
+     "download_id": "011DE4C09D6C75745B525943F557444F382F724D",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-011de4c09d6c75745b525943f557444f382f724d",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "011DE4C09D6C75745B525943F557444F382F724D",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-22T12:06:00Z",
+     "source_title": "Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH",
+     "download_id": "011DE4C09D6C75745B525943F557444F382F724D",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH/Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH.mkv",
+      "importedPath": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "3000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-11T12:00:00Z",
+     "source_title": "Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH",
+     "download_id": "B79B2213B3056FC9D37AD4DEF64C33FE95D836D8",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "25000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-b79b2213b3056fc9d37ad4def64c33fe95d836d8",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "B79B2213B3056FC9D37AD4DEF64C33FE95D836D8",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-11T12:29:59Z",
+     "source_title": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "3000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-11T12:30:00Z",
+     "source_title": "Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH",
+     "download_id": "B79B2213B3056FC9D37AD4DEF64C33FE95D836D8",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-1080p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH/Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH.mkv",
+      "importedPath": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "25000000000",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "011de4c09d6c75745b525943f557444f382f724d",
+     "name": "Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH/Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-22T12:00:00Z",
+     "completed_at": "2026-10-22T12:05:00Z",
+     "seeding_time_s": 3455700,
+     "ratio": 1.2,
+     "uploaded": 3600000000,
+     "trackers": [
+      "https://tracker.example.org/57db0c1e57655ada4213dc2e626c21f2/announce?passkey=57db0c1e57655ada4213dc2e626c21f2"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "b79b2213b3056fc9d37ad4def64c33fe95d836d8",
+     "name": "Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH/Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH.mkv",
+       "size": 25000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-11T12:00:00Z",
+     "completed_at": "2026-11-11T12:05:00Z",
+     "seeding_time_s": 1727700,
+     "ratio": 0.3,
+     "uploaded": 7500000000,
+     "trackers": [
+      "https://tracker.example.org/43e7f3541c0fa96c97bb805e7ecdafdd/announce?passkey=43e7f3541c0fa96c97bb805e7ecdafdd"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  }
+ },
+ "plex": [
+  {
+   "name": "plex",
+   "token": "mock-plex-token",
+   "version": "1.43.5.11079-b3b13e506",
+   "machine_identifier": "0123456789abcdef0123456789abcdef01234567",
+   "sections": [
+    {
+     "key": "1",
+     "type": "movie",
+     "title": "Movies",
+     "locations": [
+      "/media/movies"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000001",
+     "items": [
+      {
+       "rating_key": 50001,
+       "type": "movie",
+       "title": "Paper Lanterns",
+       "year": 2019,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/data/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SYNTH.mkv",
+          "size": 25000000000
+         }
+        ],
+        [
+         {
+          "file": "/data/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.720p.WEB-DL.DDP5.1.H.264-SYNTH.mkv",
+          "size": 3000000000
+         }
+        ]
+       ],
+       "added_at": "2026-11-11T12:30:00Z"
+      }
+     ]
+    },
+    {
+     "key": "2",
+     "type": "show",
+     "title": "TV Shows",
+     "locations": [
+      "/media/tv"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000002",
+     "items": []
+    },
+    {
+     "key": "3",
+     "type": "artist",
+     "title": "Music",
+     "locations": [
+      "/media/music"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000003",
+     "items": []
+    }
+   ]
+  }
+ ]
+}

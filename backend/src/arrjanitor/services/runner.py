@@ -1,0 +1,969 @@
+"""Scan/apply run orchestration (SPEC section 7).
+
+One run at a time (``RunManager``). A run reads every enabled instance and client, calls the Engine
+(detect -> evaluate -> plan -> execute) and persists the torrent snapshot, candidates, audit and stats.
+Hard rule: a run with any source failure executes no real actions and changes no candidate state
+(status ``partial``).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import inspect
+import logging
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from types import ModuleType
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from arrjanitor.api.schemas import CandidateStatus, MediaOut, RunStats, RunStatus, RunTrigger
+from arrjanitor.contracts import models as c
+from arrjanitor.contracts.arr import ArrClient
+from arrjanitor.contracts.download_client import FILE_FETCH_MAX_HASHES, DownloadClientAdapter
+from arrjanitor.contracts.engine import (
+    MEDIA_SERVER_CHECK,
+    ActionPlan,
+    ActionResult,
+    CandidateDecision,
+    DeferredAction,
+    Reason,
+    TorrentAssessment,
+    TorrentKey,
+)
+from arrjanitor.contracts.errors import IntegrationError
+from arrjanitor.contracts.media_server import MediaServerClient
+from arrjanitor.db import models
+
+from . import configs, lifecycle
+from .audit import audit
+from .bootstrap import get_settings
+from .urls import UrlError, check_target
+
+log = logging.getLogger(__name__)
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass
+class Integrations:
+    make_arr_client: Callable[[c.ArrInstanceConfig], ArrClient]
+    make_download_client: Callable[[c.DownloadClientConfig], DownloadClientAdapter]
+    check_target: Callable[[str], None] = field(default=check_target)
+    make_media_server_client: Callable[[c.MediaServerConfig], MediaServerClient] | None = None
+
+    def media_server_factory(self) -> Callable[[c.MediaServerConfig], MediaServerClient]:
+        if self.make_media_server_client is None:
+            raise NotImplementedError("media server client")
+        return self.make_media_server_client
+
+    @classmethod
+    def default(cls) -> Integrations:
+        from arrjanitor.integrations import factory
+
+        return cls(
+            factory.make_arr_client,
+            factory.make_download_client,
+            make_media_server_client=getattr(factory, "make_media_server_client", None),
+        )
+
+
+def _utc(t: datetime) -> datetime:
+    return t.replace(tzinfo=UTC) if t.tzinfo is None else t.astimezone(UTC)
+
+
+def _replacing_titles(snapshot: c.ScanSnapshot, media: list[Any]) -> dict[Any, str]:
+    """Release name (arr history ``sourceTitle``) of the import that replaced each REPLACED media item.
+
+    Matches the IMPORTED event of the same item at ``replaced_at`` (and with the same download id when there is
+    one); purely informational, never used for decisions.
+    """
+    wanted = {m.media for m in media if m.replaced_at is not None}
+    if not wanted:
+        return {}
+    imports: dict[Any, list[c.ArrHistoryEvent]] = {}
+    for arr in snapshot.arr:
+        for e in arr.events:
+            if e.event_type is c.HistoryEventType.IMPORTED and e.media in wanted and e.source_title:
+                imports.setdefault(e.media, []).append(e)
+    out: dict[Any, str] = {}
+    for m in media:
+        if m.replaced_at is None:
+            continue
+        at = _utc(m.replaced_at)
+        for e in imports.get(m.media, ()):
+            same_id = m.replaced_by_download_id is None or e.download_id == m.replaced_by_download_id
+            if same_id and _utc(e.occurred_at) == at:
+                out[m] = e.source_title
+                break
+    return out
+
+
+class _FetchError(Exception):
+    pass
+
+
+FILE_FETCH_BATCH_MAX = FILE_FETCH_MAX_HASHES  # SPEC 4.4: never more hashes per fetch_files call
+
+
+def _apply_files(cs: c.ClientSnapshot, got: dict[str, c.TorrentFiles], gone: set[str]) -> c.ClientSnapshot:
+    torrents = []
+    for t in cs.torrents:
+        if t.hash in gone:  # removed from the client between listing and fetch: not part of this run
+            continue
+        f = got.get(t.hash)
+        torrents.append(dataclasses.replace(t, files=f.files, file_sizes=f.sizes) if f is not None else t)
+    return dataclasses.replace(cs, torrents=tuple(torrents))
+
+
+def _blocked_deletes(snapshot: c.ScanSnapshot, incomplete: dict[int, tuple[int, int]]) -> dict[int, str]:
+    """client_id -> reason message for clients whose data-deleting actions must wait (SPEC 4.4).
+
+    One client: only an incompletely indexed client is blocked. Several clients: any incomplete client blocks
+    deletes everywhere, because its unknown file lists may be cross-client sharers (F3) of any candidate.
+    """
+    if not incomplete:
+        return {}
+    names = {cs.client_id: cs.name for cs in snapshot.clients}
+    progress = "; ".join(f"{names.get(cid, cid)} {k:,} of {n:,}" for cid, (k, n) in sorted(incomplete.items()))
+    msg = f"still indexing file lists ({progress}); data is not deleted until every torrent's file list is known"
+    targets = names if len(snapshot.clients) > 1 else incomplete
+    return {cid: msg for cid in targets}
+
+
+def _defer_blocked(
+    plan: ActionPlan, blocked: dict[int, str], decisions: list[CandidateDecision] | None = None
+) -> ActionPlan:
+    """Hold back data-deleting actions of blocked clients (SPEC 4.4). In every mode (report/manual too) every
+    eligible delete-data decision of a blocked client gets the ``FILE_LISTS_INCOMPLETE`` reason instead of its
+    planning reason, so "ready now" matches what automatic mode would do."""
+    if not blocked:
+        return plan
+
+    def reason(key: TorrentKey) -> DeferredAction:
+        return DeferredAction(key, Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, blocked[key[0]]))
+
+    held = {
+        d.assessment.key
+        for d in decisions or ()
+        if d.delete_data and d.status is c.DecisionStatus.ELIGIBLE and d.assessment.key[0] in blocked
+    }
+    held |= {a.key for a in plan.actions if a.delete_data and a.key[0] in blocked}
+    keep = [a for a in plan.actions if a.key not in held]
+    deferred = [x for x in plan.deferred if x.key not in held] + [reason(k) for k in sorted(held)]
+    return ActionPlan(tuple(keep), tuple(deferred))
+
+
+def _failed_client(snapshot: c.ScanSnapshot, client_id: int) -> bool:
+    return any(f.source_kind == "client" and f.source_id == client_id for f in snapshot.failures)
+
+
+def _with_cached_files(cs: c.ClientSnapshot, cache: dict[TorrentKey, models.Torrent]) -> c.ClientSnapshot:
+    def apply(t: c.TorrentInfo) -> c.TorrentInfo:
+        if t.files is not None:
+            return t
+        row = cache.get((t.client_id, t.hash))
+        if (
+            row is None
+            or row.files is None
+            or row.files_for_name != t.name
+            or row.files_for_size != t.size_bytes
+            or row.content_path != t.content_path
+            or row.save_path != t.save_path
+            or row.file_sizes is None
+            or len(row.files) != len(row.file_sizes)
+        ):
+            return t
+        return dataclasses.replace(t, files=tuple(row.files), file_sizes=tuple(int(x) for x in row.file_sizes))
+
+    return dataclasses.replace(cs, torrents=tuple(apply(t) for t in cs.torrents))
+
+
+def _accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+class DbHistoryStore:
+    """``contracts.history_store.HistoryStateStore`` on the run's DB session (committed with the source state)."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def load(self, instance_id: int) -> bytes | None:
+        try:
+            row = self.db.get(models.ArrHistoryState, instance_id)
+        except Exception:  # noqa: BLE001 - a broken cache only costs a full read
+            log.exception("history state load failed for instance %s", instance_id)
+            return None
+        return bytes(row.blob) if row is not None else None
+
+    def save(self, instance_id: int, blob: bytes) -> None:
+        row = self.db.get(models.ArrHistoryState, instance_id)
+        if row is None:
+            self.db.add(models.ArrHistoryState(instance_id=instance_id, blob=bytes(blob)))
+        else:
+            row.blob = bytes(blob)
+
+
+class RunInProgressError(Exception):
+    def __init__(self, run_id: int | None) -> None:
+        super().__init__("a run is already in progress")
+        self.run_id = run_id
+
+
+class EngineCapabilityError(Exception):
+    """Message is safe."""
+
+
+class EmptyListingError(Exception):
+    """Message is safe."""
+
+
+class PolicyError(Exception):
+    """Engine rejected the policy; message is safe (rule ids/names only)."""
+
+
+def safe_error(exc: BaseException) -> str:
+    """Message safe to store/show: IntegrationError messages are sanitized by contract; others are not."""
+    if isinstance(exc, IntegrationError):
+        return str(exc)[:500] or type(exc).__name__
+    if isinstance(exc, UrlError):
+        return str(exc)
+    if isinstance(exc, PolicyError | EngineCapabilityError | EmptyListingError):
+        return str(exc)
+    if isinstance(exc, NotImplementedError):
+        return "not available yet (component not implemented)"
+    return f"unexpected error ({type(exc).__name__})"
+
+
+_OUTAGE_CODES = frozenset({c.ReasonCode.INSTANCE_UNAVAILABLE, c.ReasonCode.MEDIA_SERVER_UNAVAILABLE})
+_OUTAGE_CODE_VALUES = frozenset(x.value for x in _OUTAGE_CODES)
+
+
+def _reason_dicts(reasons: Any) -> list[dict[str, str]]:
+    return [{"code": str(r.code), "message": r.message} for r in reasons]
+
+
+def _check_dict(chk: Any) -> dict[str, Any]:
+    return {
+        "server_id": chk.server_id,
+        "server_name": chk.server_name,
+        "listed": chk.listed,
+        "matches": [
+            {
+                "item_key": m.item_key,
+                "item_title": m.item_title,
+                "library": m.library,
+                "server_path": m.server_path,
+                "match": m.match,
+            }
+            for m in chk.matches
+        ],
+    }
+
+
+def _close(obj: Any) -> None:
+    try:
+        obj.close()
+    except Exception:  # noqa: BLE001
+        log.debug("close failed", exc_info=True)
+
+
+class RunManager:
+    def __init__(
+        self,
+        factory: sessionmaker[Session],
+        integrations: Integrations,
+        engine: ModuleType | Any,
+        clock: Callable[[], datetime] = utcnow,
+    ) -> None:
+        self.factory, self.integrations, self.engine, self.clock = factory, integrations, engine, clock
+        self.sleep: Callable[[float], None] = time.sleep  # pause between file-list batches (tests replace it)
+        self._lock = threading.Lock()
+        self._running_id: int | None = None
+        self._thread: threading.Thread | None = None
+        self._pending_apply = False
+
+    # ------------------------------------------------------------------------------------- control
+    @property
+    def running_run_id(self) -> int | None:
+        return self._running_id
+
+    def recover(self) -> None:
+        """Mark runs left 'running' by a crash/restart as failed."""
+        with self.factory() as db:
+            db.execute(
+                update(models.Run)
+                .where(models.Run.status == RunStatus.RUNNING.value)
+                .values(status=RunStatus.FAILED.value, error="interrupted by restart", finished_at=self.clock())
+            )
+            db.commit()
+
+    def start(self, trigger: RunTrigger, *, dry_run: bool = False, background: bool = True) -> int:
+        with self._lock:
+            if self._running_id is not None:
+                raise RunInProgressError(self._running_id)
+            with self.factory() as db:
+                run = models.Run(
+                    trigger=trigger.value,
+                    mode=get_settings(db)["mode"],
+                    dry_run=dry_run,
+                    status=RunStatus.RUNNING.value,
+                    started_at=self.clock(),
+                    stats=RunStats().model_dump(),
+                    failures=[],
+                )
+                db.add(run)
+                db.commit()
+                run_id = run.id
+            self._running_id = run_id
+            if trigger is RunTrigger.APPLY:
+                self._pending_apply = False
+        if background:
+            self._thread = threading.Thread(target=self._run_guarded, args=(run_id,), name=f"run-{run_id}", daemon=True)
+            self._thread.start()
+        else:
+            self._run_guarded(run_id)
+        return run_id
+
+    def request_apply(self, *, background: bool = True) -> int | None:
+        """Start an apply run now, or right after the current run finishes. Returns the run id if started."""
+        try:
+            return self.start(RunTrigger.APPLY, background=background)
+        except RunInProgressError:
+            self._pending_apply = True
+            return None
+
+    def wait(self, timeout: float | None = 30) -> None:
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
+
+    def _run_guarded(self, run_id: int) -> None:
+        try:
+            self._run(run_id)
+        except Exception as exc:  # noqa: BLE001 - last line of defence; recorded on the run
+            log.exception("run %s failed", run_id)
+            with self.factory() as db:
+                run = db.get(models.Run, run_id)
+                if run is not None:
+                    run.status, run.error, run.finished_at = RunStatus.FAILED.value, safe_error(exc), self.clock()
+                    audit(
+                        db,
+                        actor="system",
+                        event="run_finished",
+                        result="failed",
+                        run_id=run_id,
+                        message=f"run {run_id} failed: {safe_error(exc)}",
+                    )
+        finally:
+            with self._lock:
+                self._running_id = None
+                pending = self._pending_apply
+            if pending:
+                self.request_apply()
+
+    # ----------------------------------------------------------------------------------- the run
+    def _read_sources(self, db: Session) -> tuple[c.ScanSnapshot, dict[int, DownloadClientAdapter], dict[int, str]]:
+        integ = self.integrations
+        failures: list[c.SourceFailure] = []
+        arr_snaps: list[c.ArrSnapshot] = []
+        client_snaps: list[c.ClientSnapshot] = []
+        adapters: dict[int, DownloadClientAdapter] = {}
+        names: dict[int, str] = {}
+
+        def fail(kind: str, row: Any, exc: Exception) -> None:
+            msg = safe_error(exc)
+            if not isinstance(exc, IntegrationError | UrlError | EngineCapabilityError | EmptyListingError):
+                log.exception("%s %s read failed", kind, row.id)
+            row.last_error = msg
+            failures.append(c.SourceFailure(kind, row.id, row.name, msg))
+
+        for row in db.scalars(select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))):
+            client: ArrClient | None = None
+            try:
+                integ.check_target(row.url)
+                client = self._make_arr(configs.arr_config(row), db)
+                arr_snaps.append(client.snapshot())
+                row.last_sync_at, row.last_error = self.clock(), None
+            except Exception as exc:  # noqa: BLE001
+                fail("arr", row, exc)
+            finally:
+                if client is not None:
+                    _close(client)
+        for row in db.scalars(select(models.DownloadClient).where(models.DownloadClient.enabled.is_(True))):
+            names[row.id] = row.name
+            try:
+                integ.check_target(row.url)
+                adapter = integ.make_download_client(configs.client_config(row))
+                adapters[row.id] = adapter
+                torrents = adapter.list_torrents()
+                client_snaps.append(
+                    c.ClientSnapshot(row.id, c.ClientKind(row.kind), row.name, self.clock(), tuple(torrents))
+                )
+                row.last_sync_at, row.last_error = self.clock(), None
+            except Exception as exc:  # noqa: BLE001
+                fail("client", row, exc)
+        media_snaps: list[c.MediaServerSnapshot] = []
+        for row in db.scalars(select(models.MediaServer).where(models.MediaServer.enabled.is_(True))):
+            ms: MediaServerClient | None = None
+            try:
+                if MEDIA_SERVER_CHECK not in getattr(self.engine, "CAPABILITIES", frozenset()):
+                    raise EngineCapabilityError(
+                        "the engine does not implement the media-server check yet; no actions are possible "
+                        "while a media server is enabled"
+                    )
+                integ.check_target(row.url)
+                cfg = configs.media_server_config(row)
+                ms = integ.media_server_factory()(cfg)
+                files = ms.list_files()
+                if not files:  # a wrong token scope or an unmounted library must never look like "nothing listed"
+                    raise EmptyListingError("media server listed no library files; treated as unavailable")
+                media_snaps.append(
+                    c.MediaServerSnapshot(
+                        row.id, c.MediaServerKind(row.kind), row.name, self.clock(), cfg.path_mappings, tuple(files)
+                    )
+                )
+                row.last_sync_at, row.last_error, row.last_file_count = self.clock(), None, len(files)
+            except Exception as exc:  # noqa: BLE001
+                fail("media_server", row, exc)
+            finally:
+                if ms is not None:
+                    _close(ms)
+        db.commit()
+        snapshot = c.ScanSnapshot(tuple(arr_snaps), tuple(client_snaps), tuple(failures), tuple(media_snaps))
+        return snapshot, adapters, names
+
+    def _make_arr(self, cfg: c.ArrInstanceConfig, db: Session) -> ArrClient:
+        fn = self.integrations.make_arr_client
+        if _accepts_kwarg(fn, "history_store"):
+            return fn(cfg, history_store=DbHistoryStore(db))  # type: ignore[call-arg]
+        return fn(cfg)
+
+    def _attach_files(
+        self,
+        db: Session,
+        snapshot: c.ScanSnapshot,
+        adapters: dict[int, DownloadClientAdapter],
+        now: datetime,
+        settings: dict[str, Any],
+    ) -> tuple[c.ScanSnapshot, dict[int, tuple[int, int]]]:
+        """Phase 2 of the client read (SPEC 4.4): warm the per-torrent file-list cache within a budget.
+
+        Cached lists (valid while name, size, content_path and save_path are unchanged) are applied, then every
+        torrent still without a list is fetched, phase-1-superseded torrents first, in sequential batches of
+        ``file_fetch_batch_size`` with a pause between batches and at most ``file_fetch_max_batches`` batches per
+        client per run. A missing list can only *remove* protection (sharers), so clients that are not fully
+        indexed are returned in ``incomplete`` ({client_id: (indexed, total)}) and the caller blocks every
+        data-deleting action they affect. A failed fetch, or a hash missing from the answer that the client still
+        lists, is a client failure (run partial).
+        """
+        cache = {
+            (r.client_id, r.hash): r
+            for r in db.scalars(select(models.Torrent).where(models.Torrent.files_for_name.is_not(None)))
+        }
+        clients = [_with_cached_files(cs, cache) for cs in snapshot.clients]
+        snapshot = dataclasses.replace(snapshot, clients=tuple(clients))
+        if all(t.files is not None for cs in clients for t in cs.torrents):
+            return snapshot, {}
+        first = {a.key for a in self.engine.detect(snapshot, now) if a.superseded}
+        batch = max(1, min(int(settings["file_fetch_batch_size"]), FILE_FETCH_BATCH_MAX))
+        budget = batch * max(1, int(settings["file_fetch_max_batches"]))
+        pause = max(0, int(settings["file_fetch_pause_ms"])) / 1000
+        failures = list(snapshot.failures)
+        incomplete: dict[int, tuple[int, int]] = {}
+        out: list[c.ClientSnapshot] = []
+        for cs in clients:
+            missing = sorted(
+                (t.hash for t in cs.torrents if t.files is None), key=lambda h: ((cs.client_id, h) not in first, h)
+            )
+            fetch = getattr(adapters.get(cs.client_id), "fetch_files", None)
+            if not missing or fetch is None:  # fetch None: adapter predating SPEC 4.4 (lists files itself)
+                out.append(cs)
+                continue
+            try:
+                got, gone = self._fetch_files(adapters[cs.client_id], missing[:budget], batch, pause)
+            except _FetchError as exc:
+                self._client_failed(db, failures, cs, str(exc))
+                out.append(cs)
+                continue
+            cs = _apply_files(cs, got, gone)
+            known = sum(1 for t in cs.torrents if t.files is not None)
+            if known < len(cs.torrents):
+                incomplete[cs.client_id] = (known, len(cs.torrents))
+            log.info("client %s: file lists for %d of %d torrents", cs.client_id, known, len(cs.torrents))
+            out.append(cs)
+        db.commit()
+        return dataclasses.replace(snapshot, clients=tuple(out), failures=tuple(failures)), incomplete
+
+    def _fetch_files(
+        self, adapter: DownloadClientAdapter, hashes: list[str], batch: int, pause: float
+    ) -> tuple[dict[str, c.TorrentFiles], set[str]]:
+        """Fetch in sequential batches. Returns (lists, hashes confirmed gone from a fresh listing)."""
+        got: dict[str, c.TorrentFiles] = {}
+        try:
+            for i in range(0, len(hashes), batch):
+                if i and pause:
+                    self.sleep(pause)
+                part = hashes[i : i + batch]
+                for h, tf in adapter.fetch_files(part).items():
+                    got[h.lower()] = tf
+            absent = {h for h in hashes if h not in got}
+            if not absent:
+                return got, set()
+            listed = {t.hash for t in adapter.list_torrents()}
+        except Exception as exc:  # noqa: BLE001
+            if not isinstance(exc, IntegrationError):
+                log.exception("file list fetch failed")
+            raise _FetchError(f"file list fetch failed: {safe_error(exc)}") from exc
+        still = absent & listed
+        if still:
+            raise _FetchError(
+                f"file list fetch failed: no file list for {len(still)} torrent(s) the client still lists"
+            )
+        return got, absent
+
+    def _client_failed(self, db: Session, failures: list[c.SourceFailure], cs: c.ClientSnapshot, msg: str) -> None:
+        row = db.get(models.DownloadClient, cs.client_id)
+        if row is not None:
+            row.last_error = msg
+        failures.append(c.SourceFailure("client", cs.client_id, cs.name, msg))
+
+    def _verify_before_acting(
+        self,
+        db: Session,
+        snapshot: c.ScanSnapshot,
+        adapters: dict[int, DownloadClientAdapter],
+        plan: ActionPlan,
+        decisions: list[CandidateDecision],
+        settings: dict[str, Any],
+    ) -> c.ScanSnapshot:
+        """Hole 3 (SPEC 4.4): fresh file lists for every planned torrent and its known sharers, never the cache.
+
+        Returns the snapshot with those lists replaced (the caller re-runs detect/evaluate/plan on it); a failure
+        is recorded as a client failure in the returned snapshot, which stops execution.
+        """
+        by_key = {d.assessment.key: d for d in decisions}
+        keys: set[TorrentKey] = set()
+        for a in plan.actions:
+            keys.add(a.key)
+            d = by_key.get(a.key)
+            if d is not None:
+                keys.update((a.key[0], h) for h in d.shares_data_with)
+                keys.update(tuple(k) for k in d.shares_data_with_other_clients)
+        batch = max(1, min(int(settings["file_fetch_batch_size"]), FILE_FETCH_BATCH_MAX))
+        pause = max(0, int(settings["file_fetch_pause_ms"])) / 1000
+        failures = list(snapshot.failures)
+        out = []
+        for cs in snapshot.clients:
+            hashes = sorted(h for cid, h in keys if cid == cs.client_id)
+            adapter = adapters.get(cs.client_id)
+            if not hashes or getattr(adapter, "fetch_files", None) is None:
+                out.append(cs)
+                continue
+            try:
+                got, gone = self._fetch_files(adapter, hashes, batch, pause)  # type: ignore[arg-type]
+            except _FetchError as exc:
+                self._client_failed(db, failures, cs, f"before acting: {exc}")
+                out.append(cs)
+                continue
+            out.append(_apply_files(cs, got, gone))
+        db.commit()
+        return dataclasses.replace(snapshot, clients=tuple(out), failures=tuple(failures))
+
+    def _run(self, run_id: int) -> None:
+        eng = self.engine
+        with self.factory() as db:
+            run = db.get(models.Run, run_id)
+            assert run is not None
+            settings = get_settings(db)
+            mode = c.Mode(run.mode)
+            audit(
+                db,
+                actor="system",
+                event="run_started",
+                result="ok",
+                run_id=run_id,
+                message=f"{run.trigger} run started (mode {mode.value}{', dry run' if run.dry_run else ''})",
+            )
+
+            adapters: dict[int, DownloadClientAdapter] = {}
+            try:
+                snapshot, adapters, client_names = self._read_sources(db)
+                now = self.clock()
+                snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
+                pol = configs.policy(db, settings)
+                existing: dict[TorrentKey, CandidateStatus] = {}
+                approved_as: dict[TorrentKey, tuple[str | None, bool]] = {}  # action/delete_data the owner approved
+                for x in db.scalars(select(models.Candidate)):
+                    existing[(x.client_id, x.hash)] = CandidateStatus(x.status)
+                    if x.status == CandidateStatus.APPROVED.value:
+                        approved_as[(x.client_id, x.hash)] = (x.planned_action, bool(x.delete_data))
+                revoked: dict[TorrentKey, str | None] = {}  # key -> approved action that no longer covers it
+                plan_mode = c.Mode.AUTO if run.dry_run else mode
+                blocked = _blocked_deletes(snapshot, incomplete)
+
+                def evaluate_all(snap: c.ScanSnapshot):  # noqa: ANN202
+                    ok = {s.client_id for s in snap.clients if not _failed_client(snap, s.client_id)}
+                    assessed = list(eng.detect(snap, now))
+                    try:
+                        decided = list(eng.evaluate([a for a in assessed if a.superseded], snap, pol, now))
+                    except ValueError as exc:  # Engine: invalid policy (SPEC 6.5 / deviation 7) -> run fails
+                        raise PolicyError(f"invalid rules: {str(exc)[:300]}") from exc
+                    approved = {k for k, st in existing.items() if st is CandidateStatus.APPROVED and k[0] in ok}
+                    # an approval covers the action the owner saw, or a less destructive one (SPEC 6.6)
+                    revoked.clear()
+                    for d in decided:
+                        k = d.assessment.key
+                        if k in approved and not lifecycle.approval_covers(
+                            *approved_as[k], d.action.value if d.action else None, d.delete_data
+                        ):
+                            revoked[k] = approved_as[k][0]
+                    approved -= revoked.keys()
+                    # skipped / excluded / done / gone are never planned again (until the user resets them)
+                    plannable = [d for d in decided if existing.get(d.assessment.key) not in lifecycle.STICKY]
+                    planned = eng.plan(
+                        plannable, mode=plan_mode, approved=approved, max_actions=pol.max_actions_per_run
+                    )
+                    return ok, assessed, decided, _defer_blocked(planned, blocked, decided)
+
+                ok_clients, assessments, decisions, plan = evaluate_all(snapshot)
+                results: list[ActionResult] = []
+                if plan.actions and not run.dry_run and not snapshot.failures:
+                    # never act on a cached file list: refetch the planned torrents and their sharers, re-decide
+                    snapshot = self._verify_before_acting(db, snapshot, adapters, plan, decisions, settings)
+                    ok_clients, assessments, decisions, plan = evaluate_all(snapshot)
+                failures = snapshot.failures
+                if plan.actions and (run.dry_run or not failures):
+                    live = {k: a for k, a in adapters.items() if k in ok_clients}
+                    results = list(eng.execute(plan, live, dry_run=run.dry_run, clock=self.clock))
+            finally:
+                for adapter in adapters.values():
+                    _close(adapter)
+
+            stats = self._persist(
+                db,
+                run,
+                mode,
+                snapshot,
+                assessments,
+                decisions,
+                results,
+                {d.key: d.reason for d in plan.deferred},
+                ok_clients,
+                client_names,
+                partial=bool(failures),
+                revoked=revoked,
+            )
+            stats.actions_planned = len(plan.actions)
+            run.stats = stats.model_dump()
+            run.failures = [
+                {"source_kind": f.source_kind, "source_id": f.source_id, "name": f.name, "error": f.error}
+                for f in failures
+            ]
+            run.status = (RunStatus.PARTIAL if failures else RunStatus.SUCCEEDED).value
+            run.finished_at = self.clock()
+            msg = (
+                f"run {run_id} {run.status}: {stats.superseded} superseded, {stats.eligible} eligible, "
+                f"{stats.actions_ok} actions ok, {stats.actions_failed} failed"
+            )
+            if failures:
+                msg = (
+                    f"run {run_id} partial: not evaluated ({len(failures)} source(s) failed: "
+                    f"{', '.join(f.name for f in failures)}); no actions executed, candidates unchanged"
+                )
+            else:
+                if stats.kept_by_media_server:
+                    msg += f", {stats.kept_by_media_server} kept by media server"
+                if stats.waiting_for_indexing:
+                    msg += f", {stats.waiting_for_indexing} waiting for file-list indexing"
+            audit(
+                db,
+                actor="system",
+                event="run_finished",
+                result="partial" if failures else "ok",
+                run_id=run_id,
+                message=msg,
+                details={"stats": run.stats},
+                commit=False,
+            )
+            db.commit()
+
+    # ------------------------------------------------------------------------------------ persist
+    def _persist(
+        self,
+        db: Session,
+        run: models.Run,
+        mode: c.Mode,
+        snapshot: c.ScanSnapshot,
+        assessments: list[TorrentAssessment],
+        decisions: list[CandidateDecision],
+        results: list[ActionResult],
+        deferred: dict[TorrentKey, Any],
+        ok_clients: set[int],
+        client_names: dict[int, str],
+        *,
+        partial: bool,
+        revoked: Mapping[TorrentKey, str | None] | None = None,
+    ) -> RunStats:
+        now = self.clock()
+        stats = RunStats()
+        revoked = revoked or {}
+        by_key = {a.key: a for a in assessments}
+        dec_by_key = {d.assessment.key: d for d in decisions}
+        res_by_key = {r.planned.key: r for r in results}
+        present = {(t.client_id, t.hash) for s in snapshot.clients for t in s.torrents}
+
+        # --- torrent snapshot (only clients read successfully)
+        kept_rows = 0
+        for cs in snapshot.clients:
+            existing = {
+                t.hash: t for t in db.scalars(select(models.Torrent).where(models.Torrent.client_id == cs.client_id))
+            }
+            seen: set[str] = set()
+            for t in cs.torrents:
+                seen.add(t.hash)
+                a = by_key.get((t.client_id, t.hash))
+                row = existing.get(t.hash)
+                if row is None:
+                    row = models.Torrent(client_id=t.client_id, hash=t.hash, first_seen_at=now)
+                    db.add(row)
+                cache_key = (t.name, t.size_bytes, t.content_path, t.save_path)
+                if t.files is None and (row.files_for_name, row.files_for_size, row.content_path, row.save_path) != (
+                    cache_key
+                ):  # torrent changed and its list was not refetched: the cached list is void
+                    row.files = row.file_sizes = row.files_for_name = row.files_for_size = None
+                row.name, row.size_bytes, row.state, row.progress = t.name, t.size_bytes, t.state.value, t.progress
+                row.save_path, row.content_path = t.save_path, t.content_path
+                row.added_at, row.completed_at = t.added_at, t.completed_at
+                row.seeding_time_s = int(t.seeding_time.total_seconds()) if t.seeding_time is not None else None
+                row.ratio, row.category, row.tags = t.ratio, t.category, list(t.tags)
+                row.tracker_hosts = list(c.tracker_hosts(t.trackers))
+                if t.files is not None and t.file_sizes is not None and len(t.files) == len(t.file_sizes):
+                    files, sizes = list(t.files), list(t.file_sizes)
+                    if (row.files, row.file_sizes, row.files_for_name, row.files_for_size) != (
+                        files,
+                        sizes,
+                        t.name,
+                        t.size_bytes,
+                    ):
+                        row.files, row.file_sizes = files, sizes
+                        row.files_for_name, row.files_for_size, row.files_fetched_at = t.name, t.size_bytes, now
+                # A partial run is not evaluated: torrents already known keep the verdict of the last evaluated
+                # run (e.g. "kept by media server" during a Plex outage); only new torrents take this run's view.
+                if partial and row.headline_reason:
+                    outage = [r for r in (a.reasons if a else ()) if r.code in _OUTAGE_CODES]
+                    kept = [r for r in row.reasons or () if r.get("code") not in _OUTAGE_CODE_VALUES]
+                    row.reasons = kept + _reason_dicts(outage)  # last verdict plus why this run did not evaluate
+                else:
+                    row.arr_instance_ids = list(a.instance_ids) if a else []
+                    row.superseded = bool(a and a.superseded)
+                    row.superseded_at = a.superseded_at if a else None
+                    row.reasons = _reason_dicts(a.reasons) if a else []
+                    row.headline_reason = (
+                        str(a.reasons[0].code) if a and a.reasons else c.ReasonCode.NOT_GRABBED_BY_ARR.value
+                    )
+                kept_rows += row.headline_reason == c.ReasonCode.STILL_IN_MEDIA_SERVER.value
+                row.last_seen_at, row.last_run_id = now, run.id
+            for h, row in existing.items():
+                if h not in seen:
+                    db.delete(row)
+            stats.torrents_seen += len(cs.torrents)
+        stats.arr_grabbed = sum(
+            1 for a in assessments if a.reasons and a.reasons[0].code is not c.ReasonCode.NOT_GRABBED_BY_ARR
+        )
+
+        def log_status(
+            key: TorrentKey,
+            name: str,
+            prev: str | None,
+            new: str,
+            reasons: list,
+            size: int,
+            rule_id: int | None = None,
+            rule_name: str | None = None,
+            note: str = "",
+        ) -> None:
+            audit(
+                db,
+                actor="system",
+                event="candidate_status",
+                result="ok",
+                run_id=run.id,
+                client_id=key[0],
+                client_name=client_names.get(key[0]),
+                hash=key[1],
+                torrent_name=name,
+                rule_id=rule_id,
+                rule_name=rule_name,
+                size_bytes=size,
+                reasons=reasons,
+                message=f"{name}: {prev or 'new'} -> {new}{note}",
+                details={"from": prev, "to": new},
+                commit=False,
+            )
+
+        # --- partial run (SPEC 7, decided 2026-12-27): candidate lifecycle is frozen. No new candidates, no status
+        # changes, no revoked approvals, no not_superseded flips; only stats and the run record. Nothing executes.
+        stats.kept_by_media_server = sum(
+            1 for a in assessments if a.reasons and a.reasons[0].code is c.ReasonCode.STILL_IN_MEDIA_SERVER
+        )
+        stats.waiting_for_indexing = sum(
+            1 for r in deferred.values() if getattr(r, "code", None) is c.ReasonCode.FILE_LISTS_INCOMPLETE
+        )
+        if partial:
+            stats.evaluated = False
+            stats.kept_by_media_server = kept_rows  # last evaluated verdicts, kept in the snapshot above
+            for d in decisions:
+                stats.superseded += 1
+                stats.bytes_reclaimable += d.reclaimable_bytes
+                stats.waiting += d.status is c.DecisionStatus.WAITING
+                stats.eligible += d.status is c.DecisionStatus.ELIGIBLE
+            stats.actions_dry_run = sum(1 for r in results if r.status is c.ActionStatus.DRY_RUN)
+            return stats
+
+        # --- candidates for superseded torrents
+        replacing_titles = _replacing_titles(snapshot, [m for d in dec_by_key.values() for m in d.assessment.media])
+        cands = {(x.client_id, x.hash): x for x in db.scalars(select(models.Candidate))}
+        for key, d in dec_by_key.items():
+            a = d.assessment
+            stats.superseded += 1
+            stats.bytes_reclaimable += d.reclaimable_bytes
+            stats.waiting += d.status is c.DecisionStatus.WAITING
+            stats.eligible += d.status is c.DecisionStatus.ELIGIBLE
+            res = res_by_key.get(key)
+            real = res if res is not None and res.status is not c.ActionStatus.DRY_RUN else None
+            cand = cands.get(key)
+            prev = CandidateStatus(cand.status) if cand else None
+            new = lifecycle.next_status(prev, d.status, mode, real.status if real else None)
+            escalated = key in revoked and prev is CandidateStatus.APPROVED and new is CandidateStatus.APPROVED
+            if escalated:  # approval no longer covers the action: ask again
+                new = CandidateStatus.PENDING_APPROVAL
+            if cand is None:
+                cand = models.Candidate(client_id=key[0], hash=key[1], first_seen_run_id=run.id, status=new.value)
+                db.add(cand)
+                cands[key] = cand
+            reasons = _reason_dicts(d.reasons)
+            if key in deferred and new not in lifecycle.STICKY:
+                reasons.append({"code": str(deferred[key].code), "message": deferred[key].message})
+            cand.name, cand.size_bytes, cand.reclaimable_bytes = a.name, a.size_bytes, d.reclaimable_bytes
+            cand.decision = d.status.value
+            cand.superseded_at = a.superseded_at or now
+            cand.eligible_at = d.eligible_at
+            cand.rule_id, cand.rule_name, cand.tracker_host = d.rule_id, d.rule_name, d.tracker_host
+            cand.planned_action = d.action.value if d.action else None
+            cand.delete_data = d.delete_data
+            cand.action_tag = getattr(d, "action_tag", None)
+            cand.media_server_checks = [_check_dict(x) for x in getattr(a, "media_server_checks", ())]
+            cand.shares_data_with_other_clients = [list(k) for k in getattr(d, "shares_data_with_other_clients", ())]
+            cand.shares_data_with = list(d.shares_data_with)
+            cand.possible_linked_copies = list(getattr(d, "possible_linked_copies", ()))
+            cand.reclaimable_uncertain = bool(getattr(d, "reclaimable_uncertain", False)) and d.delete_data
+            cand.instance_ids = list(a.instance_ids)
+            cand.media = [
+                MediaOut(
+                    instance_id=m.media.instance_id,
+                    media_type=m.media.media_type,
+                    media_id=m.media.media_id,
+                    title=m.title,
+                    status=m.status,
+                    imported_at=m.imported_at,
+                    replaced_at=m.replaced_at,
+                    replaced_by_download_id=m.replaced_by_download_id,
+                    replaced_by_title=replacing_titles.get(m),
+                ).model_dump(mode="json")
+                for m in a.media
+            ]
+            cand.reasons = reasons
+            cand.last_run_id = run.id
+            if res is not None:
+                field_name = {
+                    c.ActionStatus.OK: "actions_ok",
+                    c.ActionStatus.DRY_RUN: "actions_dry_run",
+                    c.ActionStatus.FAILED: "actions_failed",
+                    c.ActionStatus.ABORTED: "actions_failed",
+                }.get(res.status)
+                if field_name:
+                    setattr(stats, field_name, getattr(stats, field_name) + 1)
+                freed = res.bytes_freed if res.status is c.ActionStatus.OK else 0
+                stats.bytes_freed += freed
+                if real is not None:
+                    cand.executed_at = res.executed_at or now
+                    cand.result_message = res.error or res.status.value
+                p = res.planned
+                verb = {c.ActionStatus.DRY_RUN: "would", c.ActionStatus.OK: "did"}.get(
+                    res.status, f"{res.status.value}:"
+                )
+                audit(
+                    db,
+                    actor="system",
+                    event="action",
+                    result=res.status.value,
+                    dry_run=res.status is c.ActionStatus.DRY_RUN,
+                    run_id=run.id,
+                    client_id=key[0],
+                    client_name=client_names.get(key[0]),
+                    hash=key[1],
+                    torrent_name=a.name,
+                    rule_id=p.rule_id,
+                    rule_name=d.rule_name,
+                    action=p.action.value,
+                    size_bytes=p.size_bytes,
+                    bytes_freed=freed,
+                    reasons=reasons,
+                    message=f"{verb} {p.action.value.replace('_', ' ')}: {a.name}"
+                    + (f" ({res.error})" if res.error else ""),
+                    details={"delete_data": p.delete_data, "tag": p.tag},
+                    commit=False,
+                )
+            if prev is not new:
+                cand.status = new.value
+                note = ""
+                if prev is CandidateStatus.APPROVED and new in (CandidateStatus.WAITING, CandidateStatus.KEPT):
+                    note = " (approval revoked: no longer eligible)"
+                elif escalated:
+                    action = d.action.value.replace("_", " ") if d.action else "none"
+                    note = f" (approval revoked: the action is now {action}, more destructive than approved)"
+                    cand.decided_by = cand.decided_at = None
+                    cand.approval_revoked = {
+                        "at": now.isoformat(),
+                        "from_action": revoked.get(key),
+                        "to_action": d.action.value if d.action else None,
+                    }
+                log_status(
+                    key,
+                    a.name,
+                    prev.value if prev else None,
+                    new.value,
+                    reasons,
+                    a.size_bytes,
+                    d.rule_id,
+                    d.rule_name,
+                    note,
+                )
+
+        # --- existing candidates that are no longer superseded or are gone (clients read OK only)
+        for key, cand in cands.items():
+            if key in dec_by_key or key[0] not in ok_clients:
+                continue
+            prev = CandidateStatus(cand.status)
+            new = lifecycle.status_when_not_superseded(prev, key in present)
+            if new is not prev:
+                cand.status = new.value
+                cand.last_run_id = run.id
+                if key in by_key:
+                    cand.reasons = _reason_dicts(by_key[key].reasons)
+                    cand.media_server_checks = [_check_dict(x) for x in by_key[key].media_server_checks]
+                log_status(key, cand.name, prev.value, new.value, cand.reasons, cand.size_bytes)
+        return stats

@@ -1,0 +1,732 @@
+"""Pydantic request/response models for /api/v1. This module IS the API contract (with routes/*).
+
+Conventions: snake_case JSON, ints for ids, bytes for sizes, ISO-8601 UTC datetimes ("...Z"),
+secrets always returned as MASK (or null when unset). PATCH bodies are partial: omitted field = unchanged;
+a secret equal to MASK = unchanged.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated, Any, Generic, TypeVar
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+
+from arrjanitor.contracts.models import (
+    ActionStatus,
+    ArrKind,
+    ClientKind,
+    CrossSeedPolicy,
+    DecisionStatus,
+    ExclusionKind,
+    MediaServerKind,
+    MediaStatus,
+    MediaType,
+    Mode,
+    ReasonCode,
+    RuleAction,
+    SeedRequirement,
+    TorrentState,
+)
+
+MASK = "********"
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+Url = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512, pattern=r"^https?://")]
+Secret = Annotated[str, StringConstraints(min_length=1, max_length=255)]
+T = TypeVar("T")
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+# ------------------------------------------------------------------------------------------ common
+
+
+class ErrorCode(StrEnum):
+    VALIDATION_ERROR = "validation_error"  # 422
+    SECRET_REQUIRED = "secret_required"  # noqa: S105 - 422 URL host/port/scheme changed: re-enter the API key / password
+    UNAUTHORIZED = "unauthorized"  # 401 no/invalid credentials
+    SETUP_REQUIRED = "setup_required"  # 401 no admin yet; call POST /auth/setup
+    SETUP_TOKEN_INVALID = "setup_token_invalid"  # noqa: S105 - 401 POST /auth/setup without the one-time token
+    INVALID_HOST = "invalid_host"  # 400 Host header not allowed (ARRJANITOR_ALLOWED_HOSTS); sent by middleware
+    CSRF_FAILED = "csrf_failed"  # 403 cookie auth without valid X-CSRF-Token on unsafe method
+    FORBIDDEN = "forbidden"  # 403
+    NOT_FOUND = "not_found"  # 404
+    CONFLICT = "conflict"  # 409 duplicate name, run already running, setup already done, default rule
+    RATE_LIMITED = "rate_limited"  # 429 too many failed logins
+    NOT_IMPLEMENTED = "not_implemented"  # 501 (phase-0 stubs only)
+    INTERNAL = "internal_error"  # 500
+
+
+class ErrorDetail(Model):
+    code: ErrorCode
+    message: str
+    details: list[dict[str, Any]] | dict[str, Any] | None = None
+
+
+class ErrorResponse(Model):
+    error: ErrorDetail
+
+
+class Page(Model, Generic[T]):
+    items: list[T]
+    total: int
+    page: int  # 1-based
+    page_size: int
+
+
+class ReasonOut(Model):
+    code: ReasonCode
+    message: str
+
+
+class TestResultOut(Model):
+    ok: bool
+    message: str
+    version: str | None = None
+
+
+# -------------------------------------------------------------------------------------- system/auth
+
+
+class HealthOut(Model):
+    status: str = "ok"  # "ok" | "degraded" (db unreachable)
+    version: str
+
+
+class SystemStatusOut(Model):
+    version: str
+    started_at: datetime
+    db_revision: str | None
+    python_version: str
+    setup_required: bool
+
+
+class AuthStateOut(Model):
+    setup_required: bool
+    authenticated: bool
+    username: str | None = None
+    method: str | None = None  # "session" | "api_key"
+    csrf_token: str | None = None  # present for session auth; send as X-CSRF-Token on unsafe methods
+
+
+class SetupIn(Model):
+    # one-time token from the container log ("Setup token: ...") or <config>/setup-token
+    setup_token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    password: Annotated[str, StringConstraints(min_length=8, max_length=256)]
+
+
+class LoginIn(Model):
+    username: str
+    password: str
+
+
+class SessionOut(Model):
+    username: str
+    csrf_token: str
+    expires_at: datetime
+
+
+class PasswordChangeIn(Model):
+    current_password: str
+    new_password: Annotated[str, StringConstraints(min_length=8, max_length=256)]
+
+
+# ---------------------------------------------------------------------------------------- settings
+
+
+class SettingsOut(Model):
+    mode: Mode
+    scheduler_enabled: bool
+    scan_interval_minutes: int
+    max_actions_per_run: int
+    cross_seed_policy: CrossSeedPolicy
+    # SPEC 6.4: same-client cross-seeds in other directories are hardlinks or copies, never symlinks. Default false
+    # keeps such data (a symlink cross-seed would break); true lets it be deleted (space may not be freed).
+    cross_seeds_use_hardlinks: bool
+    session_ttl_hours: int
+    file_fetch_batch_size: int  # torrents per fetch_files call (1-100)
+    file_fetch_pause_ms: int  # pause between calls
+    file_fetch_max_batches: int  # calls per client per run while indexing (first runs warm the cache)
+    api_key: str  # always MASK
+
+
+class SettingsPatch(Model):
+    mode: Mode | None = None
+    scheduler_enabled: bool | None = None
+    scan_interval_minutes: Annotated[int, Field(ge=5, le=10080)] | None = None
+    max_actions_per_run: Annotated[int, Field(ge=0, le=1000)] | None = None
+    cross_seed_policy: CrossSeedPolicy | None = None
+    cross_seeds_use_hardlinks: bool | None = None
+    session_ttl_hours: Annotated[int, Field(ge=1, le=8760)] | None = None
+    file_fetch_batch_size: Annotated[int, Field(ge=1, le=100)] | None = None
+    file_fetch_pause_ms: Annotated[int, Field(ge=0, le=10000)] | None = None
+    file_fetch_max_batches: Annotated[int, Field(ge=1, le=1000)] | None = None
+
+
+SETTINGS_DEFAULTS: dict[str, Any] = {
+    "mode": Mode.REPORT.value,
+    "scheduler_enabled": True,
+    "scan_interval_minutes": 60,
+    "max_actions_per_run": 10,
+    "cross_seed_policy": CrossSeedPolicy.REMOVE_TORRENT_ONLY.value,
+    "cross_seeds_use_hardlinks": False,  # protective (SPEC 6.4 possible linked copies)
+    "session_ttl_hours": 720,
+    # file-list indexing (SPEC 4.4): sequential batches with a pause, budget per client per run
+    "file_fetch_batch_size": 100,
+    "file_fetch_pause_ms": 250,
+    "file_fetch_max_batches": 10,
+}
+
+
+class ApiKeyOut(Model):
+    api_key: str  # plaintext; returned ONLY by POST /settings/api-key/regenerate
+
+
+# --------------------------------------------------------------------------------------- instances
+
+
+class InstanceIn(Model):
+    name: Name
+    kind: ArrKind
+    url: Url
+    api_key: Secret
+    enabled: bool = True
+    verify_tls: bool = True
+    timeout_s: Annotated[float, Field(ge=1, le=300)] = 30.0
+
+
+class InstancePatch(Model):
+    name: Name | None = None
+    url: Url | None = None
+    api_key: Secret | None = None  # MASK or omitted = unchanged
+    enabled: bool | None = None
+    verify_tls: bool | None = None
+    timeout_s: Annotated[float, Field(ge=1, le=300)] | None = None
+
+
+class InstanceTestIn(InstanceIn):
+    id: int | None = None  # when editing: api_key == MASK means "use the stored key of this id"
+
+
+class InstanceOut(Model):
+    id: int
+    name: str
+    kind: ArrKind
+    url: str
+    api_key: str  # MASK
+    enabled: bool
+    verify_tls: bool
+    timeout_s: float
+    created_at: datetime
+    updated_at: datetime
+    last_sync_at: datetime | None
+    last_error: str | None
+
+
+# -------------------------------------------------------------------------------- download clients
+
+
+class ClientIn(Model):
+    name: Name
+    kind: ClientKind
+    url: Url
+    username: Annotated[str, StringConstraints(max_length=255)] | None = None
+    password: Secret | None = None
+    enabled: bool = True
+    verify_tls: bool = True
+    timeout_s: Annotated[float, Field(ge=1, le=300)] = 30.0
+
+
+class ClientPatch(Model):
+    name: Name | None = None
+    url: Url | None = None
+    username: Annotated[str, StringConstraints(max_length=255)] | None = None  # "" clears
+    password: Annotated[str, StringConstraints(max_length=255)] | None = None  # MASK = unchanged, "" clears
+    enabled: bool | None = None
+    verify_tls: bool | None = None
+    timeout_s: Annotated[float, Field(ge=1, le=300)] | None = None
+
+
+class ClientTestIn(ClientIn):
+    id: int | None = None  # password == MASK means "use the stored password of this id"
+
+
+class ClientOut(Model):
+    id: int
+    name: str
+    kind: ClientKind
+    url: str
+    username: str | None
+    password: str | None  # MASK if set, null if not set
+    enabled: bool
+    verify_tls: bool
+    timeout_s: float
+    created_at: datetime
+    updated_at: datetime
+    last_sync_at: datetime | None
+    last_error: str | None
+    # file-list index (SPEC 4.4): torrents of the last snapshot with a known file list / all torrents
+    file_lists_indexed: int = 0
+    file_lists_total: int = 0
+
+
+# ------------------------------------------------------------------------------------ media servers
+
+AbsPath = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1024, pattern=r"^/")]
+
+
+class PathMappingIn(Model):
+    """Media-server path prefix -> arr path prefix. Both absolute POSIX paths; trailing slashes are dropped."""
+
+    server_prefix: AbsPath
+    arr_prefix: AbsPath
+
+
+class MediaServerIn(Model):
+    name: Name
+    kind: MediaServerKind = MediaServerKind.PLEX
+    url: Url
+    token: Secret  # Plex X-Plex-Token
+    path_mappings: Annotated[list[PathMappingIn], Field(max_length=20)] = []
+    enabled: bool = True
+    verify_tls: bool = True
+    timeout_s: Annotated[float, Field(ge=1, le=600)] = 60.0
+
+
+class MediaServerPatch(Model):
+    name: Name | None = None
+    url: Url | None = None
+    token: Secret | None = None  # MASK or omitted = unchanged; required when the URL origin changes
+    path_mappings: Annotated[list[PathMappingIn], Field(max_length=20)] | None = None  # replaces the list
+    enabled: bool | None = None
+    verify_tls: bool | None = None
+    timeout_s: Annotated[float, Field(ge=1, le=600)] | None = None
+
+
+class MediaServerTestIn(MediaServerIn):
+    id: int | None = None  # token == MASK means "use the stored token of this id" (same origin only)
+
+
+class PathMappingOut(Model):
+    server_prefix: str
+    arr_prefix: str
+
+
+class MediaServerOut(Model):
+    id: int
+    name: str
+    kind: MediaServerKind
+    url: str
+    token: str  # MASK
+    path_mappings: list[PathMappingOut]
+    enabled: bool
+    verify_tls: bool
+    timeout_s: float
+    created_at: datetime
+    updated_at: datetime
+    last_sync_at: datetime | None
+    last_error: str | None
+    last_file_count: int | None  # files listed by the last successful read
+
+
+# ------------------------------------------------------------------------------------------- rules
+
+TrackerPattern = Annotated[
+    str,
+    BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v),  # lowercase before the pattern
+    StringConstraints(
+        min_length=1,
+        max_length=255,
+        pattern=r"^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+    ),
+]
+
+
+class RuleIn(Model):
+    name: Name
+    enabled: bool = True
+    priority: Annotated[int, Field(ge=0, le=10000)] = 100
+    tracker_patterns: Annotated[list[TrackerPattern], Field(min_length=1, max_length=50)]
+    min_seed_time_hours: Annotated[float, Field(ge=0)] | None = None
+    min_ratio: Annotated[float, Field(ge=0)] | None = None
+    seed_requirement: SeedRequirement = SeedRequirement.ALL
+    grace_hours: Annotated[float, Field(ge=0)] = 96.0
+    action: RuleAction = RuleAction.REMOVE_WITH_DATA
+    action_tag: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+
+
+class RulePatch(Model):
+    """For the default rule: tracker_patterns must stay empty and enabled must stay true (409 otherwise)."""
+
+    name: Name | None = None
+    enabled: bool | None = None
+    priority: Annotated[int, Field(ge=0, le=10000)] | None = None
+    tracker_patterns: Annotated[list[TrackerPattern], Field(max_length=50)] | None = None
+    min_seed_time_hours: Annotated[float, Field(ge=0)] | None = None  # send null explicitly to clear
+    min_ratio: Annotated[float, Field(ge=0)] | None = None  # send null explicitly to clear
+    seed_requirement: SeedRequirement | None = None
+    grace_hours: Annotated[float, Field(ge=0)] | None = None
+    action: RuleAction | None = None
+    action_tag: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = None
+
+
+class RuleOut(Model):
+    id: int
+    name: str
+    is_default: bool
+    enabled: bool
+    priority: int
+    tracker_patterns: list[str]
+    min_seed_time_hours: float | None
+    min_ratio: float | None
+    seed_requirement: SeedRequirement
+    grace_hours: float
+    action: RuleAction
+    action_tag: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+DEFAULT_RULE: dict[str, Any] = {
+    "name": "Default",
+    "is_default": True,
+    "enabled": True,
+    "priority": 10000,
+    "tracker_patterns": [],
+    "min_seed_time_hours": 14 * 24.0,
+    "min_ratio": 1.0,
+    "seed_requirement": SeedRequirement.ANY.value,
+    "grace_hours": 96.0,
+    "action": RuleAction.REMOVE_WITH_DATA.value,
+    "action_tag": None,
+}
+
+
+class ExclusionIn(Model):
+    kind: ExclusionKind
+    value: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=255)]
+    note: Annotated[str, StringConstraints(max_length=255)] | None = None
+
+
+class ExclusionOut(Model):
+    id: int
+    kind: ExclusionKind
+    value: str
+    note: str | None
+    created_at: datetime
+
+
+# -------------------------------------------------------------------------------------------- runs
+
+
+class RunTrigger(StrEnum):
+    SCHEDULED = "scheduled"
+    MANUAL = "manual"
+    APPLY = "apply"  # started by approving candidates in manual mode
+
+
+class RunStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    PARTIAL = "partial"  # some source failed; no actions were executed (SPEC 6.7)
+    FAILED = "failed"
+
+
+class RunIn(Model):
+    dry_run: bool = False  # true: plan as the current mode would, execute nothing, audit as dry_run
+
+
+class RunStats(Model):
+    torrents_seen: int = 0
+    arr_grabbed: int = 0  # torrents whose hash was grabbed by an enabled instance
+    superseded: int = 0
+    waiting: int = 0
+    eligible: int = 0
+    actions_planned: int = 0
+    actions_ok: int = 0
+    actions_failed: int = 0
+    actions_dry_run: int = 0
+    bytes_reclaimable: int = 0  # sum reclaimable_bytes of superseded torrents
+    bytes_freed: int = 0
+    # false for partial runs: detection was not trustworthy, counts above are not a statement about the library
+    evaluated: bool = True
+    kept_by_media_server: int = 0  # arr says replaced, a media server still lists it (headline still_in_media_server)
+    waiting_for_indexing: int = 0  # eligible data-deleting candidates held back by FILE_LISTS_INCOMPLETE (SPEC 4.4)
+
+
+class SourceFailureOut(Model):
+    source_kind: str  # "arr" | "client"
+    source_id: int
+    name: str
+    error: str
+
+
+class RunOut(Model):
+    id: int
+    trigger: RunTrigger
+    mode: Mode
+    dry_run: bool
+    status: RunStatus
+    started_at: datetime
+    finished_at: datetime | None
+    stats: RunStats
+    failures: list[SourceFailureOut]
+    error: str | None
+
+
+# -------------------------------------------------------------------------------- torrents/candidates
+
+
+class MediaOut(Model):
+    instance_id: int
+    media_type: MediaType
+    media_id: int
+    title: str
+    status: MediaStatus
+    imported_at: datetime
+    replaced_at: datetime | None
+    replaced_by_download_id: str | None
+    replaced_by_title: str | None = None  # release name of the replacing import (arr history sourceTitle)
+
+
+class TorrentOut(Model):
+    client_id: int
+    client_name: str
+    hash: str
+    name: str
+    size_bytes: int
+    state: TorrentState
+    progress: float
+    save_path: str
+    content_path: str
+    added_at: datetime | None
+    completed_at: datetime | None
+    seeding_time_s: int | None
+    ratio: float | None
+    tracker_hosts: list[str]  # never full announce URLs
+    category: str | None
+    tags: list[str]
+    arr_instance_ids: list[int]
+    superseded: bool
+    superseded_at: datetime | None
+    headline_reason: ReasonCode
+    reasons: list[ReasonOut]
+    candidate_id: int | None
+    last_seen_at: datetime
+
+
+class CandidateStatus(StrEnum):
+    WAITING = "waiting"  # superseded, safety rules not met yet
+    ELIGIBLE = "eligible"  # report mode: would be acted on
+    PENDING_APPROVAL = "pending_approval"  # manual mode: eligible, awaiting approve/skip/exclude
+    APPROVED = "approved"  # manual mode: will be executed by the next run if still eligible
+    SKIPPED = "skipped"  # user chose not to act; stays until reset
+    EXCLUDED = "excluded"  # hash exclusion created
+    DONE = "done"  # action executed OK (terminal)
+    FAILED = "failed"  # last execution failed; re-planned next run if still eligible
+    GONE = "gone"  # torrent disappeared from the client without our action (terminal)
+    NOT_SUPERSEDED = "not_superseded"  # was superseded, no longer is (e.g. file re-imported)
+    KEPT = "kept"  # superseded but permanently blocked (label exclusion, cross-seed skip)
+
+
+class MediaServerMatchOut(Model):
+    item_key: str
+    item_title: str
+    library: str
+    server_path: str
+    match: str  # "path" | "name_size"
+
+
+class MediaServerCheckOut(Model):
+    server_id: int
+    server_name: str
+    listed: bool
+    matches: list[MediaServerMatchOut]
+
+
+class ApprovalRevokedOut(Model):
+    at: datetime  # when the run returned the approval to pending_approval
+    from_action: RuleAction | None  # action the owner had approved
+    to_action: RuleAction | None  # more destructive action it would now take
+
+
+class SharedTorrentRef(Model):
+    client_id: int
+    client_name: str
+    hash: str
+
+
+class CandidateOut(Model):
+    id: int
+    client_id: int
+    client_name: str
+    hash: str
+    name: str
+    size_bytes: int
+    reclaimable_bytes: int
+    status: CandidateStatus
+    decision: DecisionStatus
+    superseded_at: datetime
+    eligible_at: datetime | None
+    rule_id: int | None
+    rule_name: str | None
+    tracker_host: str | None
+    planned_action: RuleAction | None
+    delete_data: bool
+    action_tag: str | None  # tag that a 'tag' action adds
+    shares_data_with: list[str]  # hashes in the same client sharing data on disk
+    shares_data_with_other_clients: list[SharedTorrentRef]  # same data path in other clients
+    # same-client torrents with the same files in another directory (SPEC 6.4 possible linked copies)
+    possible_linked_copies: list[str] = []
+    # delete_data is true but deleting may not free space (a declared hardlink copy keeps the blocks):
+    # reclaimable_bytes is an upper bound, show it as "up to"
+    reclaimable_uncertain: bool = False
+    # set when a run returned an approval to pending_approval because the action became more destructive (SPEC 6.6);
+    # cleared by the next owner decision (approve/skip/exclude/reset)
+    approval_revoked: ApprovalRevokedOut | None = None
+    # latest torrent snapshot values; null when unknown or the torrent is no longer in the client
+    seeding_time_s: int | None
+    ratio: float | None
+    completed_at: datetime | None
+    media_server_checks: list[MediaServerCheckOut]  # last media-server check per server; [] if none configured
+    instance_ids: list[int]
+    media: list[MediaOut]
+    reasons: list[ReasonOut]
+    decided_by: str | None
+    decided_at: datetime | None
+    executed_at: datetime | None
+    result_message: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CandidateSort(StrEnum):
+    SUPERSEDED_AT = "superseded_at"
+    ELIGIBLE_AT = "eligible_at"  # candidates without eligible_at sort last in both orders
+    SIZE_BYTES = "size_bytes"
+    RECLAIMABLE_BYTES = "reclaimable_bytes"
+    NAME = "name"  # case-insensitive
+
+
+class SortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+class CandidateVerb(StrEnum):
+    APPROVE = "approve"  # allowed from pending_approval, failed
+    SKIP = "skip"  # allowed from waiting, eligible, pending_approval, approved, failed
+    EXCLUDE = "exclude"  # allowed from any non-terminal status; creates a hash exclusion
+    RESET = "reset"  # allowed from skipped, approved, excluded (deletes the hash exclusion) -> waiting until next run
+
+
+class CandidateActionOut(Model):
+    candidate: CandidateOut
+    apply_run_id: int | None  # set when approve started an apply run
+
+
+class CandidateBulkIn(Model):
+    ids: Annotated[list[int], Field(min_length=1, max_length=500)]
+    verb: CandidateVerb
+
+
+class BulkError(Model):
+    id: int
+    code: ErrorCode
+    message: str
+
+
+class CandidateBulkOut(Model):
+    updated: list[int]
+    errors: list[BulkError]
+    apply_run_id: int | None
+
+
+# ------------------------------------------------------------------------------------------- audit
+
+
+class AuditEvent(StrEnum):
+    RUN_STARTED = "run_started"
+    RUN_FINISHED = "run_finished"
+    CANDIDATE_STATUS = "candidate_status"  # status transition; details {from, to}
+    ACTION = "action"  # executed/dry-run action; result = ActionStatus
+    USER_DECISION = "user_decision"  # approve/skip/exclude/reset; details {verb}
+    CONFIG_CHANGED = "config_changed"  # details {entity, id, fields:[names]} - never values of secrets
+    AUTH = "auth"  # setup, login ok/failed, logout, password change/CLI reset (actor "cli"), api key regenerated
+
+
+class AuditOut(Model):
+    id: int
+    ts: datetime
+    run_id: int | None
+    actor: str
+    event: AuditEvent
+    result: str | None  # ActionStatus value for ACTION, "ok"/"failed" otherwise
+    dry_run: bool
+    client_id: int | None
+    client_name: str | None
+    hash: str | None
+    torrent_name: str | None
+    rule_id: int | None
+    rule_name: str | None
+    action: RuleAction | None
+    size_bytes: int | None
+    bytes_freed: int | None
+    reasons: list[ReasonOut]
+    message: str
+    details: dict[str, Any]
+
+
+# --------------------------------------------------------------------------------------- dashboard
+
+
+class SourceHealth(Model):
+    instances_total: int
+    instances_enabled: int
+    instances_failing: int
+    clients_total: int
+    clients_enabled: int
+    clients_failing: int
+    media_servers_total: int = 0
+    media_servers_enabled: int = 0
+    media_servers_failing: int = 0
+
+
+class FileIndexingOut(Model):
+    """A client whose file lists are still being indexed: its data-deleting actions wait (SPEC 4.4)."""
+
+    client_id: int
+    client_name: str
+    indexed: int
+    total: int
+
+
+class DashboardOut(Model):
+    mode: Mode
+    reclaimable_bytes: int  # candidates in waiting|eligible|pending_approval|approved|failed
+    ready_bytes: int  # candidates in eligible|pending_approval|approved, except those waiting for file-list indexing
+    ready_after_indexing_bytes: int = 0  # ready candidates held back by file_lists_incomplete (SPEC 4.4)
+    # torrents in the latest snapshot with headline still_in_media_server; a partial run keeps the verdicts of the
+    # last evaluated run, so this stays valid during e.g. a Plex outage (as of evaluated_at)
+    # parts of reclaimable_bytes / ready_bytes from candidates with reclaimable_uncertain (may not free space)
+    reclaimable_uncertain_bytes: int = 0
+    ready_uncertain_bytes: int = 0
+    kept_by_media_server: int = 0
+    evaluated_at: datetime | None = None  # start of the last run that evaluated torrents (status succeeded)
+    freed_bytes_total: int  # sum of bytes_freed over ACTION audit entries with result ok, not dry_run
+    freed_bytes_30d: int
+    candidate_counts: dict[CandidateStatus, int]  # every status present, 0 if none
+    last_run: RunOut | None
+    running_run_id: int | None
+    next_run_at: datetime | None  # null when scheduler disabled
+    recent_actions: list[AuditOut]  # last 10 ACTION entries, newest first
+    sources: SourceHealth
+    file_indexing: list[FileIndexingOut] = []  # enabled clients not fully indexed; [] when all are
+
+
+__all__ = [n for n in dir() if not n.startswith("_")] + ["ActionStatus"]

@@ -1,0 +1,402 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api/endpoints'
+import type { Candidate, CandidateSort, CandidateStatus, CandidateVerb, Mode, SortOrder } from '../api/types'
+import { useFeedback } from '../lib/ctx'
+import { Icon } from '../components/Icon'
+import { RunProgress } from '../components/RunProgress'
+import { Badge, Callout, Empty, PageHead, Pager, Panel, PlexHelpLinks, QueryView, Spinner } from '../components/ui'
+import { useApp } from '../lib/ctx'
+import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
+import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, allowedVerbs, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP } from '../lib/labels'
+import { pendingRevocation, revocationShort, revocationText } from '../lib/approvalScope'
+import { useSearchParam } from '../lib/ctx'
+import { Link } from '../lib/router'
+import { useApi } from '../lib/useApi'
+import { runVerb } from './candidateActions'
+import { CandidateDetail } from './CandidateDetail'
+
+const ACTIVE: CandidateStatus[] = ['pending_approval', 'failed', 'approved', 'eligible', 'waiting']
+/** 100 rows on desktop; phones show tall cards, so 25 per page keeps the list scrollable. */
+const PAGE_SIZE = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 760px)').matches ? 25 : 100
+type SortKey = 'superseded' | 'size' | 'reclaimable' | 'name' | 'eligible'
+const SORTS: { value: SortKey; label: string; sort: CandidateSort; order: SortOrder }[] = [
+  { value: 'superseded', label: 'Superseded (oldest first)', sort: 'superseded_at', order: 'asc' },
+  { value: 'size', label: 'Size (largest first)', sort: 'size_bytes', order: 'desc' },
+  { value: 'reclaimable', label: 'Reclaimable (largest first)', sort: 'reclaimable_bytes', order: 'desc' },
+  { value: 'eligible', label: 'Eligible at (soonest first)', sort: 'eligible_at', order: 'asc' },
+  { value: 'name', label: 'Name (A–Z)', sort: 'name', order: 'asc' },
+]
+
+export function CandidatesPage() {
+  const { mode, dashboard, refreshDashboard } = useApp()
+  const fb = useFeedback()
+  const [statusParam, setStatusParam] = useSearchParam('status')
+  const [qParam, setQParam] = useSearchParam('q')
+  const [clientParam, setClientParam] = useSearchParam('client')
+  const [ruleParam, setRuleParam] = useSearchParam('rule')
+  const [sortParam, setSortParam] = useSearchParam('sort')
+  const [idParam, setIdParam] = useSearchParam('id')
+  const [viewParam, setViewParam] = useSearchParam('view')
+  const mediaKept = viewParam === 'media_kept'
+  const filterKey = `${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}`
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1, selected: new Set<number>() })
+  const page = pageState.key === filterKey ? pageState.page : 1
+  const selected = pageState.key === filterKey ? pageState.selected : new Set<number>()
+  const setPage = (p: number) => setPageState({ key: filterKey, page: p, selected: new Set() })
+  const setSelected = (u: Set<number> | ((s: Set<number>) => Set<number>)) =>
+    setPageState((ps) => ({ key: filterKey, page: ps.key === filterKey ? ps.page : 1, selected: typeof u === 'function' ? u(ps.key === filterKey ? ps.selected : new Set()) : u }))
+  const [search, setSearch] = useState(qParam ?? '')
+  const [applyRun, setApplyRun] = useState<number | null>(null)
+  const [busyVerb, setBusyVerb] = useState<CandidateVerb | null>(null)
+
+  const statuses: CandidateStatus[] = statusParam === 'all' ? [] : statusParam ? (statusParam.split(',').filter((s) => (ALL_STATUSES as string[]).includes(s)) as CandidateStatus[]) : ACTIVE
+  const sort = SORTS.find((s) => s.value === sortParam) ?? SORTS[0]
+  const clientId = clientParam ? Number(clientParam) : undefined
+  const ruleId = ruleParam ? Number(ruleParam) : undefined
+
+  // Debounce the search box into the URL.
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      if ((qParam ?? '') !== search) setQParam(search || null)
+    }, 300)
+    return () => window.clearTimeout(t)
+  }, [search, qParam, setQParam])
+
+  const clients = useApi(() => api.clients.list(), [])
+  const rules = useApi(() => api.rules.list(), [])
+  const q = useApi(
+    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length ? statuses : undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order }),
+    [page, statusParam, qParam, clientParam, ruleParam, sortParam],
+    { enabled: !mediaKept },
+  )
+  // A search that finds nothing in the queue may match a torrent kept by a media server (no candidate row, SPEC 5.5).
+  const keptMatches = useApi(() => api.torrents.list({ reason: 'still_in_media_server', q: qParam ?? undefined, client_id: clientId, page_size: 1 }), [qParam, clientParam], { enabled: !!qParam && !mediaKept })
+  const items: Candidate[] = q.data?.items ?? []
+  const selItems = items.filter((c) => selected.has(c.id))
+  const counts = dashboard?.candidate_counts ?? {}
+
+  const toggleStatus = (s: CandidateStatus) => {
+    const set = new Set(statuses)
+    if (set.has(s)) set.delete(s)
+    else set.add(s)
+    const arr = ALL_STATUSES.filter((x) => set.has(x))
+    setStatusParam(arr.length === 0 ? 'all' : arr.join(','))
+  }
+
+  const act = async (verb: CandidateVerb, list: Candidate[]) => {
+    setBusyVerb(verb)
+    const runId = await runVerb(verb, list, fb)
+    setBusyVerb(null)
+    if (runId === undefined) return
+    if (runId) setApplyRun(runId)
+    setSelected(new Set())
+    q.reload()
+    refreshDashboard()
+  }
+
+  const effMode: Mode = mode ?? 'report'
+  const bulkVerbs: CandidateVerb[] = (['approve', 'skip', 'exclude', 'reset'] as CandidateVerb[]).filter((v) => selItems.some((c) => allowedVerbs(c.status, effMode).includes(v)))
+  const allOnPage = items.length > 0 && items.every((c) => selected.has(c.id))
+
+  return (
+    <>
+      <PageHead title="Candidates" sub="Torrents that Sonarr/Radarr have fully replaced. Each one is checked against its tracker rule before anything happens to it.">
+        <button type="button" className="btn" onClick={q.reload} disabled={q.loading}>
+          <Icon name="refresh" size={16} /> Refresh
+        </button>
+      </PageHead>
+
+      {mode === 'report' && (
+        <Callout tone="info" title="Report-only mode.">
+          Nothing is removed and approval is not available. Switch to {MODE_LABEL.manual} in <Link to="/settings">Settings</Link> to review and approve candidates.
+        </Callout>
+      )}
+      {mode === 'auto' && (
+        <Callout tone="warn" title="Automatic mode.">
+          Eligible candidates are acted on in every run without approval. Skip or exclude anything you want to keep.
+        </Callout>
+      )}
+      {applyRun !== null && (
+        <Panel>
+          <RunProgress
+            runId={applyRun}
+            onDone={(r) => {
+              setApplyRun(null)
+              fb.toast(`Apply run #${r.id} ${r.status}: ${runSummary(r)}`, r.status === 'succeeded' ? 'ok' : 'warn')
+              q.reload()
+              refreshDashboard()
+            }}
+          />
+        </Panel>
+      )}
+
+      <div className="chip-group" role="group" aria-label="Filter by status">
+        <button type="button" className="chip" aria-pressed={!mediaKept && statusParam === null} onClick={() => { setViewParam(null); setStatusParam(null) }}>
+          Active
+        </button>
+        <button type="button" className="chip" aria-pressed={!mediaKept && statusParam === 'all'} onClick={() => { setViewParam(null); setStatusParam('all') }}>
+          All
+        </button>
+        {ALL_STATUSES.map((s) => (
+          <button key={s} type="button" className={`chip${counts[s] === 0 ? ' zero' : ''}`} aria-pressed={!mediaKept && statusParam !== 'all' && statuses.includes(s)} onClick={() => { setViewParam(null); toggleStatus(s) }} title={statusHelp(s, effMode)}>
+            {STATUS_LABEL[s]}
+            {counts[s] !== undefined && <span className="n">{counts[s]}</span>}
+          </button>
+        ))}
+        <button type="button" className="chip" aria-pressed={mediaKept} onClick={() => setViewParam(mediaKept ? null : 'media_kept')} title={`Replaced in Sonarr/Radarr, but a media server still lists their files, so they are kept.${staleNote(dashboard) ? ` Count ${staleNote(dashboard)}.` : ''}`}>
+          Kept by media server
+          {dashboard && <span className="n">{dashboard.kept_by_media_server}</span>}
+        </button>
+      </div>
+
+      <div className="filters">
+        <div className="field grow">
+          <label htmlFor="cand-q">Search</label>
+          <input id="cand-q" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Torrent name, title or hash" />
+        </div>
+        <div className="field">
+          <label htmlFor="cand-client">Download client</label>
+          <select id="cand-client" value={clientParam ?? ''} onChange={(e) => setClientParam(e.target.value || null)}>
+            <option value="">All clients</option>
+            {clients.data?.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="cand-rule">Rule</label>
+          <select id="cand-rule" value={ruleParam ?? ''} onChange={(e) => setRuleParam(e.target.value || null)}>
+            <option value="">All rules</option>
+            {rules.data?.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="cand-sort">Sort</label>
+          <select id="cand-sort" value={sort.value} onChange={(e) => setSortParam(e.target.value === 'superseded' ? null : e.target.value)}>
+            {SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {!mediaKept && qParam && (keptMatches.data?.total ?? 0) > 0 && (
+        <Callout tone="info" title={`${plural(keptMatches.data!.total, 'torrent')} matching "${qParam}" ${keptMatches.data!.total === 1 ? 'is' : 'are'} kept by a media server.`}>
+          Sonarr/Radarr replaced {keptMatches.data!.total === 1 ? 'it' : 'them'}, but a media server still lists the files, so {keptMatches.data!.total === 1 ? 'it is' : 'they are'} not in the queue.{' '}
+          <button type="button" className="linklike" onClick={() => setViewParam('media_kept')}>
+            Show {keptMatches.data!.total === 1 ? 'it' : 'them'}
+          </button>
+        </Callout>
+      )}
+
+      {mediaKept && staleNote(dashboard) && (
+        <Callout tone="warn" title="The latest run was partial.">
+          This list is {staleNote(dashboard)}: a source could not be read, so the last run did not re-check these torrents. Nothing is removed while runs are partial.
+        </Callout>
+      )}
+      {mediaKept ? <MediaKeptList key={`${qParam}|${clientParam}`} q={qParam} clientId={clientId} /> : null}
+      {!mediaKept && <QueryView q={q} loadingLabel="Loading candidates…">
+        {(pg) => (
+          <Panel bodyless>
+            {selItems.length > 0 && (
+              <div className="bulkbar" role="region" aria-label="Bulk actions">
+                <span className="sel">
+                  {plural(selItems.length, 'selected', 'selected')} · {formatBytes(selItems.reduce((s, c) => s + c.size_bytes, 0))}
+                </span>
+                {bulkVerbs.length === 0 && <span className="small muted">No action applies to the selection.</span>}
+                {bulkVerbs.map((v) => (
+                  <button key={v} type="button" className={`btn sm${v === 'approve' ? ' danger' : ''}`} disabled={busyVerb !== null} onClick={() => void act(v, selItems.filter((c) => allowedVerbs(c.status, effMode).includes(v)))}>
+                    {busyVerb === v && <Spinner small />} {VERB_LABEL[v]} ({selItems.filter((c) => allowedVerbs(c.status, effMode).includes(v)).length})
+                  </button>
+                ))}
+                <button type="button" className="btn sm ghost" onClick={() => setSelected(new Set())}>
+                  Clear
+                </button>
+              </div>
+            )}
+            {pg.items.length === 0 ? (
+              <Empty icon="queue" title={statusParam === null && !qParam && !clientParam && !ruleParam ? 'Nothing to review' : 'No candidates match'}>
+                {statusParam === null && !qParam && !clientParam && !ruleParam ? 'No superseded torrents are waiting. Candidates appear here after a scan finds torrents that the library no longer uses.' : 'Try other filters or choose "All".'}
+              </Empty>
+            ) : (
+              <>
+                <div className="table-wrap">
+                  <table className="table cards">
+                    <thead>
+                      <tr>
+                        <th scope="col" className="check">
+                          <input type="checkbox" checked={allOnPage} onChange={() => setSelected(allOnPage ? new Set() : new Set(items.map((c) => c.id)))} aria-label="Select all on this page" />
+                        </th>
+                        <th scope="col">Torrent</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Superseded</th>
+                        <th scope="col">Rule / action</th>
+                        <th scope="col" className="num">Size</th>
+                        <th scope="col" className="actions">
+                          <span className="sr-only">Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((c) => {
+                        const verbs = allowedVerbs(c.status, effMode)
+                        const sel = selected.has(c.id)
+                        return (
+                          <tr key={c.id} className={sel ? 'selected' : undefined}>
+                            <td className="check">
+                              <input
+                                type="checkbox"
+                                checked={sel}
+                                aria-label={`Select ${c.name}`}
+                                onChange={() =>
+                                  setSelected((s) => {
+                                    const n = new Set(s)
+                                    if (n.has(c.id)) n.delete(c.id)
+                                    else n.add(c.id)
+                                    return n
+                                  })
+                                }
+                              />
+                            </td>
+                            <td className="primary-cell name">
+                              <button type="button" className="link" onClick={() => setIdParam(String(c.id))}>
+                                {c.name}
+                              </button>
+                              <span className="secondary">
+                                {c.media.length === 1 ? c.media[0].title : `${c.media.length} items · ${c.media[0]?.title.split(' - ')[0] ?? ''}`} · {c.client_name}
+                              </span>
+                              {pendingRevocation(c) && (
+                                <span className="secondary text-warn" title={revocationText(pendingRevocation(c)!)}>
+                                  <Icon name="alert" size={12} /> {revocationShort(pendingRevocation(c)!)}
+                                </span>
+                              )}
+                            </td>
+                            <td data-label="Status">
+                              <Badge tone={STATUS_TONE[c.status]} title={statusHelp(c.status, effMode)}>
+                                {STATUS_LABEL[c.status]}
+                              </Badge>
+                              {c.status === 'waiting' && c.eligible_at && <div className="small muted">eligible {formatRelative(c.eligible_at)}</div>}
+                              {candidateHeadline(c) && <div className="small text-warn">{candidateHeadline(c)}</div>}
+                            </td>
+                            <td data-label="Superseded" className="nowrap" title={formatDate(c.superseded_at)}>
+                              {formatRelative(c.superseded_at)}
+                            </td>
+                            <td data-label="Rule / action">
+                              <div className="small">{c.rule_name ?? '-'}</div>
+                              {c.planned_action && <Badge tone={ACTION_TONE[c.planned_action]}>{ACTION_LABEL[c.planned_action]}</Badge>}
+                            </td>
+                            <td data-label="Size" className="num">
+                              {formatBytes(c.size_bytes)}
+                              {c.size_bytes !== c.reclaimable_bytes && <div className="small muted">{formatBytes(c.reclaimable_bytes)} freed</div>}
+                              {c.reclaimable_uncertain && (
+                                <div>
+                                  <Badge tone="warn" title={MAY_NOT_FREE_HELP}>May not free space</Badge>
+                                </div>
+                              )}
+                            </td>
+                            <td className="actions">
+                              <div className="btn-row">
+                                {verbs.includes('approve') && (
+                                  <button type="button" className="btn sm" disabled={busyVerb !== null} onClick={() => void act('approve', [c])}>
+                                    <Icon name="check" size={14} /> Approve
+                                  </button>
+                                )}
+                                {verbs.includes('skip') && (
+                                  <button type="button" className="btn sm" disabled={busyVerb !== null} onClick={() => void act('skip', [c])}>
+                                    Skip
+                                  </button>
+                                )}
+                                <button type="button" className="btn sm" onClick={() => setIdParam(String(c.id))}>
+                                  Details
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager page={pg.page} pageSize={pg.page_size} total={pg.total} onPage={setPage} />
+              </>
+            )}
+          </Panel>
+        )}
+      </QueryView>}
+
+      {idParam && (
+        <CandidateDetail
+          id={Number(idParam)}
+          mode={effMode}
+          onClose={() => setIdParam(null)}
+          onChanged={(runId) => {
+            if (runId) setApplyRun(runId)
+            q.reload()
+            refreshDashboard()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** Torrents kept because a media server still lists their files (headline still_in_media_server, no candidate row). */
+function MediaKeptList({ q, clientId }: { q: string | null; clientId: number | undefined }) {
+  const [page, setPage] = useState(1)
+  const r = useApi(() => api.torrents.list({ reason: 'still_in_media_server', q: q ?? undefined, client_id: clientId, page, page_size: PAGE_SIZE }), [q, clientId, page])
+  return (
+    <QueryView q={r} loadingLabel="Loading kept torrents…">
+      {(pg) => (
+        <Panel bodyless>
+          <p className="small muted" style={{ padding: '10px 14px 0' }}>
+            Sonarr/Radarr replaced these, but a media server still lists their files. Empty the media server's trash or rescan the library; ArrJanitor keeps torrents the server still lists. They become candidates once the server no longer shows the files. <PlexHelpLinks />
+          </p>
+          {pg.items.length === 0 ? (
+            <Empty icon="tv" title={q ? 'No kept torrents match' : 'Nothing is kept by a media server'}>
+              {q ? 'Try another search.' : 'Every replaced torrent is either a candidate or not superseded.'}
+            </Empty>
+          ) : (
+            <>
+              <div className="table-wrap">
+                <table className="table cards">
+                  <thead>
+                    <tr>
+                      <th scope="col">Torrent</th>
+                      <th scope="col">Why kept</th>
+                      <th scope="col" className="num">Size</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pg.items.map((t) => (
+                      <tr key={`${t.client_id}-${t.hash}`}>
+                        <td className="primary-cell name">
+                          {t.name}
+                          <span className="secondary">{t.client_name}</span>
+                        </td>
+                        <td data-label="Why kept" className="small">
+                          <span className="text-warn">{t.reasons.find((x) => x.code === 'still_in_media_server')?.message ?? 'Still listed in a media server'}</span>
+                        </td>
+                        <td data-label="Size" className="num">
+                          {formatBytes(t.size_bytes)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager page={pg.page} pageSize={pg.page_size} total={pg.total} onPage={setPage} />
+            </>
+          )}
+        </Panel>
+      )}
+    </QueryView>
+  )
+}

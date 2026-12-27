@@ -1,0 +1,1030 @@
+"""The mock world: one JSON document describing every mocked Sonarr/Radarr instance and download client.
+
+All five mocks share one world so hashes line up across them. Build it in code with the builder methods
+(``add_series``, ``add_episode``, ``add_movie``, ``add_torrent``, ``add_cross_seed``, ``grab``, ``import_``,
+``rename``, ``move_file``, ``delete_file``, ``remove_media``, ``fail_download``, ``ignore_download``,
+``queue``) or load it from a scenario file with ``MockWorld.from_file``.
+
+Names: ``instances`` and ``clients`` are keyed by name. The default names equal the kinds ("sonarr",
+"radarr", "deluge", "qbittorrent", "transmission"); add a second Sonarr with
+``world.add_instance("sonarr-anime", "sonarr")`` (case D13).
+
+Download ids are stored the way the *arrs store them: UPPERCASE (as in real Sonarr 4 / Radarr 7 history),
+while the download clients report lowercase hashes (case D16 is therefore exercised by default).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+ArrKindName = Literal["sonarr", "radarr"]
+ClientKindName = Literal["deluge", "qbittorrent", "transmission"]
+TorrentStateName = Literal["seeding", "downloading", "paused", "queued", "checking", "error"]
+
+DEFAULT_ANCHOR = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+CREDENTIALS: dict[str, dict[str, str]] = {
+    "sonarr": {"api_key": "mock-sonarr-key"},
+    "radarr": {"api_key": "mock-radarr-key"},
+    "deluge": {"password": "mock-deluge"},
+    "qbittorrent": {"username": "admin", "password": "mock-qbit"},
+    "transmission": {"username": "mock", "password": "mock-transmission"},
+    "plex": {"token": "mock-plex-token"},
+}
+VERSIONS = {
+    "sonarr": "4.0.20.2911",
+    "radarr": "7.0.3.9950",
+    "deluge": "2.1.1",
+    "qbittorrent": "v5.0.2",
+    "transmission": "4.0.6 (38c164933e)",
+    "plex": "1.43.5.11079-b3b13e506",
+}
+
+
+# ------------------------------------------------------------------------------------------------ arr
+class Series(BaseModel):
+    id: int
+    title: str
+    year: int | None = None
+    path: str
+
+
+class Episode(BaseModel):
+    id: int
+    series_id: int
+    season: int
+    episode: int
+    title: str
+    file_id: int = 0  # 0 = no file (Sonarr's episodeFileId)
+
+
+class LibraryFile(BaseModel):
+    id: int
+    path: str
+    size: int
+    date_added: datetime
+    quality: str = "WEBDL-1080p"
+    release_group: str | None = None
+    scene_name: str | None = None
+    series_id: int | None = None  # Sonarr
+    season: int | None = None  # Sonarr
+    movie_id: int | None = None  # Radarr
+
+
+class Movie(BaseModel):
+    id: int
+    title: str
+    year: int
+    path: str
+    file_id: int = 0
+
+
+class HistoryRecord(BaseModel):
+    id: int
+    event_type: str  # real camelCase string, e.g. "downloadFolderImported"
+    date: datetime
+    source_title: str
+    download_id: str | None = None  # stored as the arr stores it (uppercase)
+    episode_id: int | None = None
+    series_id: int | None = None
+    movie_id: int | None = None
+    quality: str = "WEBDL-1080p"
+    data: dict[str, str | None] = Field(default_factory=dict)
+
+
+class QueueItem(BaseModel):
+    id: int
+    download_id: str | None
+    title: str
+    episode_id: int | None = None
+    series_id: int | None = None
+    movie_id: int | None = None
+    status: str = "downloading"
+    size: int = 1_000_000_000
+    sizeleft: int = 500_000_000
+
+
+class ArrState(BaseModel):
+    kind: ArrKindName
+    api_key: str
+    version: str
+    series: list[Series] = Field(default_factory=list)
+    episodes: list[Episode] = Field(default_factory=list)
+    movies: list[Movie] = Field(default_factory=list)
+    files: list[LibraryFile] = Field(default_factory=list)
+    history: list[HistoryRecord] = Field(default_factory=list)
+    queue: list[QueueItem] = Field(default_factory=list)
+
+    def next_id(self, items: list[Any]) -> int:
+        return max((i.id for i in items), default=0) + 1
+
+    def file(self, file_id: int) -> LibraryFile | None:
+        return next((f for f in self.files if f.id == file_id), None) if file_id else None
+
+    def episode(self, episode_id: int) -> Episode:
+        for e in self.episodes:
+            if e.id == episode_id:
+                return e
+        raise KeyError(f"episode {episode_id} not in world")
+
+    def movie(self, movie_id: int) -> Movie:
+        for m in self.movies:
+            if m.id == movie_id:
+                return m
+        raise KeyError(f"movie {movie_id} not in world")
+
+    def series_of(self, series_id: int) -> Series:
+        for s in self.series:
+            if s.id == series_id:
+                return s
+        raise KeyError(f"series {series_id} not in world")
+
+
+# ---------------------------------------------------------------------------------------- clients
+class TorrentFile(BaseModel):
+    path: str  # relative to save_path (includes the top folder for multi-file torrents)
+    size: int
+
+
+class Torrent(BaseModel):
+    hash: str  # lowercase
+    name: str
+    save_path: str
+    files: list[TorrentFile]
+    state: TorrentStateName = "seeding"
+    progress: float = 1.0  # 0..1
+    added_at: datetime
+    completed_at: datetime | None = None
+    seeding_time_s: int = 0
+    ratio: float | None = 1.0
+    uploaded: int = 0
+    trackers: list[str] = Field(default_factory=list)  # synthetic announce URLs with fake passkeys
+    label: str | None = None  # Deluge label / qBittorrent category
+    tags: list[str] = Field(default_factory=list)  # qBittorrent tags / Transmission labels
+    error: bool = False
+
+    @property
+    def size(self) -> int:
+        return sum(f.size for f in self.files)
+
+
+class ClientState(BaseModel):
+    kind: ClientKindName
+    username: str | None = None
+    password: str
+    version: str
+    torrents: list[Torrent] = Field(default_factory=list)
+    # Deluge
+    daemon_connected: bool = False  # web UI must web.connect first (exercises the connect path)
+    plugins: list[str] = Field(default_factory=lambda: ["Label", "Scheduler", "Stats", "ltConfig"])  # as real
+    labels: list[str] = Field(default_factory=list)
+    # status calls asking files/peers for more torrents than this fail like a stalled daemon
+    max_heavy_torrents: int | None = None
+    # qBittorrent
+    webapi_version: str = "2.11.2"  # >= 2.11 -> /torrents/stop, else /torrents/pause
+    sync_trackers: bool = True  # /sync/maindata carries the {announce URL: [hashes]} map (qBittorrent 4.5+?)
+    # Transmission
+    rpc_version: int = 17
+    rpc_dialect: Literal["legacy", "jsonrpc2_only"] = "legacy"  # jsonrpc2_only: a 4.1+ build that refuses legacy
+
+    def torrent(self, h: str) -> Torrent | None:
+        h = h.lower()
+        return next((t for t in self.torrents if t.hash == h), None)
+
+
+# -------------------------------------------------------------------------------------------- plex
+class PlexPart(BaseModel):
+    file: str  # path in the media server's namespace
+    size: int
+
+
+class PlexItem(BaseModel):
+    rating_key: int
+    type: Literal["movie", "episode"]
+    title: str
+    year: int | None = None
+    grandparent_title: str | None = None  # show title (episodes)
+    parent_index: int | None = None  # season
+    index: int | None = None  # episode number
+    media: list[list[PlexPart]] = Field(default_factory=list)  # one entry per Media (version), each with Parts
+    added_at: datetime = DEFAULT_ANCHOR
+
+
+class PlexSection(BaseModel):
+    key: str
+    type: Literal["movie", "show", "artist", "photo"]
+    title: str
+    locations: list[str] = Field(default_factory=list)
+    uuid: str = ""
+    items: list[PlexItem] = Field(default_factory=list)
+
+
+class PlexServer(BaseModel):
+    name: str = "plex"
+    token: str = CREDENTIALS["plex"]["token"]
+    version: str = VERSIONS["plex"]
+    machine_identifier: str = "0123456789abcdef0123456789abcdef01234567"
+    sections: list[PlexSection] = Field(default_factory=list)
+
+    def section(self, title: str) -> PlexSection:
+        for s in self.sections:
+            if s.title == title:
+                return s
+        raise KeyError(f"Plex section {title!r} not in server {self.name!r}")
+
+    def next_key(self) -> int:
+        return max((i.rating_key for s in self.sections for i in s.items), default=50000) + 1
+
+
+# ------------------------------------------------------------------------------------------- world
+class MockWorld(BaseModel):
+    anchor: datetime = DEFAULT_ANCHOR  # scenario "now"; rebase() shifts every date relative to it
+    cursor: datetime = DEFAULT_ANCHOR - timedelta(days=60)  # builder clock for events without at=
+    instances: dict[str, ArrState] = Field(default_factory=dict)
+    clients: dict[str, ClientState] = Field(default_factory=dict)
+    plex: list[PlexServer] = Field(default_factory=list)
+
+    # --------------------------------------------------------------------------------------- io
+    @classmethod
+    def from_file(cls, path: str | Path, *, rebase_to: datetime | None = None) -> MockWorld:
+        world = cls.model_validate_json(Path(path).read_text(encoding="utf-8"))
+        return world.rebased(rebase_to) if rebase_to is not None else world
+
+    def to_json(self) -> str:
+        return json.dumps(self.model_dump(mode="json"), indent=1, sort_keys=False) + "\n"
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(self.to_json(), encoding="utf-8")
+
+    def copy_world(self) -> MockWorld:
+        return MockWorld.model_validate_json(self.model_dump_json())
+
+    def rebased(self, now: datetime) -> MockWorld:
+        """Copy with every datetime shifted so that ``anchor`` becomes ``now`` (keeps relative ages)."""
+        delta = now - self.anchor
+        data = self.model_dump()
+
+        def shift(obj: Any) -> Any:
+            if isinstance(obj, datetime):
+                return obj + delta
+            if isinstance(obj, dict):
+                return {k: shift(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [shift(v) for v in obj]
+            return obj
+
+        return MockWorld.model_validate(shift(data))
+
+    # --------------------------------------------------------------------------- containers
+    def add_instance(self, name: str, kind: ArrKindName) -> ArrState:
+        if name not in self.instances:
+            key = CREDENTIALS[kind]["api_key"] if name == kind else f"mock-{name}-key"
+            self.instances[name] = ArrState(kind=kind, api_key=key, version=VERSIONS[kind])
+        return self.instances[name]
+
+    def add_client(self, name: str, kind: ClientKindName) -> ClientState:
+        if name not in self.clients:
+            creds = CREDENTIALS[kind]
+            self.clients[name] = ClientState(
+                kind=kind, username=creds.get("username"), password=creds["password"], version=VERSIONS[kind]
+            )
+        return self.clients[name]
+
+    def _arr(self, name: str, kind: ArrKindName | None = None) -> ArrState:
+        if name not in self.instances:
+            if kind is None and name in ("sonarr", "radarr"):
+                kind = name  # type: ignore[assignment]
+            if kind is None:
+                raise KeyError(f"instance {name!r} not in world; call add_instance first")
+            return self.add_instance(name, kind)
+        return self.instances[name]
+
+    def _client(self, name: str) -> ClientState:
+        if name not in self.clients:
+            if name in ("deluge", "qbittorrent", "transmission"):
+                return self.add_client(name, name)  # type: ignore[arg-type]
+            raise KeyError(f"client {name!r} not in world; call add_client first")
+        return self.clients[name]
+
+    def _at(self, at: datetime | None) -> datetime:
+        if at is None:
+            self.cursor = self.cursor + timedelta(minutes=10)
+            return self.cursor
+        if at.tzinfo is None:
+            raise ValueError("naive datetime")
+        if at > self.cursor:
+            self.cursor = at
+        return at
+
+    def tick(self, **delta: float) -> datetime:
+        self.cursor = self.cursor + timedelta(**delta)
+        return self.cursor
+
+    # ------------------------------------------------------------------------------- library
+    def add_series(
+        self, title: str, *, instance: str = "sonarr", year: int | None = None, path: str | None = None
+    ) -> int:
+        arr = self._arr(instance, "sonarr")
+        sid = arr.next_id(arr.series)
+        arr.series.append(Series(id=sid, title=title, year=year, path=path or f"/media/tv/{title}"))
+        return sid
+
+    def add_episode(
+        self, series_id: int, season: int, episode: int, *, title: str | None = None, instance: str = "sonarr"
+    ) -> int:
+        arr = self._arr(instance, "sonarr")
+        arr.series_of(series_id)
+        eid = arr.next_id(arr.episodes) if arr.episodes else series_id * 1000 + 1
+        arr.episodes.append(
+            Episode(id=eid, series_id=series_id, season=season, episode=episode, title=title or f"Episode {episode}")
+        )
+        return eid
+
+    def add_episodes(self, series_id: int, season: int, count: int, *, instance: str = "sonarr") -> list[int]:
+        return [self.add_episode(series_id, season, n, instance=instance) for n in range(1, count + 1)]
+
+    def add_movie(self, title: str, year: int, *, instance: str = "radarr", path: str | None = None) -> int:
+        arr = self._arr(instance, "radarr")
+        mid = arr.next_id(arr.movies) if arr.movies else 100
+        arr.movies.append(Movie(id=mid, title=title, year=year, path=path or f"/media/movies/{title} ({year})"))
+        return mid
+
+    # ------------------------------------------------------------------------------- torrents
+    def add_torrent(
+        self,
+        client: str,
+        name: str,
+        *,
+        hash: str | None = None,  # noqa: A002 - domain name
+        files: list[tuple[str, int]] | None = None,
+        size: int = 2_000_000_000,
+        save_path: str = "/downloads/complete",
+        state: TorrentStateName = "seeding",
+        progress: float = 1.0,
+        added_at: datetime | None = None,
+        completed_at: datetime | None = None,
+        seeding_time: timedelta | None = None,
+        ratio: float | None = 1.5,
+        uploaded: int | None = None,
+        trackers: list[str] | None = None,
+        label: str | None = None,
+        tags: list[str] | None = None,
+    ) -> str:
+        """Add a torrent; returns its lowercase hash. ``files`` paths are relative to the top folder."""
+        c = self._client(client)
+        h = (hash or _fake_hash(f"{client}:{name}:{len(c.torrents)}")).lower()
+        if files is None:
+            single = name.lower().endswith((".mkv", ".mp4", ".avi", ".ts"))
+            tfiles = [TorrentFile(path=name if single else f"{name}/{name}.mkv", size=size)]
+        else:
+            tfiles = [TorrentFile(path=f"{name}/{p}", size=s) for p, s in files]
+        added = added_at or (self.cursor - timedelta(minutes=5))
+        done = completed_at if completed_at is not None else (added + timedelta(minutes=5) if progress >= 1 else None)
+        if seeding_time is None and done is not None:
+            seeding_time = max(timedelta(0), self.anchor - done)
+        total = sum(f.size for f in tfiles)
+        c.torrents.append(
+            Torrent(
+                hash=h,
+                name=name,
+                save_path=save_path,
+                files=tfiles,
+                state=state,
+                progress=progress,
+                added_at=added,
+                completed_at=done,
+                seeding_time_s=int(seeding_time.total_seconds()) if seeding_time else 0,
+                ratio=ratio,
+                uploaded=uploaded if uploaded is not None else int(total * (ratio or 0)),
+                trackers=trackers if trackers is not None else [_fake_announce("tracker.example.org", h)],
+                label=label,
+                tags=list(tags or []),
+            )
+        )
+        if label and c.kind == "deluge" and label not in c.labels:
+            c.labels.append(label)
+        return h
+
+    def add_cross_seed(
+        self,
+        client: str,
+        of_hash: str,
+        *,
+        hash: str | None = None,  # noqa: A002
+        tracker_host: str = "other-tracker.example.net",
+        label: str | None = "cross-seed",
+        source_client: str | None = None,
+    ) -> str:
+        """Same data (name, save_path, files), different hash and tracker, not grabbed by any arr."""
+        src = self._client(source_client or client).torrent(of_hash)
+        if src is None:
+            raise KeyError(f"torrent {of_hash} not in client {source_client or client}")
+        c = self._client(client)
+        h = (hash or _fake_hash(f"xseed:{of_hash}:{client}")).lower()
+        t = src.model_copy(deep=True)
+        t.hash = h
+        t.trackers = [_fake_announce(tracker_host, h)]
+        t.label = label
+        t.tags = []
+        c.torrents.append(t)
+        if label and c.kind == "deluge" and label not in c.labels:
+            c.labels.append(label)
+        return h
+
+    def torrent(self, client: str, h: str) -> Torrent:
+        t = self._client(client).torrent(h)
+        if t is None:
+            raise KeyError(f"torrent {h} not in client {client}")
+        return t
+
+    # -------------------------------------------------------------------------------- history
+    def _record(
+        self,
+        arr: ArrState,
+        event_type: str,
+        at: datetime,
+        title: str,
+        media_id: int,
+        *,
+        download_id: str | None,
+        data: dict[str, str | None],
+        quality: str = "WEBDL-1080p",
+    ) -> int:
+        rid = arr.next_id(arr.history) if arr.history else 1000
+        data = dict(data)
+        # per-app data keys as seen in real Sonarr 4.0.20 / Radarr 7.0.3 records
+        if arr.kind == "sonarr" and event_type in ("episodeFileDeleted", "downloadIgnored"):
+            data.setdefault("releaseType", "SingleEpisode")
+        if arr.kind == "radarr" and event_type == "downloadIgnored":
+            data.setdefault("indexer", "MockIndexer (Prowlarr)")
+        rec = HistoryRecord(
+            id=rid,
+            event_type=event_type,
+            date=at,
+            source_title=title,
+            download_id=download_id.upper() if download_id else None,
+            quality=quality,
+            data=data,
+        )
+        if arr.kind == "sonarr":
+            rec.episode_id = media_id
+            rec.series_id = arr.episode(media_id).series_id
+        else:
+            rec.movie_id = media_id
+        arr.history.append(rec)
+        return rid
+
+    def _title_for(self, h: str | None, fallback: str) -> str:
+        if h:
+            for c in self.clients.values():
+                t = c.torrent(h)
+                if t is not None:
+                    return t.name
+        return fallback
+
+    def grab(
+        self,
+        instance: str,
+        h: str,
+        media: int | list[int],
+        *,
+        at: datetime | None = None,
+        title: str | None = None,
+        quality: str = "WEBDL-1080p",
+        client_name: str = "Deluge",
+    ) -> list[int]:
+        """One ``grabbed`` record per episode (Sonarr) / for the movie (Radarr)."""
+        arr = self._arr(instance)
+        when = self._at(at)
+        title = title or self._title_for(h, "Release")
+        size = str(self._size_for(h))
+        ids = []
+        for m in _as_list(media):
+            data: dict[str, str | None] = {
+                "indexer": "MockIndexer (Prowlarr)",
+                "nzbInfoUrl": "https://indexer.example.org/details/1",
+                "releaseGroup": _group(title),
+                "age": "0",
+                "ageHours": "1.5",
+                "ageMinutes": "90",
+                "publishedDate": _fmt(when - timedelta(hours=1)),
+                "downloadClient": client_name,
+                "downloadClientName": client_name,
+                "size": size,
+                "downloadUrl": "https://indexer.example.org/download/1",
+                "guid": f"mock-{h}",
+                "protocol": "2",
+                "customFormatScore": "0",
+                "releaseSource": "Rss",
+                "indexerFlags": "0",
+                "torrentInfoHash": h.upper(),
+            }
+            if arr.kind == "sonarr":
+                data.update(
+                    {
+                        "tvdbId": "1",
+                        "tvRageId": "0",
+                        "imdbId": "tt0000001",
+                        "seriesMatchType": "Id",
+                        "releaseType": "SingleEpisode" if len(_as_list(media)) == 1 else "SeasonPack",
+                    }
+                )
+            else:
+                data.update({"tmdbId": "1", "imdbId": "tt0000001", "movieMatchType": "Id", "indexerId": "1"})
+            ids.append(self._record(arr, "grabbed", when, title, m, download_id=h, data=data, quality=quality))
+        return ids
+
+    def _file_size_for(self, h: str | None) -> int:
+        """Size of one library file imported from torrent ``h`` (largest file of the torrent)."""
+        if h:
+            for c in self.clients.values():
+                t = c.torrent(h)
+                if t is not None and t.files:
+                    return max(f.size for f in t.files)
+        return 1_000_000_000
+
+    def _size_for(self, h: str | None) -> int:
+        if h:
+            for c in self.clients.values():
+                t = c.torrent(h)
+                if t is not None:
+                    return t.size
+        return 1_000_000_000
+
+    def import_(
+        self,
+        instance: str,
+        h: str | None,
+        media: int | list[int],
+        *,
+        path: str | None = None,
+        at: datetime | None = None,
+        size: int | None = None,
+        quality: str = "WEBDL-1080p",
+        dropped_path: str | None = None,
+        event_type: str | None = None,
+        upgrade_reason: str = "Upgrade",
+        client_name: str = "Deluge",
+    ) -> int:
+        """Import one library file for ``media`` (several episode ids = one multi-episode file).
+
+        Writes one import record per episode (``downloadFolderImported``; ``event_type`` overrides, e.g.
+        "seriesFolderImported"), replaces the previous file (with an ``*FileDeleted`` record, reason
+        ``upgrade_reason``, one second earlier, like the real apps) and points the media at the new file.
+        ``h=None`` models a manual import without download id (D11). Returns the new file id.
+        """
+        arr = self._arr(instance)
+        when = self._at(at)
+        items = _as_list(media)
+        title = self._title_for(h, "Manual.Import")
+        fsize = size if size is not None else self._file_size_for(h)
+        fid = arr.next_id(arr.files) if arr.files else 5000
+        if arr.kind == "sonarr":
+            first = arr.episode(items[0])
+            series = arr.series_of(first.series_id)
+            nums = "".join(f"E{arr.episode(i).episode:02d}" for i in items)
+            fpath = path or (
+                f"{series.path}/Season {first.season}/{series.title} - S{first.season:02d}{nums} - "
+                f"{first.title} {quality}.mkv"
+            )
+            new = LibraryFile(
+                id=fid,
+                path=fpath,
+                size=fsize,
+                date_added=when,
+                quality=quality,
+                release_group=_group(title),
+                scene_name=title,
+                series_id=series.id,
+                season=first.season,
+            )
+            old_ids = {arr.episode(i).file_id for i in items} - {0}
+        else:
+            movie = arr.movie(items[0])
+            fpath = path or f"{movie.path}/{title}.mkv"
+            new = LibraryFile(
+                id=fid,
+                path=fpath,
+                size=fsize,
+                date_added=when,
+                quality=quality,
+                release_group=_group(title),
+                scene_name=title,
+                movie_id=movie.id,
+            )
+            old_ids = {movie.file_id} - {0}
+        for oid in sorted(old_ids):
+            self._drop_file(arr, oid, when - timedelta(seconds=1), upgrade_reason)
+        arr.files.append(new)
+        etype = event_type or "downloadFolderImported"
+        drop = dropped_path or f"/downloads/complete/{title}/{fpath.rsplit('/', 1)[-1]}"
+        for m in items:
+            data: dict[str, str | None] = {
+                "fileId": str(fid),
+                "droppedPath": drop,
+                "importedPath": fpath,
+                "downloadClient": client_name,
+                "downloadClientName": client_name,
+                "releaseGroup": _group(title),
+                "customFormatScore": "0",
+                "size": str(fsize),
+                "indexerFlags": "0",
+            }
+            if arr.kind == "sonarr":
+                data["releaseType"] = "SingleEpisode" if len(items) == 1 else "MultiEpisode"
+            self._record(arr, etype, when, title, m, download_id=h, data=data, quality=quality)
+            if arr.kind == "sonarr":
+                arr.episode(m).file_id = fid
+            else:
+                arr.movie(m).file_id = fid
+        return fid
+
+    def _drop_file(self, arr: ArrState, file_id: int, at: datetime, reason: str) -> None:
+        f = arr.file(file_id)
+        if f is None:
+            return
+        etype = "episodeFileDeleted" if arr.kind == "sonarr" else "movieFileDeleted"
+        users = (
+            [e.id for e in arr.episodes if e.file_id == file_id]
+            if arr.kind == "sonarr"
+            else [m.id for m in arr.movies if m.file_id == file_id]
+        )
+        for m in users:
+            self._record(
+                arr,
+                etype,
+                at,
+                f.path,
+                m,
+                download_id=None,
+                quality=f.quality,
+                data={"reason": reason, "releaseGroup": f.release_group, "size": str(f.size), "indexerFlags": "0"},
+            )
+            if arr.kind == "sonarr":
+                arr.episode(m).file_id = 0
+            else:
+                arr.movie(m).file_id = 0
+        arr.files = [x for x in arr.files if x.id != file_id]
+
+    def _current_file(self, arr: ArrState, media: int) -> LibraryFile:
+        fid = arr.episode(media).file_id if arr.kind == "sonarr" else arr.movie(media).file_id
+        f = arr.file(fid)
+        if f is None:
+            raise KeyError(f"media {media} has no file")
+        return f
+
+    def rename(self, instance: str, media: int, new_path: str, *, at: datetime | None = None) -> None:
+        """Rename the current file (``*FileRenamed`` record with sourcePath/path, one per episode using it)."""
+        arr = self._arr(instance)
+        when = self._at(at)
+        f = self._current_file(arr, media)
+        old = f.path
+        etype = "episodeFileRenamed" if arr.kind == "sonarr" else "movieFileRenamed"
+        users = (
+            [e.id for e in arr.episodes if e.file_id == f.id]
+            if arr.kind == "sonarr"
+            else [m.id for m in arr.movies if m.file_id == f.id]
+        )
+        root = (
+            arr.series_of(f.series_id).path
+            if arr.kind == "sonarr" and f.series_id
+            else (arr.movie(media).path if arr.kind == "radarr" else "")
+        )
+        for m in users:
+            self._record(
+                arr,
+                etype,
+                when,
+                old,
+                m,
+                download_id=None,
+                quality=f.quality,
+                data={
+                    "sourcePath": old,
+                    "sourceRelativePath": old.removeprefix(root + "/"),
+                    "path": new_path,
+                    "relativePath": new_path.removeprefix(root + "/"),
+                    "releaseGroup": f.release_group,
+                    "size": str(f.size),
+                    "indexerFlags": "0",
+                    # real Sonarr rename data has releaseType; Radarr rename data is unverified (no sample)
+                    **({"releaseType": "SingleEpisode"} if arr.kind == "sonarr" else {}),
+                },
+            )
+        f.path = new_path
+
+    def move_file(self, instance: str, media: int, new_path: str) -> None:
+        """Change the current file's path without any history record (root-folder move, case D8)."""
+        self._current_file(self._arr(instance), media).path = new_path
+
+    def delete_file(self, instance: str, media: int, *, reason: str = "Manual", at: datetime | None = None) -> None:
+        arr = self._arr(instance)
+        f = self._current_file(arr, media)
+        self._drop_file(arr, f.id, self._at(at), reason)
+
+    def remove_media(self, instance: str, media: int) -> None:
+        """Delete an episode/movie from the library (history stays, like the real apps until housekeeping)."""
+        arr = self._arr(instance)
+        if arr.kind == "sonarr":
+            e = arr.episode(media)
+            arr.episodes = [x for x in arr.episodes if x.id != media]
+            if e.file_id and not any(x.file_id == e.file_id for x in arr.episodes):
+                arr.files = [f for f in arr.files if f.id != e.file_id]
+        else:
+            m = arr.movie(media)
+            arr.movies = [x for x in arr.movies if x.id != media]
+            arr.files = [f for f in arr.files if f.id != m.file_id]
+
+    def fail_download(
+        self,
+        instance: str,
+        h: str,
+        media: int | list[int],
+        *,
+        at: datetime | None = None,
+        message: str = "Manually marked as failed",
+    ) -> list[int]:
+        arr = self._arr(instance)
+        when = self._at(at)
+        title = self._title_for(h, "Release")
+        return [
+            self._record(
+                arr,
+                "downloadFailed",
+                when,
+                title,
+                m,
+                download_id=h,
+                data={
+                    "downloadClient": "Deluge",
+                    "downloadClientName": "Deluge",
+                    "message": message,
+                    "releaseGroup": _group(title),
+                    "size": str(self._size_for(h)),
+                    **({"indexer": "MockIndexer (Prowlarr)"} if arr.kind == "radarr" else {}),
+                },
+            )
+            for m in _as_list(media)
+        ]
+
+    def ignore_download(
+        self, instance: str, h: str, media: int | list[int], *, at: datetime | None = None
+    ) -> list[int]:
+        arr = self._arr(instance)
+        when = self._at(at)
+        title = self._title_for(h, "Release")
+        return [
+            self._record(
+                arr,
+                "downloadIgnored",
+                when,
+                title,
+                m,
+                download_id=h,
+                data={
+                    "downloadClient": "Deluge",
+                    "downloadClientName": "Deluge",
+                    "message": "Manually ignored",
+                    "releaseGroup": _group(title),
+                    "size": str(self._size_for(h)),
+                },
+            )
+            for m in _as_list(media)
+        ]
+
+    def queue(
+        self,
+        instance: str,
+        h: str | None,
+        media: int | None = None,
+        *,
+        title: str | None = None,
+        status: str = "downloading",
+    ) -> int:
+        """Add a queue record (media None = an unknown item, only listed with includeUnknown*Items)."""
+        arr = self._arr(instance)
+        qid = arr.next_id(arr.queue) if arr.queue else 1
+        item = QueueItem(
+            id=qid, download_id=h.upper() if h else None, title=title or self._title_for(h, "Release"), status=status
+        )
+        if media is not None:
+            if arr.kind == "sonarr":
+                item.episode_id = media
+                item.series_id = arr.episode(media).series_id
+            else:
+                item.movie_id = media
+        arr.queue.append(item)
+        return qid
+
+    # ----------------------------------------------------------------------------------------- plex
+    def add_plex(self, name: str = "plex") -> PlexServer:
+        """A Plex server with "Movies" (key 1), "TV Shows" (key 2) and a "Music" library (skipped by clients)."""
+        for p in self.plex:
+            if p.name == name:
+                return p
+        token = CREDENTIALS["plex"]["token"] if name == "plex" else f"mock-{name}-token"
+        srv = PlexServer(
+            name=name,
+            token=token,
+            sections=[
+                PlexSection(
+                    key="1",
+                    type="movie",
+                    title="Movies",
+                    locations=["/media/movies"],
+                    uuid="00000000-0000-4000-8000-000000000001",
+                ),
+                PlexSection(
+                    key="2",
+                    type="show",
+                    title="TV Shows",
+                    locations=["/media/tv"],
+                    uuid="00000000-0000-4000-8000-000000000002",
+                ),
+                PlexSection(
+                    key="3",
+                    type="artist",
+                    title="Music",
+                    locations=["/media/music"],
+                    uuid="00000000-0000-4000-8000-000000000003",
+                ),
+            ],
+        )
+        self.plex.append(srv)
+        return srv
+
+    def _plex(self, server: str) -> PlexServer:
+        for p in self.plex:
+            if p.name == server:
+                return p
+        if server == "plex":
+            return self.add_plex()
+        raise KeyError(f"Plex server {server!r} not in world; call add_plex first")
+
+    @staticmethod
+    def _plex_media(files: str | tuple[str, int] | list[str | tuple[str, int]]) -> list[list[PlexPart]]:
+        entries = files if isinstance(files, list) else [files]
+        out = []
+        for e in entries:
+            path, size = (e, 1_000_000_000) if isinstance(e, str) else e
+            out.append([PlexPart(file=path, size=size)])
+        return out
+
+    def plex_add_movie(
+        self,
+        title: str,
+        year: int,
+        files: str | tuple[str, int] | list[str | tuple[str, int]],
+        *,
+        server: str = "plex",
+        section: str = "Movies",
+    ) -> int:
+        """List a movie in Plex; each entry of ``files`` (path or (path, size)) is one Media version."""
+        srv = self._plex(server)
+        key = srv.next_key()
+        srv.section(section).items.append(
+            PlexItem(
+                rating_key=key,
+                type="movie",
+                title=title,
+                year=year,
+                media=self._plex_media(files),
+                added_at=self.cursor,
+            )
+        )
+        return key
+
+    def plex_add_episode(
+        self,
+        show: str,
+        season: int,
+        episode: int,
+        files: str | tuple[str, int] | list[str | tuple[str, int]],
+        *,
+        title: str | None = None,
+        server: str = "plex",
+        section: str = "TV Shows",
+    ) -> int:
+        srv = self._plex(server)
+        key = srv.next_key()
+        srv.section(section).items.append(
+            PlexItem(
+                rating_key=key,
+                type="episode",
+                title=title or f"Episode {episode}",
+                grandparent_title=show,
+                parent_index=season,
+                index=episode,
+                media=self._plex_media(files),
+                added_at=self.cursor,
+            )
+        )
+        return key
+
+    def plex_remove(self, rating_key: int | None = None, *, path: str | None = None, server: str = "plex") -> int:
+        """Remove an item (by rating key) or every Part with ``path``; returns the number of parts removed."""
+        srv = self._plex(server)
+        removed = 0
+        for sec in srv.sections:
+            keep = []
+            for item in sec.items:
+                if rating_key is not None and item.rating_key == rating_key:
+                    removed += sum(len(m) for m in item.media)
+                    continue
+                if path is not None:
+                    before = sum(len(m) for m in item.media)
+                    item.media = [[p for p in m if p.file != path] for m in item.media]
+                    item.media = [m for m in item.media if m]
+                    removed += before - sum(len(m) for m in item.media)
+                    if not item.media:
+                        continue
+                keep.append(item)
+            sec.items = keep
+        return removed
+
+    def plex_sync_from_arr(
+        self,
+        instance: str,
+        *,
+        server: str = "plex",
+        prefix: tuple[str, str] | None = None,
+        extra_paths: dict[int, list[str | tuple[str, int]]] | None = None,
+    ) -> list[int]:
+        """List every current library file of ``instance`` in Plex (what a fully scanned Plex shows).
+
+        ``prefix=(arr_prefix, plex_prefix)`` rewrites paths into Plex's namespace (to exercise path mappings);
+        ``extra_paths`` maps a media id to additional (stale) paths or (path, size) Plex still lists (case D17)."""
+        arr = self._arr(instance)
+
+        def tr(p: str) -> str:
+            if prefix and (p == prefix[0] or p.startswith(prefix[0].rstrip("/") + "/")):
+                return prefix[1].rstrip("/") + p[len(prefix[0].rstrip("/")) :]
+            return p
+
+        keys = []
+        extra: dict[int, list[tuple[str, int]]] = {
+            k: [(p, 1_000_000_000) if isinstance(p, str) else p for p in v] for k, v in (extra_paths or {}).items()
+        }
+        if arr.kind == "radarr":
+            for m in arr.movies:
+                f = arr.file(m.file_id)
+                paths = ([(tr(f.path), f.size)] if f else []) + [(tr(p), sz) for p, sz in extra.get(m.id, [])]
+                if paths:
+                    keys.append(self.plex_add_movie(m.title, m.year, paths, server=server))  # type: ignore[arg-type]
+        else:
+            for e in arr.episodes:
+                f = arr.file(e.file_id)
+                paths = ([(tr(f.path), f.size)] if f else []) + [(tr(p), sz) for p, sz in extra.get(e.id, [])]
+                if paths:
+                    show = arr.series_of(e.series_id).title
+                    keys.append(
+                        self.plex_add_episode(
+                            show,
+                            e.season,
+                            e.episode,
+                            paths,
+                            title=e.title,  # type: ignore[arg-type]
+                            server=server,
+                        )
+                    )
+        return keys
+
+
+# ------------------------------------------------------------------------------------------ helpers
+def _as_list(v: int | list[int]) -> list[int]:
+    return [v] if isinstance(v, int) else list(v)
+
+
+def _fake_hash(seed: str) -> str:
+    return hashlib.sha1(seed.encode(), usedforsecurity=False).hexdigest()
+
+
+def _fake_announce(host: str, h: str) -> str:
+    """Synthetic announce URL with a fake passkey in the path and query (adapters must strip both)."""
+    passkey = hashlib.sha256(f"passkey:{host}:{h}".encode()).hexdigest()[:32]
+    return f"https://{host}/{passkey}/announce?passkey={passkey}"
+
+
+def _group(title: str) -> str | None:
+    return title.rsplit("-", 1)[-1].split(".")[0] if "-" in title else None
+
+
+def _fmt(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fake_passkey_fragments(world: MockWorld) -> set[str]:
+    """Every passkey-ish fragment in the world's announce URLs (tests assert none leaks)."""
+    out: set[str] = set()
+    for c in world.clients.values():
+        for t in c.torrents:
+            for u in t.trackers:
+                parts = u.replace("?", "/").replace("=", "/").split("/")
+                out.update(p for p in parts if len(p) >= 16 and all(ch in "0123456789abcdef" for ch in p))
+    return out

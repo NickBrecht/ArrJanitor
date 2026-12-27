@@ -1,0 +1,4127 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-12-01T09:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Paper Lanterns",
+     "year": 2019,
+     "path": "/media/movies/Paper Lanterns (2019)",
+     "file_id": 5001
+    },
+    {
+     "id": 101,
+     "title": "Silver Harbor",
+     "year": 2022,
+     "path": "/media/movies/Silver Harbor (2022)",
+     "file_id": 5003
+    },
+    {
+     "id": 102,
+     "title": "Glass Meadow",
+     "year": 2021,
+     "path": "/media/movies/Glass Meadow (2021)",
+     "file_id": 5005
+    },
+    {
+     "id": 103,
+     "title": "Long Winter",
+     "year": 2017,
+     "path": "/media/movies/Long Winter (2017)",
+     "file_id": 5007
+    },
+    {
+     "id": 104,
+     "title": "Keep Me",
+     "year": 2016,
+     "path": "/media/movies/Keep Me (2016)",
+     "file_id": 5009
+    },
+    {
+     "id": 105,
+     "title": "Strict Tracker",
+     "year": 2020,
+     "path": "/media/movies/Strict Tracker (2020)",
+     "file_id": 5011
+    },
+    {
+     "id": 106,
+     "title": "Only Copy",
+     "year": 2023,
+     "path": "/media/movies/Only Copy (2023)",
+     "file_id": 5012
+    },
+    {
+     "id": 107,
+     "title": "Blocked Import",
+     "year": 2024,
+     "path": "/media/movies/Blocked Import (2024)",
+     "file_id": 0
+    },
+    {
+     "id": 108,
+     "title": "Still Downloading",
+     "year": 2025,
+     "path": "/media/movies/Still Downloading (2025)",
+     "file_id": 0
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH.mkv",
+     "size": 40000000000,
+     "date_added": "2026-11-01T12:40:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    },
+    {
+     "id": 5003,
+     "path": "/media/movies/Silver Harbor (2022)/Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH.mkv",
+     "size": 40000000000,
+     "date_added": "2026-11-30T12:40:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 101
+    },
+    {
+     "id": 5005,
+     "path": "/media/movies/Glass Meadow (2021)/Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH.mkv",
+     "size": 40000000000,
+     "date_added": "2026-11-25T12:40:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 102
+    },
+    {
+     "id": 5007,
+     "path": "/media/movies/Long Winter (2017)/Long.Winter.2017.2160p.BluRay.REMUX-SYNTH.mkv",
+     "size": 40000000000,
+     "date_added": "2026-10-22T12:40:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Long.Winter.2017.2160p.BluRay.REMUX-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 103
+    },
+    {
+     "id": 5009,
+     "path": "/media/movies/Keep Me (2016)/Keep.Me.2016.2160p.BluRay.REMUX-SYNTH.mkv",
+     "size": 40000000000,
+     "date_added": "2026-10-12T12:40:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Keep.Me.2016.2160p.BluRay.REMUX-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 104
+    },
+    {
+     "id": 5011,
+     "path": "/media/movies/Strict Tracker (2020)/Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH.mkv",
+     "size": 40000000000,
+     "date_added": "2026-11-19T12:40:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 105
+    },
+    {
+     "id": 5012,
+     "path": "/media/movies/Only Copy (2023)/Only.Copy.2023.1080p.WEB-DL-SYNTH.mkv",
+     "size": 2000000000,
+     "date_added": "2026-09-22T12:05:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Only.Copy.2023.1080p.WEB-DL-SYNTH",
+     "series_id": null,
+     "season": null,
+     "movie_id": 106
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-09-02T12:00:00Z",
+     "source_title": "Paper.Lanterns.2019.720p.WEB-DL-SYNTH",
+     "download_id": "F9AF5659C2725F66049DF125E106202577EF8889",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f9af5659c2725f66049df125e106202577ef8889",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F9AF5659C2725F66049DF125E106202577EF8889",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-02T12:08:00Z",
+     "source_title": "Paper.Lanterns.2019.720p.WEB-DL-SYNTH",
+     "download_id": "F9AF5659C2725F66049DF125E106202577EF8889",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Paper.Lanterns.2019.720p.WEB-DL-SYNTH/Paper.Lanterns.2019.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-01T12:00:00Z",
+     "source_title": "Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "79B83AA169F01E0B710F10998CAF9F2B5DD0826D",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-01T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "40000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-79b83aa169f01e0b710f10998caf9f2b5dd0826d",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "79B83AA169F01E0B710F10998CAF9F2B5DD0826D",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-01T12:39:59Z",
+     "source_title": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.720p.WEB-DL-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-01T12:40:00Z",
+     "source_title": "Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "79B83AA169F01E0B710F10998CAF9F2B5DD0826D",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH/Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH.mkv",
+      "importedPath": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "40000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "grabbed",
+     "date": "2026-10-02T12:00:00Z",
+     "source_title": "Silver.Harbor.2022.720p.WEB-DL-SYNTH",
+     "download_id": "3292D93B61E5B092BD6BD772A656D9AD782BDF9C",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-3292d93b61e5b092bd6bd772a656d9ad782bdf9c",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "3292D93B61E5B092BD6BD772A656D9AD782BDF9C",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-02T12:08:00Z",
+     "source_title": "Silver.Harbor.2022.720p.WEB-DL-SYNTH",
+     "download_id": "3292D93B61E5B092BD6BD772A656D9AD782BDF9C",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5002",
+      "droppedPath": "/downloads/complete/Silver.Harbor.2022.720p.WEB-DL-SYNTH/Silver.Harbor.2022.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Silver Harbor (2022)/Silver.Harbor.2022.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "grabbed",
+     "date": "2026-11-30T12:00:00Z",
+     "source_title": "Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "2B8769B7675DAFECCBE900B7E5AAF742CE2C0A4C",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-30T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "40000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-2b8769b7675dafeccbe900b7e5aaf742ce2c0a4c",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "2B8769B7675DAFECCBE900B7E5AAF742CE2C0A4C",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1008,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-30T12:39:59Z",
+     "source_title": "/media/movies/Silver Harbor (2022)/Silver.Harbor.2022.720p.WEB-DL-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1009,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-30T12:40:00Z",
+     "source_title": "Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "2B8769B7675DAFECCBE900B7E5AAF742CE2C0A4C",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5003",
+      "droppedPath": "/downloads/complete/Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH/Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH.mkv",
+      "importedPath": "/media/movies/Silver Harbor (2022)/Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "40000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1010,
+     "event_type": "grabbed",
+     "date": "2026-11-23T12:00:00Z",
+     "source_title": "Glass.Meadow.2021.720p.WEB-DL-SYNTH",
+     "download_id": "E1FE480FC8CE7659D5E31D4817D2D288D04B3A02",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-23T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-e1fe480fc8ce7659d5e31d4817d2d288d04b3a02",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "E1FE480FC8CE7659D5E31D4817D2D288D04B3A02",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1011,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-23T12:08:00Z",
+     "source_title": "Glass.Meadow.2021.720p.WEB-DL-SYNTH",
+     "download_id": "E1FE480FC8CE7659D5E31D4817D2D288D04B3A02",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5004",
+      "droppedPath": "/downloads/complete/Glass.Meadow.2021.720p.WEB-DL-SYNTH/Glass.Meadow.2021.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Glass Meadow (2021)/Glass.Meadow.2021.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1012,
+     "event_type": "grabbed",
+     "date": "2026-11-25T12:00:00Z",
+     "source_title": "Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "F21B910D21F635DBF56092BE8A18C94E6702009C",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-25T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "40000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f21b910d21f635dbf56092be8a18c94e6702009c",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F21B910D21F635DBF56092BE8A18C94E6702009C",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1013,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-25T12:39:59Z",
+     "source_title": "/media/movies/Glass Meadow (2021)/Glass.Meadow.2021.720p.WEB-DL-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1014,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-25T12:40:00Z",
+     "source_title": "Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "F21B910D21F635DBF56092BE8A18C94E6702009C",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 102,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5005",
+      "droppedPath": "/downloads/complete/Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH/Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH.mkv",
+      "importedPath": "/media/movies/Glass Meadow (2021)/Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "40000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1015,
+     "event_type": "grabbed",
+     "date": "2026-08-03T12:00:00Z",
+     "source_title": "Long.Winter.2017.720p.WEB-DL-SYNTH",
+     "download_id": "366C93764C37C2CCEBBFCE542C00F2CBD93EC6DD",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 103,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-08-03T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-366c93764c37c2ccebbfce542c00f2cbd93ec6dd",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "366C93764C37C2CCEBBFCE542C00F2CBD93EC6DD",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1016,
+     "event_type": "downloadFolderImported",
+     "date": "2026-08-03T12:08:00Z",
+     "source_title": "Long.Winter.2017.720p.WEB-DL-SYNTH",
+     "download_id": "366C93764C37C2CCEBBFCE542C00F2CBD93EC6DD",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 103,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5006",
+      "droppedPath": "/downloads/complete/Long.Winter.2017.720p.WEB-DL-SYNTH/Long.Winter.2017.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Long Winter (2017)/Long.Winter.2017.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1017,
+     "event_type": "grabbed",
+     "date": "2026-10-22T12:00:00Z",
+     "source_title": "Long.Winter.2017.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "CFF9700994E6A4B81232C8061ABB4CBCE1607C5B",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 103,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "40000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-cff9700994e6a4b81232c8061abb4cbce1607c5b",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "CFF9700994E6A4B81232C8061ABB4CBCE1607C5B",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1018,
+     "event_type": "movieFileDeleted",
+     "date": "2026-10-22T12:39:59Z",
+     "source_title": "/media/movies/Long Winter (2017)/Long.Winter.2017.720p.WEB-DL-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 103,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1019,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-22T12:40:00Z",
+     "source_title": "Long.Winter.2017.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "CFF9700994E6A4B81232C8061ABB4CBCE1607C5B",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 103,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5007",
+      "droppedPath": "/downloads/complete/Long.Winter.2017.2160p.BluRay.REMUX-SYNTH/Long.Winter.2017.2160p.BluRay.REMUX-SYNTH.mkv",
+      "importedPath": "/media/movies/Long Winter (2017)/Long.Winter.2017.2160p.BluRay.REMUX-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "40000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1020,
+     "event_type": "grabbed",
+     "date": "2026-08-23T12:00:00Z",
+     "source_title": "Keep.Me.2016.720p.WEB-DL-SYNTH",
+     "download_id": "1C2002E5B43943F6232CF139E677682B4BF71ABE",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 104,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-08-23T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-1c2002e5b43943f6232cf139e677682b4bf71abe",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "1C2002E5B43943F6232CF139E677682B4BF71ABE",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1021,
+     "event_type": "downloadFolderImported",
+     "date": "2026-08-23T12:08:00Z",
+     "source_title": "Keep.Me.2016.720p.WEB-DL-SYNTH",
+     "download_id": "1C2002E5B43943F6232CF139E677682B4BF71ABE",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 104,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5008",
+      "droppedPath": "/downloads/complete/Keep.Me.2016.720p.WEB-DL-SYNTH/Keep.Me.2016.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Keep Me (2016)/Keep.Me.2016.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1022,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Keep.Me.2016.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "FF920E63E96380E2B720549B47932DF89562F17A",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 104,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "40000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-ff920e63e96380e2b720549b47932df89562f17a",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "FF920E63E96380E2B720549B47932DF89562F17A",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1023,
+     "event_type": "movieFileDeleted",
+     "date": "2026-10-12T12:39:59Z",
+     "source_title": "/media/movies/Keep Me (2016)/Keep.Me.2016.720p.WEB-DL-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 104,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1024,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T12:40:00Z",
+     "source_title": "Keep.Me.2016.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "FF920E63E96380E2B720549B47932DF89562F17A",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 104,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5009",
+      "droppedPath": "/downloads/complete/Keep.Me.2016.2160p.BluRay.REMUX-SYNTH/Keep.Me.2016.2160p.BluRay.REMUX-SYNTH.mkv",
+      "importedPath": "/media/movies/Keep Me (2016)/Keep.Me.2016.2160p.BluRay.REMUX-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "40000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1025,
+     "event_type": "grabbed",
+     "date": "2026-11-11T12:00:00Z",
+     "source_title": "Strict.Tracker.2020.720p.WEB-DL-SYNTH",
+     "download_id": "F1A8891354F22A2C650B6719D8AD2AFDEE746742",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 105,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f1a8891354f22a2c650b6719d8ad2afdee746742",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F1A8891354F22A2C650B6719D8AD2AFDEE746742",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1026,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-11T12:08:00Z",
+     "source_title": "Strict.Tracker.2020.720p.WEB-DL-SYNTH",
+     "download_id": "F1A8891354F22A2C650B6719D8AD2AFDEE746742",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 105,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5010",
+      "droppedPath": "/downloads/complete/Strict.Tracker.2020.720p.WEB-DL-SYNTH/Strict.Tracker.2020.720p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Strict Tracker (2020)/Strict.Tracker.2020.720p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1027,
+     "event_type": "grabbed",
+     "date": "2026-11-19T12:00:00Z",
+     "source_title": "Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "AFA1C84729F74914A98A96BCAF2DFF3B107B1FD4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 105,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-19T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "40000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-afa1c84729f74914a98a96bcaf2dff3b107b1fd4",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "AFA1C84729F74914A98A96BCAF2DFF3B107B1FD4",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1028,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-19T12:39:59Z",
+     "source_title": "/media/movies/Strict Tracker (2020)/Strict.Tracker.2020.720p.WEB-DL-SYNTH.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 105,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "4000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1029,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-19T12:40:00Z",
+     "source_title": "Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH",
+     "download_id": "AFA1C84729F74914A98A96BCAF2DFF3B107B1FD4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 105,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5011",
+      "droppedPath": "/downloads/complete/Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH/Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH.mkv",
+      "importedPath": "/media/movies/Strict Tracker (2020)/Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "40000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1030,
+     "event_type": "grabbed",
+     "date": "2026-09-22T12:00:00Z",
+     "source_title": "Only.Copy.2023.1080p.WEB-DL-SYNTH",
+     "download_id": "790C397ABA481F2355EB004D696D4A4BDA2FFE94",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 106,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-790c397aba481f2355eb004d696d4a4bda2ffe94",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "790C397ABA481F2355EB004D696D4A4BDA2FFE94",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1031,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-22T12:05:00Z",
+     "source_title": "Only.Copy.2023.1080p.WEB-DL-SYNTH",
+     "download_id": "790C397ABA481F2355EB004D696D4A4BDA2FFE94",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 106,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5012",
+      "droppedPath": "/downloads/complete/Only.Copy.2023.1080p.WEB-DL-SYNTH/Only.Copy.2023.1080p.WEB-DL-SYNTH.mkv",
+      "importedPath": "/media/movies/Only Copy (2023)/Only.Copy.2023.1080p.WEB-DL-SYNTH.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1032,
+     "event_type": "grabbed",
+     "date": "2026-11-26T12:00:00Z",
+     "source_title": "Blocked.Import.2024.1080p.WEB-DL-SYNTH",
+     "download_id": "524879FE2A9B78A3111C2D043DF777E3D96EDC07",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 107,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-26T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-524879fe2a9b78a3111c2d043df777e3d96edc07",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "524879FE2A9B78A3111C2D043DF777E3D96EDC07",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1033,
+     "event_type": "grabbed",
+     "date": "2026-12-01T09:00:00Z",
+     "source_title": "Still.Downloading.2025.2160p.WEB-DL-SYNTH",
+     "download_id": "1A13055EDBFFAA21088415D7097FA2C9FCC8F00D",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 108,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-12-01T08:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-1a13055edbffaa21088415d7097fa2c9fcc8f00d",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "1A13055EDBFFAA21088415D7097FA2C9FCC8F00D",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    }
+   ],
+   "queue": [
+    {
+     "id": 1,
+     "download_id": "524879FE2A9B78A3111C2D043DF777E3D96EDC07",
+     "title": "Blocked.Import.2024.1080p.WEB-DL-SYNTH",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 107,
+     "status": "completed",
+     "size": 1000000000,
+     "sizeleft": 500000000
+    },
+    {
+     "id": 2,
+     "download_id": "1A13055EDBFFAA21088415D7097FA2C9FCC8F00D",
+     "title": "Still.Downloading.2025.2160p.WEB-DL-SYNTH",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 108,
+     "status": "downloading",
+     "size": 1000000000,
+     "sizeleft": 500000000
+    }
+   ]
+  },
+  "sonarr": {
+   "kind": "sonarr",
+   "api_key": "mock-sonarr-key",
+   "version": "4.0.20.2911",
+   "series": [
+    {
+     "id": 1,
+     "title": "Harbor Lights",
+     "year": 2024,
+     "path": "/media/tv/Harbor Lights"
+    },
+    {
+     "id": 2,
+     "title": "Tidal Station",
+     "year": 2022,
+     "path": "/media/tv/Tidal Station"
+    },
+    {
+     "id": 3,
+     "title": "Lantern Road",
+     "year": 2020,
+     "path": "/media/tv/Lantern Road"
+    }
+   ],
+   "episodes": [
+    {
+     "id": 1001,
+     "series_id": 1,
+     "season": 1,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5006
+    },
+    {
+     "id": 1002,
+     "series_id": 1,
+     "season": 1,
+     "episode": 2,
+     "title": "Episode 2",
+     "file_id": 5007
+    },
+    {
+     "id": 1003,
+     "series_id": 1,
+     "season": 1,
+     "episode": 3,
+     "title": "Episode 3",
+     "file_id": 5008
+    },
+    {
+     "id": 1004,
+     "series_id": 1,
+     "season": 1,
+     "episode": 4,
+     "title": "Episode 4",
+     "file_id": 5009
+    },
+    {
+     "id": 1005,
+     "series_id": 1,
+     "season": 1,
+     "episode": 5,
+     "title": "Episode 5",
+     "file_id": 5010
+    },
+    {
+     "id": 1006,
+     "series_id": 1,
+     "season": 1,
+     "episode": 6,
+     "title": "Episode 6",
+     "file_id": 5005
+    },
+    {
+     "id": 1007,
+     "series_id": 2,
+     "season": 2,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5015
+    },
+    {
+     "id": 1008,
+     "series_id": 2,
+     "season": 2,
+     "episode": 2,
+     "title": "Episode 2",
+     "file_id": 5016
+    },
+    {
+     "id": 1009,
+     "series_id": 2,
+     "season": 2,
+     "episode": 3,
+     "title": "Episode 3",
+     "file_id": 5017
+    },
+    {
+     "id": 1010,
+     "series_id": 2,
+     "season": 2,
+     "episode": 4,
+     "title": "Episode 4",
+     "file_id": 5018
+    },
+    {
+     "id": 1011,
+     "series_id": 3,
+     "season": 1,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5020
+    },
+    {
+     "id": 1012,
+     "series_id": 3,
+     "season": 1,
+     "episode": 2,
+     "title": "Episode 2",
+     "file_id": 5020
+    }
+   ],
+   "movies": [],
+   "files": [
+    {
+     "id": 5005,
+     "path": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E06 - Episode 6 WEBDL-720p.mkv",
+     "size": 900000000,
+     "date_added": "2026-09-12T12:12:00Z",
+     "quality": "WEBDL-720p",
+     "release_group": "SYNTH",
+     "scene_name": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5006,
+     "path": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E01 - Episode 1 WEBDL-1080p.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-23T12:10:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Harbor.Lights.S01E01.1080p.WEB-DL-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5007,
+     "path": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E02 - Episode 2 WEBDL-1080p.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-24T12:10:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Harbor.Lights.S01E02.1080p.WEB-DL-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5008,
+     "path": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E03 - Episode 3 WEBDL-1080p.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-25T12:10:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Harbor.Lights.S01E03.1080p.WEB-DL-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5009,
+     "path": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E04 - Episode 4 WEBDL-1080p.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-26T12:10:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Harbor.Lights.S01E04.1080p.WEB-DL-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5010,
+     "path": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E05 - Episode 5 WEBDL-1080p.mkv",
+     "size": 2000000000,
+     "date_added": "2026-10-27T12:10:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Harbor.Lights.S01E05.1080p.WEB-DL-SYNTH.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5015,
+     "path": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E01 - Episode 1 WEBDL-2160p.mkv",
+     "size": 6000000000,
+     "date_added": "2026-11-06T12:30:00Z",
+     "quality": "WEBDL-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "series_id": 2,
+     "season": 2,
+     "movie_id": null
+    },
+    {
+     "id": 5016,
+     "path": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E02 - Episode 2 WEBDL-2160p.mkv",
+     "size": 6000000000,
+     "date_added": "2026-11-06T12:30:00Z",
+     "quality": "WEBDL-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "series_id": 2,
+     "season": 2,
+     "movie_id": null
+    },
+    {
+     "id": 5017,
+     "path": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E03 - Episode 3 WEBDL-2160p.mkv",
+     "size": 6000000000,
+     "date_added": "2026-11-06T12:30:00Z",
+     "quality": "WEBDL-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "series_id": 2,
+     "season": 2,
+     "movie_id": null
+    },
+    {
+     "id": 5018,
+     "path": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E04 - Episode 4 WEBDL-2160p.mkv",
+     "size": 6000000000,
+     "date_added": "2026-11-06T12:30:00Z",
+     "quality": "WEBDL-2160p",
+     "release_group": "SYNTH",
+     "scene_name": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "series_id": 2,
+     "season": 2,
+     "movie_id": null
+    },
+    {
+     "id": 5020,
+     "path": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+     "size": 2000000000,
+     "date_added": "2026-08-23T12:05:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "SYNTH",
+     "scene_name": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+     "series_id": 3,
+     "season": 1,
+     "movie_id": null
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-09-12T12:00:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5400000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d9ab77fccc1ee4e959c34f803862e8618257b67e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "grabbed",
+     "date": "2026-09-12T12:00:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5400000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d9ab77fccc1ee4e959c34f803862e8618257b67e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-09-12T12:00:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5400000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d9ab77fccc1ee4e959c34f803862e8618257b67e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "grabbed",
+     "date": "2026-09-12T12:00:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5400000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d9ab77fccc1ee4e959c34f803862e8618257b67e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "grabbed",
+     "date": "2026-09-12T12:00:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5400000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d9ab77fccc1ee4e959c34f803862e8618257b67e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "grabbed",
+     "date": "2026-09-12T12:00:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1006,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-09-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5400000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d9ab77fccc1ee4e959c34f803862e8618257b67e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-12T12:12:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor Lights - S01E01 - Episode 1 WEBDL-720p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E01 - Episode 1 WEBDL-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-12T12:12:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor Lights - S01E02 - Episode 2 WEBDL-720p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E02 - Episode 2 WEBDL-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1008,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-12T12:12:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5002",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor Lights - S01E03 - Episode 3 WEBDL-720p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E03 - Episode 3 WEBDL-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1009,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-12T12:12:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5003",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor Lights - S01E04 - Episode 4 WEBDL-720p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E04 - Episode 4 WEBDL-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1010,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-12T12:12:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5004",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor Lights - S01E05 - Episode 5 WEBDL-720p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E05 - Episode 5 WEBDL-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1011,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-12T12:12:00Z",
+     "source_title": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "download_id": "D9AB77FCCC1EE4E959C34F803862E8618257B67E",
+     "episode_id": 1006,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "fileId": "5005",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor Lights - S01E06 - Episode 6 WEBDL-720p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E06 - Episode 6 WEBDL-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1012,
+     "event_type": "grabbed",
+     "date": "2026-10-23T12:00:00Z",
+     "source_title": "Harbor.Lights.S01E01.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "1EF80EEB7EE8829D982F1F04075D29A9A6B750B8",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-23T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-1ef80eeb7ee8829d982f1f04075d29a9a6b750b8",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "1EF80EEB7EE8829D982F1F04075D29A9A6B750B8",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1013,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-10-23T12:09:59Z",
+     "source_title": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E01 - Episode 1 WEBDL-720p.mkv",
+     "download_id": null,
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1014,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-23T12:10:00Z",
+     "source_title": "Harbor.Lights.S01E01.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "1EF80EEB7EE8829D982F1F04075D29A9A6B750B8",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5006",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01E01.1080p.WEB-DL-SYNTH.mkv/Harbor Lights - S01E01 - Episode 1 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E01 - Episode 1 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1015,
+     "event_type": "grabbed",
+     "date": "2026-10-24T12:00:00Z",
+     "source_title": "Harbor.Lights.S01E02.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "1415A908D9D3197312676BB6534A7E45C92F282A",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-24T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-1415a908d9d3197312676bb6534a7e45c92f282a",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "1415A908D9D3197312676BB6534A7E45C92F282A",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1016,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-10-24T12:09:59Z",
+     "source_title": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E02 - Episode 2 WEBDL-720p.mkv",
+     "download_id": null,
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1017,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-24T12:10:00Z",
+     "source_title": "Harbor.Lights.S01E02.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "1415A908D9D3197312676BB6534A7E45C92F282A",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5007",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01E02.1080p.WEB-DL-SYNTH.mkv/Harbor Lights - S01E02 - Episode 2 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E02 - Episode 2 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1018,
+     "event_type": "grabbed",
+     "date": "2026-10-25T12:00:00Z",
+     "source_title": "Harbor.Lights.S01E03.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "5E161A5782DED1C3AA9BF7CFF42B8619AF535FD1",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-25T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-5e161a5782ded1c3aa9bf7cff42b8619af535fd1",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "5E161A5782DED1C3AA9BF7CFF42B8619AF535FD1",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1019,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-10-25T12:09:59Z",
+     "source_title": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E03 - Episode 3 WEBDL-720p.mkv",
+     "download_id": null,
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1020,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-25T12:10:00Z",
+     "source_title": "Harbor.Lights.S01E03.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "5E161A5782DED1C3AA9BF7CFF42B8619AF535FD1",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5008",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01E03.1080p.WEB-DL-SYNTH.mkv/Harbor Lights - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1021,
+     "event_type": "grabbed",
+     "date": "2026-10-26T12:00:00Z",
+     "source_title": "Harbor.Lights.S01E04.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "C0FB4799787635F697C4E0FFAD5EF80D89DA1305",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-26T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-c0fb4799787635f697c4e0ffad5ef80d89da1305",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "C0FB4799787635F697C4E0FFAD5EF80D89DA1305",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1022,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-10-26T12:09:59Z",
+     "source_title": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E04 - Episode 4 WEBDL-720p.mkv",
+     "download_id": null,
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1023,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-26T12:10:00Z",
+     "source_title": "Harbor.Lights.S01E04.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "C0FB4799787635F697C4E0FFAD5EF80D89DA1305",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5009",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01E04.1080p.WEB-DL-SYNTH.mkv/Harbor Lights - S01E04 - Episode 4 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E04 - Episode 4 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1024,
+     "event_type": "grabbed",
+     "date": "2026-10-27T12:00:00Z",
+     "source_title": "Harbor.Lights.S01E05.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "111768043A4C24F3ABBF93636F9D7F985D28CCB0",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-27T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-111768043a4c24f3abbf93636f9d7f985d28ccb0",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "111768043A4C24F3ABBF93636F9D7F985D28CCB0",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1025,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-10-27T12:09:59Z",
+     "source_title": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E05 - Episode 5 WEBDL-720p.mkv",
+     "download_id": null,
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "900000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1026,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-27T12:10:00Z",
+     "source_title": "Harbor.Lights.S01E05.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "111768043A4C24F3ABBF93636F9D7F985D28CCB0",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5010",
+      "droppedPath": "/downloads/complete/Harbor.Lights.S01E05.1080p.WEB-DL-SYNTH.mkv/Harbor Lights - S01E05 - Episode 5 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E05 - Episode 5 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1027,
+     "event_type": "grabbed",
+     "date": "2026-07-04T12:00:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1007,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-07-04T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f6f4ef15531966849ec4f60d3a3cbfedc968b712",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1028,
+     "event_type": "grabbed",
+     "date": "2026-07-04T12:00:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1008,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-07-04T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f6f4ef15531966849ec4f60d3a3cbfedc968b712",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1029,
+     "event_type": "grabbed",
+     "date": "2026-07-04T12:00:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1009,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-07-04T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f6f4ef15531966849ec4f60d3a3cbfedc968b712",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1030,
+     "event_type": "grabbed",
+     "date": "2026-07-04T12:00:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1010,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-07-04T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f6f4ef15531966849ec4f60d3a3cbfedc968b712",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1031,
+     "event_type": "downloadFolderImported",
+     "date": "2026-07-04T12:15:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1007,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "fileId": "5011",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal Station - S02E01 - Episode 1 HDTV-1080p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E01 - Episode 1 HDTV-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1032,
+     "event_type": "downloadFolderImported",
+     "date": "2026-07-04T12:15:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1008,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "fileId": "5012",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal Station - S02E02 - Episode 2 HDTV-1080p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E02 - Episode 2 HDTV-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1033,
+     "event_type": "downloadFolderImported",
+     "date": "2026-07-04T12:15:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1009,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "fileId": "5013",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal Station - S02E03 - Episode 3 HDTV-1080p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E03 - Episode 3 HDTV-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1034,
+     "event_type": "downloadFolderImported",
+     "date": "2026-07-04T12:15:00Z",
+     "source_title": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "download_id": "F6F4EF15531966849EC4F60D3A3CBFEDC968B712",
+     "episode_id": 1010,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "fileId": "5014",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal Station - S02E04 - Episode 4 HDTV-1080p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E04 - Episode 4 HDTV-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1035,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1007,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "24000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-62df964c6ecbc037303fe11cab1d3d6db4fee336",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1036,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1008,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "24000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-62df964c6ecbc037303fe11cab1d3d6db4fee336",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1037,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1009,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "24000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-62df964c6ecbc037303fe11cab1d3d6db4fee336",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1038,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1010,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "24000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-62df964c6ecbc037303fe11cab1d3d6db4fee336",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1039,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-06T12:29:59Z",
+     "source_title": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E01 - Episode 1 HDTV-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1007,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1040,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T12:30:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1007,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-2160p",
+     "data": {
+      "fileId": "5015",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal Station - S02E01 - Episode 1 WEBDL-2160p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E01 - Episode 1 WEBDL-2160p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "6000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1041,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-06T12:29:59Z",
+     "source_title": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E02 - Episode 2 HDTV-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1008,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1042,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T12:30:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1008,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-2160p",
+     "data": {
+      "fileId": "5016",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal Station - S02E02 - Episode 2 WEBDL-2160p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E02 - Episode 2 WEBDL-2160p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "6000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1043,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-06T12:29:59Z",
+     "source_title": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E03 - Episode 3 HDTV-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1009,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1044,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T12:30:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1009,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-2160p",
+     "data": {
+      "fileId": "5017",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal Station - S02E03 - Episode 3 WEBDL-2160p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E03 - Episode 3 WEBDL-2160p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "6000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1045,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-06T12:29:59Z",
+     "source_title": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E04 - Episode 4 HDTV-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1010,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "HDTV-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "1500000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1046,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T12:30:00Z",
+     "source_title": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "download_id": "62DF964C6ECBC037303FE11CAB1D3D6DB4FEE336",
+     "episode_id": 1010,
+     "series_id": 2,
+     "movie_id": null,
+     "quality": "WEBDL-2160p",
+     "data": {
+      "fileId": "5018",
+      "droppedPath": "/downloads/complete/Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal Station - S02E04 - Episode 4 WEBDL-2160p.mkv",
+      "importedPath": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E04 - Episode 4 WEBDL-2160p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "6000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1047,
+     "event_type": "grabbed",
+     "date": "2026-05-15T12:00:00Z",
+     "source_title": "Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv",
+     "download_id": "594D2E35A42343137C7F99D91A77897CDF32E6D3",
+     "episode_id": 1011,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-05-15T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-594d2e35a42343137c7f99d91a77897cdf32e6d3",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "594D2E35A42343137C7F99D91A77897CDF32E6D3",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1048,
+     "event_type": "grabbed",
+     "date": "2026-05-15T12:00:00Z",
+     "source_title": "Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv",
+     "download_id": "594D2E35A42343137C7F99D91A77897CDF32E6D3",
+     "episode_id": 1012,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-05-15T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-594d2e35a42343137c7f99d91a77897cdf32e6d3",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "594D2E35A42343137C7F99D91A77897CDF32E6D3",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1049,
+     "event_type": "downloadFolderImported",
+     "date": "2026-05-15T12:05:00Z",
+     "source_title": "Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv",
+     "download_id": "594D2E35A42343137C7F99D91A77897CDF32E6D3",
+     "episode_id": 1011,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "fileId": "5019",
+      "droppedPath": "/downloads/complete/Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv/Lantern Road - S01E01E02 - Episode 1 HDTV-720p.mkv",
+      "importedPath": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 HDTV-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "MultiEpisode"
+     }
+    },
+    {
+     "id": 1050,
+     "event_type": "downloadFolderImported",
+     "date": "2026-05-15T12:05:00Z",
+     "source_title": "Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv",
+     "download_id": "594D2E35A42343137C7F99D91A77897CDF32E6D3",
+     "episode_id": 1012,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "fileId": "5019",
+      "droppedPath": "/downloads/complete/Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv/Lantern Road - S01E01E02 - Episode 1 HDTV-720p.mkv",
+      "importedPath": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 HDTV-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "MultiEpisode"
+     }
+    },
+    {
+     "id": 1051,
+     "event_type": "grabbed",
+     "date": "2026-08-23T12:00:00Z",
+     "source_title": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "38EFA84B2BE9CF340740223CDF38609B2CB6292F",
+     "episode_id": 1011,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-08-23T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-38efa84b2be9cf340740223cdf38609b2cb6292f",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "38EFA84B2BE9CF340740223CDF38609B2CB6292F",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1052,
+     "event_type": "grabbed",
+     "date": "2026-08-23T12:00:00Z",
+     "source_title": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "38EFA84B2BE9CF340740223CDF38609B2CB6292F",
+     "episode_id": 1012,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "SYNTH",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-08-23T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-38efa84b2be9cf340740223cdf38609b2cb6292f",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "38EFA84B2BE9CF340740223CDF38609B2CB6292F",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1053,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-08-23T12:04:59Z",
+     "source_title": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 HDTV-720p.mkv",
+     "download_id": null,
+     "episode_id": 1011,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1054,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-08-23T12:04:59Z",
+     "source_title": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 HDTV-720p.mkv",
+     "download_id": null,
+     "episode_id": 1012,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1055,
+     "event_type": "downloadFolderImported",
+     "date": "2026-08-23T12:05:00Z",
+     "source_title": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "38EFA84B2BE9CF340740223CDF38609B2CB6292F",
+     "episode_id": 1011,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5020",
+      "droppedPath": "/downloads/complete/Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "MultiEpisode"
+     }
+    },
+    {
+     "id": 1056,
+     "event_type": "downloadFolderImported",
+     "date": "2026-08-23T12:05:00Z",
+     "source_title": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+     "download_id": "38EFA84B2BE9CF340740223CDF38609B2CB6292F",
+     "episode_id": 1012,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5020",
+      "droppedPath": "/downloads/complete/Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "SYNTH",
+      "customFormatScore": "0",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "MultiEpisode"
+     }
+    },
+    {
+     "id": 1057,
+     "event_type": "episodeFileRenamed",
+     "date": "2026-09-02T12:00:00Z",
+     "source_title": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1011,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "sourcePath": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "sourceRelativePath": "Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "path": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+      "relativePath": "Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1058,
+     "event_type": "episodeFileRenamed",
+     "date": "2026-09-02T12:00:00Z",
+     "source_title": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1012,
+     "series_id": 3,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "sourcePath": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "sourceRelativePath": "Season 1/Lantern Road - S01E01E02 - Episode 1 WEBDL-1080p.mkv",
+      "path": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+      "relativePath": "Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+      "releaseGroup": "SYNTH",
+      "size": "2000000000",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "f9af5659c2725f66049df125e106202577ef8889",
+     "name": "Paper.Lanterns.2019.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Paper.Lanterns.2019.720p.WEB-DL-SYNTH/Paper.Lanterns.2019.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-02T12:00:00Z",
+     "completed_at": "2026-09-02T12:05:00Z",
+     "seeding_time_s": 7775700,
+     "ratio": 1.5,
+     "uploaded": 6000000000,
+     "trackers": [
+      "https://tracker.example.org/0123456789abcdef0123456789abcdef/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "79b83aa169f01e0b710f10998caf9f2b5dd0826d",
+     "name": "Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH/Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH.mkv",
+       "size": 40000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-01T12:00:00Z",
+     "completed_at": "2026-11-01T12:05:00Z",
+     "seeding_time_s": 2591700,
+     "ratio": 0.2,
+     "uploaded": 8000000000,
+     "trackers": [
+      "https://tracker.example.org/cc2a2fadb00786b85959deed9641a0ec/announce?passkey=cc2a2fadb00786b85959deed9641a0ec"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "3292d93b61e5b092bd6bd772a656d9ad782bdf9c",
+     "name": "Silver.Harbor.2022.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Silver.Harbor.2022.720p.WEB-DL-SYNTH/Silver.Harbor.2022.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T12:00:00Z",
+     "completed_at": "2026-10-02T12:05:00Z",
+     "seeding_time_s": 5183700,
+     "ratio": 1.5,
+     "uploaded": 6000000000,
+     "trackers": [
+      "https://tracker.example.org/0123456789abcdef0123456789abcdef/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "2b8769b7675dafeccbe900b7e5aaf742ce2c0a4c",
+     "name": "Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH/Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH.mkv",
+       "size": 40000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-30T12:00:00Z",
+     "completed_at": "2026-11-30T12:05:00Z",
+     "seeding_time_s": 86100,
+     "ratio": 0.2,
+     "uploaded": 8000000000,
+     "trackers": [
+      "https://tracker.example.org/ac2b74e2ae8e72bc8364468d9157c8ba/announce?passkey=ac2b74e2ae8e72bc8364468d9157c8ba"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "e1fe480fc8ce7659d5e31d4817d2d288d04b3a02",
+     "name": "Glass.Meadow.2021.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Glass.Meadow.2021.720p.WEB-DL-SYNTH/Glass.Meadow.2021.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-23T12:00:00Z",
+     "completed_at": "2026-11-23T12:05:00Z",
+     "seeding_time_s": 691200,
+     "ratio": 0.4,
+     "uploaded": 1600000000,
+     "trackers": [
+      "https://tracker.example.org/0123456789abcdef0123456789abcdef/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "f21b910d21f635dbf56092be8a18c94e6702009c",
+     "name": "Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH/Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH.mkv",
+       "size": 40000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-25T12:00:00Z",
+     "completed_at": "2026-11-25T12:05:00Z",
+     "seeding_time_s": 518100,
+     "ratio": 0.2,
+     "uploaded": 8000000000,
+     "trackers": [
+      "https://tracker.example.org/a9e3c7ae665eeca113b1d792b70866d1/announce?passkey=a9e3c7ae665eeca113b1d792b70866d1"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "366c93764c37c2ccebbfce542c00f2cbd93ec6dd",
+     "name": "Long.Winter.2017.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Long.Winter.2017.720p.WEB-DL-SYNTH/Long.Winter.2017.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-08-03T12:00:00Z",
+     "completed_at": "2026-08-03T12:05:00Z",
+     "seeding_time_s": 10367700,
+     "ratio": 1.5,
+     "uploaded": 6000000000,
+     "trackers": [
+      "https://tracker.example.org/0123456789abcdef0123456789abcdef/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "cff9700994e6a4b81232c8061abb4cbce1607c5b",
+     "name": "Long.Winter.2017.2160p.BluRay.REMUX-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Long.Winter.2017.2160p.BluRay.REMUX-SYNTH/Long.Winter.2017.2160p.BluRay.REMUX-SYNTH.mkv",
+       "size": 40000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-22T12:00:00Z",
+     "completed_at": "2026-10-22T12:05:00Z",
+     "seeding_time_s": 3455700,
+     "ratio": 0.2,
+     "uploaded": 8000000000,
+     "trackers": [
+      "https://tracker.example.org/6c8e041ee37d3f5b5b3233b3b9d3f18e/announce?passkey=6c8e041ee37d3f5b5b3233b3b9d3f18e"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "143ae37457f66d8069c028da285185bc53d1e4e3",
+     "name": "Long.Winter.2017.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Long.Winter.2017.720p.WEB-DL-SYNTH/Long.Winter.2017.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-08-03T12:00:00Z",
+     "completed_at": "2026-08-03T12:05:00Z",
+     "seeding_time_s": 10367700,
+     "ratio": 1.5,
+     "uploaded": 6000000000,
+     "trackers": [
+      "https://tracker.other-site.example.net/b7608efef6ca1c7e8678b0cf0f7374e1/announce?passkey=b7608efef6ca1c7e8678b0cf0f7374e1"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "1c2002e5b43943f6232cf139e677682b4bf71abe",
+     "name": "Keep.Me.2016.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Keep.Me.2016.720p.WEB-DL-SYNTH/Keep.Me.2016.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-08-23T12:00:00Z",
+     "completed_at": "2026-08-23T12:05:00Z",
+     "seeding_time_s": 8639700,
+     "ratio": 1.5,
+     "uploaded": 6000000000,
+     "trackers": [
+      "https://tracker.example.org/0123456789abcdef0123456789abcdef/announce"
+     ],
+     "label": "keep",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "ff920e63e96380e2b720549b47932df89562f17a",
+     "name": "Keep.Me.2016.2160p.BluRay.REMUX-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Keep.Me.2016.2160p.BluRay.REMUX-SYNTH/Keep.Me.2016.2160p.BluRay.REMUX-SYNTH.mkv",
+       "size": 40000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-12T12:00:00Z",
+     "completed_at": "2026-10-12T12:05:00Z",
+     "seeding_time_s": 4319700,
+     "ratio": 0.2,
+     "uploaded": 8000000000,
+     "trackers": [
+      "https://tracker.example.org/b0abe9c85e64ac5e9e9813b753ccdd1f/announce?passkey=b0abe9c85e64ac5e9e9813b753ccdd1f"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "f1a8891354f22a2c650b6719d8ad2afdee746742",
+     "name": "Strict.Tracker.2020.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Strict.Tracker.2020.720p.WEB-DL-SYNTH/Strict.Tracker.2020.720p.WEB-DL-SYNTH.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-11T12:00:00Z",
+     "completed_at": "2026-11-11T12:05:00Z",
+     "seeding_time_s": 1728000,
+     "ratio": 0.8,
+     "uploaded": 3200000000,
+     "trackers": [
+      "https://private.strict-tracker.example.com/0123456789abcdef0123456789abcdef/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "afa1c84729f74914a98a96bcaf2dff3b107b1fd4",
+     "name": "Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH/Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH.mkv",
+       "size": 40000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-19T12:00:00Z",
+     "completed_at": "2026-11-19T12:05:00Z",
+     "seeding_time_s": 1036500,
+     "ratio": 0.2,
+     "uploaded": 8000000000,
+     "trackers": [
+      "https://tracker.example.org/8a8afc38115bc8f25cb0a4d266aebcc8/announce?passkey=8a8afc38115bc8f25cb0a4d266aebcc8"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "790c397aba481f2355eb004d696d4a4bda2ffe94",
+     "name": "Only.Copy.2023.1080p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Only.Copy.2023.1080p.WEB-DL-SYNTH/Only.Copy.2023.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-22T12:00:00Z",
+     "completed_at": "2026-09-22T12:05:00Z",
+     "seeding_time_s": 6047700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/c3fa36df7cb25e55256ee96f40d1aa76/announce?passkey=c3fa36df7cb25e55256ee96f40d1aa76"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "524879fe2a9b78a3111c2d043df777e3d96edc07",
+     "name": "Blocked.Import.2024.1080p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Blocked.Import.2024.1080p.WEB-DL-SYNTH/Blocked.Import.2024.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-26T12:00:00Z",
+     "completed_at": "2026-11-26T12:05:00Z",
+     "seeding_time_s": 431700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/54e3a5b8dcf41600b89fe33d56d5dd3d/announce?passkey=54e3a5b8dcf41600b89fe33d56d5dd3d"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "1a13055edbffaa21088415d7097fa2c9fcc8f00d",
+     "name": "Still.Downloading.2025.2160p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Still.Downloading.2025.2160p.WEB-DL-SYNTH/Still.Downloading.2025.2160p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "downloading",
+     "progress": 0.62,
+     "added_at": "2026-12-01T09:00:00Z",
+     "completed_at": null,
+     "seeding_time_s": 0,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/3815a43f9ed5cfad2907c872882ff74d/announce?passkey=3815a43f9ed5cfad2907c872882ff74d"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "cb185c60bff2b8e0f805173a5cbb7ea8b0a51cab",
+     "name": "Linux.Distro.Netinst.iso",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Linux.Distro.Netinst.iso/Linux.Distro.Netinst.iso.mkv",
+       "size": 700000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-05-15T12:00:00Z",
+     "completed_at": "2026-05-15T12:05:00Z",
+     "seeding_time_s": 17279700,
+     "ratio": 1.5,
+     "uploaded": 1050000000,
+     "trackers": [
+      "https://tracker.example.org/32c26de119be4ea581a4004a00085168/announce?passkey=32c26de119be4ea581a4004a00085168"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "d9ab77fccc1ee4e959c34f803862e8618257b67e",
+     "name": "Harbor.Lights.S01.720p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor.Lights.S01E01.720p-SYNTH.mkv",
+       "size": 900000000
+      },
+      {
+       "path": "Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor.Lights.S01E02.720p-SYNTH.mkv",
+       "size": 900000000
+      },
+      {
+       "path": "Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor.Lights.S01E03.720p-SYNTH.mkv",
+       "size": 900000000
+      },
+      {
+       "path": "Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor.Lights.S01E04.720p-SYNTH.mkv",
+       "size": 900000000
+      },
+      {
+       "path": "Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor.Lights.S01E05.720p-SYNTH.mkv",
+       "size": 900000000
+      },
+      {
+       "path": "Harbor.Lights.S01.720p.WEB-DL-SYNTH/Harbor.Lights.S01E06.720p-SYNTH.mkv",
+       "size": 900000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-12T12:00:00Z",
+     "completed_at": "2026-09-12T12:05:00Z",
+     "seeding_time_s": 6911700,
+     "ratio": 3.0,
+     "uploaded": 16200000000,
+     "trackers": [
+      "https://tracker.example.org/bc570b68de2cc14ff56eae1dc19ff615/announce?passkey=bc570b68de2cc14ff56eae1dc19ff615"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "1ef80eeb7ee8829d982f1f04075d29a9a6b750b8",
+     "name": "Harbor.Lights.S01E01.1080p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Harbor.Lights.S01E01.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-23T12:00:00Z",
+     "completed_at": "2026-10-23T12:05:00Z",
+     "seeding_time_s": 3369300,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/2aa0a2f9aa43294e9e71c7694355ae47/announce?passkey=2aa0a2f9aa43294e9e71c7694355ae47"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "1415a908d9d3197312676bb6534a7e45c92f282a",
+     "name": "Harbor.Lights.S01E02.1080p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Harbor.Lights.S01E02.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-24T12:00:00Z",
+     "completed_at": "2026-10-24T12:05:00Z",
+     "seeding_time_s": 3282900,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/172392b4ade1a0445ca2d281573b6341/announce?passkey=172392b4ade1a0445ca2d281573b6341"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "5e161a5782ded1c3aa9bf7cff42b8619af535fd1",
+     "name": "Harbor.Lights.S01E03.1080p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Harbor.Lights.S01E03.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-25T12:00:00Z",
+     "completed_at": "2026-10-25T12:05:00Z",
+     "seeding_time_s": 3196500,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/ecd82cf0bb4d413e2aa1aab7b53b0660/announce?passkey=ecd82cf0bb4d413e2aa1aab7b53b0660"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "c0fb4799787635f697c4e0ffad5ef80d89da1305",
+     "name": "Harbor.Lights.S01E04.1080p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Harbor.Lights.S01E04.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-26T12:00:00Z",
+     "completed_at": "2026-10-26T12:05:00Z",
+     "seeding_time_s": 3110100,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/e2db0beac6893b7bfca9d587c4b04741/announce?passkey=e2db0beac6893b7bfca9d587c4b04741"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "111768043a4c24f3abbf93636f9d7f985d28ccb0",
+     "name": "Harbor.Lights.S01E05.1080p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Harbor.Lights.S01E05.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-27T12:00:00Z",
+     "completed_at": "2026-10-27T12:05:00Z",
+     "seeding_time_s": 3023700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/dcdcf96dde015b2a0e0d95497225403e/announce?passkey=dcdcf96dde015b2a0e0d95497225403e"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "f6f4ef15531966849ec4f60d3a3cbfedc968b712",
+     "name": "Tidal.Station.S02.1080p.HDTV-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal.Station.S02E01.1080p.HDTV-SYNTH.mkv",
+       "size": 1500000000
+      },
+      {
+       "path": "Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal.Station.S02E02.1080p.HDTV-SYNTH.mkv",
+       "size": 1500000000
+      },
+      {
+       "path": "Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal.Station.S02E03.1080p.HDTV-SYNTH.mkv",
+       "size": 1500000000
+      },
+      {
+       "path": "Tidal.Station.S02.1080p.HDTV-SYNTH/Tidal.Station.S02E04.1080p.HDTV-SYNTH.mkv",
+       "size": 1500000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-07-04T12:00:00Z",
+     "completed_at": "2026-07-04T12:05:00Z",
+     "seeding_time_s": 12959700,
+     "ratio": 1.1,
+     "uploaded": 6600000000,
+     "trackers": [
+      "https://tracker.example.org/5ee9cf78d70a027073e03e2c979958f8/announce?passkey=5ee9cf78d70a027073e03e2c979958f8"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "62df964c6ecbc037303fe11cab1d3d6db4fee336",
+     "name": "Tidal.Station.S02.2160p.WEB-DL-SYNTH",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal.Station.S02E01.2160p.WEB-DL-SYNTH.mkv",
+       "size": 6000000000
+      },
+      {
+       "path": "Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal.Station.S02E02.2160p.WEB-DL-SYNTH.mkv",
+       "size": 6000000000
+      },
+      {
+       "path": "Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal.Station.S02E03.2160p.WEB-DL-SYNTH.mkv",
+       "size": 6000000000
+      },
+      {
+       "path": "Tidal.Station.S02.2160p.WEB-DL-SYNTH/Tidal.Station.S02E04.2160p.WEB-DL-SYNTH.mkv",
+       "size": 6000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-06T12:00:00Z",
+     "completed_at": "2026-11-06T12:05:00Z",
+     "seeding_time_s": 2159700,
+     "ratio": 0.5,
+     "uploaded": 12000000000,
+     "trackers": [
+      "https://tracker.example.org/d67d3a99553abee6421bcf1d10205008/announce?passkey=d67d3a99553abee6421bcf1d10205008"
+     ],
+     "label": "tv-sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "594d2e35a42343137c7f99d91a77897cdf32e6d3",
+     "name": "Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Lantern.Road.S01E01E02.720p.HDTV-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-05-15T12:00:00Z",
+     "completed_at": "2026-05-15T12:05:00Z",
+     "seeding_time_s": 17279700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/38ece2cda5a916ee30ef782473b13aa8/announce?passkey=38ece2cda5a916ee30ef782473b13aa8"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "38efa84b2be9cf340740223cdf38609b2cb6292f",
+     "name": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Lantern.Road.S01E01E02.1080p.WEB-DL-SYNTH.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-08-23T12:00:00Z",
+     "completed_at": "2026-08-23T12:05:00Z",
+     "seeding_time_s": 8639700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker.example.org/e9eccddc5c3a51687e65e0c2d7afa9e2/announce?passkey=e9eccddc5c3a51687e65e0c2d7afa9e2"
+     ],
+     "label": null,
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed",
+    "keep",
+    "tv-sonarr"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  },
+  "qbittorrent": {
+   "kind": "qbittorrent",
+   "username": "admin",
+   "password": "mock-qbit",
+   "version": "v5.0.2",
+   "torrents": [
+    {
+     "hash": "f3802c5d0ad516d6055e961c16fcf027764e149a",
+     "name": "Community.Dataset.2025.tar",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Community.Dataset.2025.tar/Community.Dataset.2025.tar.mkv",
+       "size": 12000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-01T12:00:00Z",
+     "completed_at": "2026-11-01T12:05:00Z",
+     "seeding_time_s": 2591700,
+     "ratio": 1.5,
+     "uploaded": 18000000000,
+     "trackers": [
+      "https://tracker.example.org/8a7050b3f4ec562ea8a72d61dc34d045/announce?passkey=8a7050b3f4ec562ea8a72d61dc34d045"
+     ],
+     "label": "misc",
+     "tags": [
+      "manual"
+     ],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  },
+  "transmission": {
+   "kind": "transmission",
+   "username": "mock",
+   "password": "mock-transmission",
+   "version": "4.0.6 (38c164933e)",
+   "torrents": [
+    {
+     "hash": "02ec7083008a99d3d08491138f94863ec0c7c952",
+     "name": "Open.Movie.Project.2008.1080p.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Open.Movie.Project.2008.1080p.mkv",
+       "size": 900000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2025-10-27T12:00:00Z",
+     "completed_at": "2025-10-27T12:05:00Z",
+     "seeding_time_s": 34559700,
+     "ratio": 1.5,
+     "uploaded": 1350000000,
+     "trackers": [
+      "https://tracker.example.org/e13cf04b2612628005329f7c13cbbe3a/announce?passkey=e13cf04b2612628005329f7c13cbbe3a"
+     ],
+     "label": null,
+     "tags": [
+      "open"
+     ],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy"
+  }
+ },
+ "plex": [
+  {
+   "name": "plex",
+   "token": "mock-plex-token",
+   "version": "1.43.5.11079-b3b13e506",
+   "machine_identifier": "0123456789abcdef0123456789abcdef01234567",
+   "sections": [
+    {
+     "key": "1",
+     "type": "movie",
+     "title": "Movies",
+     "locations": [
+      "/media/movies"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000001",
+     "items": [
+      {
+       "rating_key": 50001,
+       "type": "movie",
+       "title": "Paper Lanterns",
+       "year": 2019,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Paper Lanterns (2019)/Paper.Lanterns.2019.2160p.BluRay.REMUX-SYNTH.mkv",
+          "size": 40000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50002,
+       "type": "movie",
+       "title": "Silver Harbor",
+       "year": 2022,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Silver Harbor (2022)/Silver.Harbor.2022.2160p.BluRay.REMUX-SYNTH.mkv",
+          "size": 40000000000
+         }
+        ],
+        [
+         {
+          "file": "/media/movies/Silver Harbor (2022)/Silver.Harbor.2022.720p.WEB-DL-SYNTH.mkv",
+          "size": 4000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50003,
+       "type": "movie",
+       "title": "Glass Meadow",
+       "year": 2021,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Glass Meadow (2021)/Glass.Meadow.2021.2160p.BluRay.REMUX-SYNTH.mkv",
+          "size": 40000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50004,
+       "type": "movie",
+       "title": "Long Winter",
+       "year": 2017,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Long Winter (2017)/Long.Winter.2017.2160p.BluRay.REMUX-SYNTH.mkv",
+          "size": 40000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50005,
+       "type": "movie",
+       "title": "Keep Me",
+       "year": 2016,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Keep Me (2016)/Keep.Me.2016.2160p.BluRay.REMUX-SYNTH.mkv",
+          "size": 40000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50006,
+       "type": "movie",
+       "title": "Strict Tracker",
+       "year": 2020,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Strict Tracker (2020)/Strict.Tracker.2020.2160p.BluRay.REMUX-SYNTH.mkv",
+          "size": 40000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50007,
+       "type": "movie",
+       "title": "Only Copy",
+       "year": 2023,
+       "grandparent_title": null,
+       "parent_index": null,
+       "index": null,
+       "media": [
+        [
+         {
+          "file": "/media/movies/Only Copy (2023)/Only.Copy.2023.1080p.WEB-DL-SYNTH.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      }
+     ]
+    },
+    {
+     "key": "2",
+     "type": "show",
+     "title": "TV Shows",
+     "locations": [
+      "/media/tv"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000002",
+     "items": [
+      {
+       "rating_key": 50008,
+       "type": "episode",
+       "title": "Episode 1",
+       "year": null,
+       "grandparent_title": "Harbor Lights",
+       "parent_index": 1,
+       "index": 1,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E01 - Episode 1 WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50009,
+       "type": "episode",
+       "title": "Episode 2",
+       "year": null,
+       "grandparent_title": "Harbor Lights",
+       "parent_index": 1,
+       "index": 2,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E02 - Episode 2 WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50010,
+       "type": "episode",
+       "title": "Episode 3",
+       "year": null,
+       "grandparent_title": "Harbor Lights",
+       "parent_index": 1,
+       "index": 3,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E03 - Episode 3 WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50011,
+       "type": "episode",
+       "title": "Episode 4",
+       "year": null,
+       "grandparent_title": "Harbor Lights",
+       "parent_index": 1,
+       "index": 4,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E04 - Episode 4 WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50012,
+       "type": "episode",
+       "title": "Episode 5",
+       "year": null,
+       "grandparent_title": "Harbor Lights",
+       "parent_index": 1,
+       "index": 5,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E05 - Episode 5 WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50013,
+       "type": "episode",
+       "title": "Episode 6",
+       "year": null,
+       "grandparent_title": "Harbor Lights",
+       "parent_index": 1,
+       "index": 6,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Harbor Lights/Season 1/Harbor Lights - S01E06 - Episode 6 WEBDL-720p.mkv",
+          "size": 900000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50014,
+       "type": "episode",
+       "title": "Episode 1",
+       "year": null,
+       "grandparent_title": "Tidal Station",
+       "parent_index": 2,
+       "index": 1,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E01 - Episode 1 WEBDL-2160p.mkv",
+          "size": 6000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50015,
+       "type": "episode",
+       "title": "Episode 2",
+       "year": null,
+       "grandparent_title": "Tidal Station",
+       "parent_index": 2,
+       "index": 2,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E02 - Episode 2 WEBDL-2160p.mkv",
+          "size": 6000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50016,
+       "type": "episode",
+       "title": "Episode 3",
+       "year": null,
+       "grandparent_title": "Tidal Station",
+       "parent_index": 2,
+       "index": 3,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E03 - Episode 3 WEBDL-2160p.mkv",
+          "size": 6000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50017,
+       "type": "episode",
+       "title": "Episode 4",
+       "year": null,
+       "grandparent_title": "Tidal Station",
+       "parent_index": 2,
+       "index": 4,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Tidal Station/Season 2/Tidal Station - S02E04 - Episode 4 WEBDL-2160p.mkv",
+          "size": 6000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50018,
+       "type": "episode",
+       "title": "Episode 1",
+       "year": null,
+       "grandparent_title": "Lantern Road",
+       "parent_index": 1,
+       "index": 1,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      },
+      {
+       "rating_key": 50019,
+       "type": "episode",
+       "title": "Episode 2",
+       "year": null,
+       "grandparent_title": "Lantern Road",
+       "parent_index": 1,
+       "index": 2,
+       "media": [
+        [
+         {
+          "file": "/media/tv/Lantern Road/Season 1/Lantern Road - S01E01-E02 - Pilot WEBDL-1080p.mkv",
+          "size": 2000000000
+         }
+        ]
+       ],
+       "added_at": "2026-12-01T09:00:00Z"
+      }
+     ]
+    },
+    {
+     "key": "3",
+     "type": "artist",
+     "title": "Music",
+     "locations": [
+      "/media/music"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000003",
+     "items": []
+    }
+   ]
+  }
+ ]
+}

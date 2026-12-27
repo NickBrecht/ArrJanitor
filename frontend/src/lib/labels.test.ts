@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import { friendlyMessage, invalidHostHelp } from '../api/client'
+import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone } from './labels'
+import type { Run } from '../api/types'
+
+describe('friendlyMessage', () => {
+  it('explains invalid_host with the allowed-hosts variable', () => {
+    expect(friendlyMessage('invalid_host', 'Host header not allowed')).toContain('ARRJANITOR_ALLOWED_HOSTS')
+    expect(invalidHostHelp('tower.local')).toContain('"tower.local"')
+  })
+  it('keeps other server messages', () => {
+    expect(friendlyMessage('conflict', 'name already used')).toBe('name already used')
+  })
+})
+
+describe('failureHint', () => {
+  it('says media-server failures keep every torrent', () => {
+    expect(failureHint({ source_kind: 'media_server', source_id: 1, name: 'Plex', error: 'refused' })).toMatch(/stays kept/)
+  })
+  it('recognises a failed file-list fetch', () => {
+    expect(failureHint({ source_kind: 'client', source_id: 2, name: 'qBit', error: 'file list fetch failed: timeout' })).toMatch(/file lists/)
+  })
+  it('points arr failures at the instance test', () => {
+    expect(failureHint({ source_kind: 'arr', source_id: 3, name: 'Sonarr', error: 'HTTP 401' })).toMatch(/Instances/)
+  })
+})
+
+
+describe('statusHelp', () => {
+  it('says what happens to an eligible candidate in each mode', () => {
+    expect(statusHelp('eligible', 'report')).toMatch(/Report-only mode: nothing will be done/)
+    expect(statusHelp('eligible', 'manual')).toMatch(/Pending approval/)
+    expect(statusHelp('eligible', 'auto')).toMatch(/Automatic mode: its action runs in the next scan/)
+    expect(statusHelp('eligible', 'manual')).not.toMatch(/Report/)
+  })
+})
+
+describe('runSummary', () => {
+  const stats = { torrents_seen: 340, arr_grabbed: 300, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0 }
+  const run = (s: Partial<typeof stats>) => ({ stats: { ...stats, ...s }, failures: [] }) as unknown as Run
+  it('does not present a partial run as a clean library', () => {
+    expect(runSummary(run({ evaluated: false }))).toBe('Not evaluated (partial run) · 340 torrents seen')
+    const r = { ...run({ evaluated: false }), failures: [{ source_kind: 'media_server', source_id: 1, name: 'Plex', error: 'refused' }] } as unknown as Run
+    expect(runSummary(r)).toBe('Not evaluated (partial run): Plex could not be read · 340 torrents seen')
+    expect(runSummary(r)).not.toMatch(/superseded/)
+  })
+  it('counts torrents kept by a media server and held for indexing', () => {
+    expect(runSummary(run({ superseded: 5, kept_by_media_server: 9, waiting_for_indexing: 2 }))).toMatch(/9 kept by media server · 2 waiting for file-list indexing/)
+  })
+})
+
+describe('replanSummary', () => {
+  it('names the moves with status labels', () => {
+    expect(replanSummary({ 'eligible -> pending_approval': 30 })).toBe('Queue updated: 30 Eligible → Pending approval.')
+    expect(replanSummary({})).toBe('The queue needed no changes.')
+  })
+})
+
+describe('staleNote', () => {
+  const now = Date.UTC(2026, 11, 27, 12)
+  const run = (evaluated: boolean) => ({ stats: { evaluated } }) as unknown as Run
+  it('is empty after an evaluated run', () => {
+    expect(staleNote({ last_run: run(true), evaluated_at: null }, now)).toBeNull()
+  })
+  it('dates the kept list after a partial run', () => {
+    expect(staleNote({ last_run: run(false), evaluated_at: new Date(now - 3 * 3_600_000).toISOString() }, now)).toBe('as of the last evaluated run, 3 h ago')
+  })
+})
+
+describe('possible linked copies (SPEC 6.4)', () => {
+  it('shows "up to" only when part of the space is uncertain', () => {
+    expect(upTo(1610612736, 0)).toBe('1.5 GiB')
+    expect(upTo(1610612736, 536870912)).toBe('up to 1.5 GiB')
+  })
+  it('labels the reason as a warning', () => {
+    expect(REASON_LABEL.possible_linked_copy).toBe('Possible linked copy: data kept')
+    expect(reasonTone('possible_linked_copy')).toBe('warn')
+  })
+})
