@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { friendlyMessage, invalidHostHelp } from '../api/client'
-import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone, humanizeMessage, resultLabel, shortGroup, EVENT_LABEL } from './labels'
+import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone, humanizeMessage, resultLabel, shortGroup, EVENT_LABEL, fileSizesUnknownText } from './labels'
 import type { Run } from '../api/types'
 
 describe('friendlyMessage', () => {
@@ -36,7 +36,7 @@ describe('statusHelp', () => {
 })
 
 describe('runSummary', () => {
-  const stats = { torrents_seen: 340, arr_grabbed: 300, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, cross_seeds: 0 }
+  const stats = { torrents_seen: 340, arr_grabbed: 300, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, cross_seeds: 0, actions_aborted: 0 }
   const run = (s: Partial<typeof stats>) => ({ stats: { ...stats, ...s }, failures: [] }) as unknown as Run
   it('does not present a partial run as a clean library', () => {
     expect(runSummary(run({ evaluated: false }))).toBe('Not evaluated (partial run) · 340 torrents seen')
@@ -46,6 +46,10 @@ describe('runSummary', () => {
   })
   it('counts torrents kept by a media server and held for indexing', () => {
     expect(runSummary(run({ superseded: 5, kept_by_media_server: 9, waiting_for_indexing: 2 }))).toMatch(/9 kept by media server · 2 waiting for file-list indexing/)
+  })
+  it('counts group members not attempted, only when there are some', () => {
+    expect(runSummary(run({ actions_ok: 1, actions_failed: 1, actions_aborted: 2 }))).toMatch(/1 actions OK, 1 failed · 2 not attempted/)
+    expect(runSummary(run({ actions_ok: 1 }))).not.toMatch(/not attempted/)
   })
   it('shows cross-seeds next to the grabbed count, only when there are some', () => {
     expect(runSummary(run({ cross_seeds: 4 }))).toMatch(/^340 torrents seen · 300 grabbed by Sonarr\/Radarr · 4 cross-seeds · /)
@@ -120,5 +124,13 @@ describe('unread clients and unusable file lists', () => {
     expect(REASON_LABEL.file_list_unusable).toBe('File list unusable: data never deleted')
     expect(reasonTone('unread_client_data_kept')).toBe('warn')
     expect(reasonTone('file_list_unusable')).toBe('warn')
+  })
+})
+
+describe('fileSizesUnknownText', () => {
+  it('counts unknown sizes and is empty at 0', () => {
+    expect(fileSizesUnknownText(1)).toBe('1 file size unknown; asked again every scan')
+    expect(fileSizesUnknownText(3)).toBe('3 file sizes unknown; asked again every scan')
+    expect(fileSizesUnknownText(0)).toBeNull()
   })
 })

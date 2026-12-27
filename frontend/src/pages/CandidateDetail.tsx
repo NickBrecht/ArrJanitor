@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { Badge, Breakable, Callout, CrossSeedBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
 import { formatBytes, formatDate, formatHours, formatRatio, formatRelative, formatSeconds, plural, shortHash } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
 import { pendingRevocation, revocationText } from '../lib/approvalScope'
 import { Link } from '../lib/router'
 import { useApi } from '../lib/useApi'
@@ -82,6 +82,9 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
   // The hardlinks setting decides how linked copies are worded (SPEC 6.4); null while loading or unreadable.
   const settings = useApi(() => api.settings.get(), [])
   const hardlinks = settings.data?.cross_seeds_use_hardlinks ?? null
+  // File sizes the client could not give are only on the torrent record.
+  const torrent = useApi(() => api.torrents.list({ hash: c.hash, client_id: c.client_id, page_size: 1 }), [c.hash, c.client_id])
+  const sizesUnknown = fileSizesUnknownText(torrent.data?.items[0]?.file_sizes_unknown)
   const replaced = c.media.filter((m) => m.status === 'replaced').length
   const copy = () => {
     void navigator.clipboard?.writeText(c.hash).then(() => {
@@ -243,6 +246,7 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
       )}
       <LinkedCopies c={c} hardlinks={hardlinks} />
       <UnreadClients c={c} />
+      {sizesUnknown && <p className="small text-warn">{sizesUnknown}</p>}
       {fileListNote(c) && <Callout tone="warn" title="No usable file list.">{fileListNote(c)}</Callout>}
       <DataGroup c={c} />
     </div>

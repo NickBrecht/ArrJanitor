@@ -1712,6 +1712,11 @@ export interface components {
         /** RunStats */
         RunStats: {
             /**
+             * Actions Aborted
+             * @default 0
+             */
+            actions_aborted: number;
+            /**
              * Actions Dry Run
              * @default 0
              */
@@ -1986,6 +1991,11 @@ export interface components {
             cross_seed_parents: components["schemas"]["CrossSeedParentOut"][];
             /** File List Problem */
             file_list_problem?: string | null;
+            /**
+             * File Sizes Unknown
+             * @default 0
+             */
+            file_sizes_unknown: number;
             /** Hash */
             hash: string;
             headline_reason: components["schemas"]["ReasonCode"];

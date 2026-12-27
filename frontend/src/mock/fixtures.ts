@@ -194,6 +194,7 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     is_cross_seed: parents.length > 0,
     cross_seed_parents: parents,
     file_list_problem: s.noFileList ? 'file 3 has no name' : null,
+    file_sizes_unknown: id === 33 ? 2 : 0,
     hash: h,
     name: s.name,
     client_id: s.client,
@@ -316,6 +317,7 @@ for (const [i, name, title] of [
     cross_seed_parents: i === 3 ? [{ client_id: 1, client_name: 'Deluge', hash: hash(9501), name: 'Signal.Harbor.2003.1080p.BluRay.x264-GRP', present: true, superseded: false }] : [],
     arr_instance_ids: i === 3 ? [] : torrents[0].arr_instance_ids,
     file_list_problem: i === 2 ? 'the file list is not a list' : null,
+    file_sizes_unknown: i === 1 ? 1 : 0,
     headline_reason: 'still_in_media_server',
     reasons: [{ code: 'still_in_media_server', message: msg }],
     superseded: false,
@@ -364,7 +366,7 @@ export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
     finished_at: iso(started - 42_000),
     error: status === 'failed' ? 'Database is locked' : null,
     failures: status === 'partial' ? [PARTIAL_FAILURES[partialAt]] : [],
-    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
+    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, ...((RUN_GROUPS[i] ?? []).some((g) => g.result === 'aborted') ? { actions_planned: 4, actions_ok: 1, actions_failed: 1, actions_aborted: 2 } : { actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_aborted: 0 }), actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
   }
 })
 

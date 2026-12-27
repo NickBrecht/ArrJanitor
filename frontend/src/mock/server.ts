@@ -85,7 +85,7 @@ function fakeTest(url: string, kind: string, secret: string | null | undefined) 
 function startRun(trigger: Run['trigger'], dry_run: boolean): Run {
   if (runningRun) throw conflict('a run is already in progress')
   const id = Math.max(...fx.runs.map((r) => r.id)) + 1
-  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0 } }
+  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0 } }
   fx.runs.unshift(run)
   runningRun = run
   audit({ event: 'run_started', run_id: id, actor: trigger === 'scheduled' ? 'scheduler' : `user:${auth.username}`, result: null, message: `${trigger} run started (${run.mode}${dry_run ? ', dry run' : ''})` })

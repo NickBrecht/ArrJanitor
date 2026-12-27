@@ -291,6 +291,7 @@ export function runSummary(r: Run): string {
   if (s.kept_by_media_server) parts.push(`${s.kept_by_media_server} kept by media server`)
   if (s.waiting_for_indexing) parts.push(`${s.waiting_for_indexing} waiting for file-list indexing`)
   if (s.actions_ok || s.actions_failed) parts.push(`${s.actions_ok} actions OK, ${s.actions_failed} failed`)
+  if (s.actions_aborted > 0) parts.push(`${s.actions_aborted} not attempted`)
   if (s.actions_dry_run) parts.push(`${s.actions_dry_run} dry-run actions`)
   if (s.bytes_freed) parts.push(`${formatBytes(s.bytes_freed)} freed`)
   return parts.join(' · ')
@@ -362,3 +363,8 @@ export function resultLabel(result: string): string {
 
 /** Data group ids are long: "g-7f3a91…". */
 export const shortGroup = (g: string) => (g.length > 10 ? `${g.slice(0, 8)}…` : g)
+
+/** A client could not give the size of some files; ArrJanitor asks again every scan. */
+export function fileSizesUnknownText(n: number | null | undefined): string | null {
+  return n && n > 0 ? `${plural(n, 'file size')} unknown; asked again every scan` : null
+}

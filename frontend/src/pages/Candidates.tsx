@@ -7,7 +7,7 @@ import { RunProgress } from '../components/RunProgress'
 import { Badge, Callout, CrossSeedBadge, Empty, PageHead, Pager, Panel, PlexHelpLinks, QueryView, Spinner } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, allowedVerbs, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, allowedVerbs, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP, fileSizesUnknownText } from '../lib/labels'
 import { pendingRevocation, revocationShort, revocationText } from '../lib/approvalScope'
 import { showMayNotFree } from '../lib/dataNotes'
 import { useSearchParam } from '../lib/ctx'
@@ -397,6 +397,7 @@ function MediaKeptList({ q, clientId, crossSeed }: { q: string | null; clientId:
                             {t.client_name}
                             {t.is_cross_seed && ` · cross-seed of ${t.cross_seed_parents.map((p) => p.name).join(', ')}`}
                           </span>
+                          {fileSizesUnknownText(t.file_sizes_unknown) && <span className="secondary text-warn">{fileSizesUnknownText(t.file_sizes_unknown)}</span>}
                           {t.file_list_problem && (
                             <span className="secondary text-warn" title={t.file_list_problem}>
                               File list unusable ({t.file_list_problem}); its data is never deleted
