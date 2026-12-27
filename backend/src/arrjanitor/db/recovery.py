@@ -342,6 +342,22 @@ def newest_good_backup(backup_dir: Path | None, revision: str) -> BackupCheck | 
     return None
 
 
+def backup_for_half_migrated(backup_dir: Path | None, current: str | None) -> BackupCheck | None:
+    """For a database half-migrated by an earlier build: the newest good backup of ``current``, else of the newest
+    older revision. Older is needed for 2.0.0-rc.2 (0006 -> 0007 committed, then 0008 stopped half way: the only
+    clean backup is the 0006 one taken before the first step; its later "backups" are copies of the half-migrated
+    database). Restoring it loses nothing: no released version has 0007 or 0008 as its head, so such a database
+    never served, and ``_check_restorable`` still refuses when the database has newer runs or audit entries."""
+    order, _ = expected_schemas()
+    if current not in order:
+        return None
+    for rev in reversed(order[: order.index(current) + 1]):
+        good = newest_good_backup(backup_dir, rev)
+        if good is not None:
+            return good
+    return None
+
+
 def live_state(db_path: Path) -> tuple[str | None, Signature, tuple[int, int]]:
     con = sqlite3.connect(db_path, timeout=30)
     try:
@@ -477,7 +493,7 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
     if marker is None:
         _, sig, _ = live_state(db_path)
         ahead = ahead_objects(sig, current)
-        good = newest_good_backup(backup_dir, current) if current is not None else None
+        good = backup_for_half_migrated(backup_dir, current)
         log.warning(
             "database %s is at revision %s but already contains %s from a later migration that did not finish "
             "(written by an earlier version, no migration marker)",
@@ -488,10 +504,14 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
         if good is None:
             raise RecoveryRefusedError(
                 f"database {db_path} is half-migrated (revision {current} with {describe_objects(ahead)}) and the "
-                f"backups folder has no verified backup of revision {current}. The database was not changed. "
+                f"backups folder has no verified backup of revision {current} or older. The database was not changed. "
                 f"{_manual_steps(db_path)}"
             )
-        marker = Marker(current, head, str(good.path), 1, datetime.now(UTC).isoformat(), "half-migrated, no marker")
+        assert good.revision is not None
+        reason = "half-migrated, no marker" + (
+            "" if good.revision == current else f" (at {current}; backup of {good.revision})"
+        )
+        marker = Marker(good.revision, head, str(good.path), 1, datetime.now(UTC).isoformat(), reason)
         _check_restorable(db_path, marker)  # before the marker exists: a refusal here leaves no trace
         write_marker(db_path, marker)
     if marker.attempt >= 2:

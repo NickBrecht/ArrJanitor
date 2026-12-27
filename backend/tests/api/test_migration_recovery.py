@@ -540,3 +540,57 @@ def test_reset_password_refuses_while_a_marker_exists(cfg, monkeypatch, capsys) 
     monkeypatch.setenv("ARRJANITOR_CONFIG_DIR", str(db.parent))
     assert cli.main(["reset-password", "--password-stdin"]) == 1
     assert "migration is running or did not finish" in capsys.readouterr().err
+
+
+def test_rc2_shape_half_migrated_one_step_later_restores_the_older_backup(cfg, monkeypatch, caplog) -> None:
+    """2.0.0-rc.2 on a full disk: 0006 -> 0007 committed, 0008 stopped after its columns; every later start made a
+    0007 "backup" of the half-migrated database. The 0006 backup from the first start is the clean one."""
+    db, bdir = cfg
+    old_db(db)
+    first = bdir / "arrjanitor-0006-20261201T000000Z.db"
+    eng = make_engine(db)
+    backup_database(eng, first)
+    eng.dispose()
+    command.upgrade(alembic_config(make_engine(db)), "0007")
+    real = alembic.op.create_index
+
+    def boom(name, *a, **kw):
+        real(name, *a, **kw)
+        raise RuntimeError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(alembic.op, "create_index", boom)
+        with pytest.raises(RuntimeError):
+            command.upgrade(alembic_config(make_engine(db)), "head")
+    eng = make_engine(db)
+    backup_database(eng, bdir / "arrjanitor-0007-20261201T000100Z.db")
+    eng.dispose()
+    assert state(db)[0] == "0007" and recovery.ahead_objects(state(db)[1], "0007")
+    caplog.set_level(logging.INFO)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert state(db)[0] == HEAD and state(db)[2] == ["k0", "k1", "k2"] and marker(db) is None
+    assert f"restored the verified backup {first}" in caplog.text and "backup of 0006" in caplog.text
+
+
+def test_rc2_shape_with_newer_history_than_the_older_backup_refuses(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    old_db(db)
+    eng = make_engine(db)
+    backup_database(eng, bdir / "arrjanitor-0006-20261201T000000Z.db")
+    eng.dispose()
+    command.upgrade(alembic_config(make_engine(db)), "0007")
+    con = sqlite3.connect(db)
+    con.execute(
+        "insert into audit_log (ts, actor, event, dry_run, reasons, message, details)"
+        " values ('2026-02-01', 'system', 'auth', 0, '[]', 'served at 0007', '{}')"
+    )
+    con.commit()
+    con.close()
+    with monkeypatch.context() as m:
+        fail_on(m, "create_index")
+        with pytest.raises(RuntimeError):
+            command.upgrade(alembic_config(make_engine(db)), "head")
+    before = state(db)
+    with pytest.raises(recovery.RecoveryRefusedError, match="would lose them"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert state(db) == before and marker(db) is None and asides(db) == []
