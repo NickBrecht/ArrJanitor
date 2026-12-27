@@ -4,6 +4,19 @@ Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`); the
 equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in `docs/SPEC.md` section 8 ("API
 stability"), the database migration policy in section 3.
 
+## Unreleased (2.0.0-rc.2)
+
+### Added
+
+- Optional cleanup of superseded cross-seeds (setting **Clean up cross-seeds**, `clean_cross_seeds`, off by default).
+  A torrent that no Sonarr/Radarr grabbed becomes a candidate only when every media file in it matches a file
+  (name and size) of an arr-grabbed torrent and every one of those torrents is superseded. It then follows its own
+  tracker's rule, grace, exclusions, approval and cap. The proof is stored, so it survives removal of the original;
+  if the same release becomes current again, the cross-seed is kept. Torrents that hold the same data are removed
+  together, so the space is actually freed (see `docs/SPEC.md` 5.6). With the setting off nothing changes.
+- API: `clean_cross_seeds` setting; `is_cross_seed` and `cross_seed_parents` on candidates and torrents;
+  `GET /candidates?cross_seed=`. Database migration 0007.
+
 ## 2.0.0-rc.1 - 2026-12-27
 
 First release candidate of ArrJanitor v2.

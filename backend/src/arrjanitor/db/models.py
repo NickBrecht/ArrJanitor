@@ -184,9 +184,35 @@ class Torrent(Base):
     superseded_at: Mapped[datetime | None]
     headline_reason: Mapped[str] = mapped_column(String(32))  # ReasonCode
     reasons: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{code, message}]
+    # SPEC 5.6: [{client_id, hash, name, present, superseded}] when this not-grabbed torrent matches grabbed ones
+    cross_seed_parents: Mapped[list[Any]] = mapped_column(JSON, default=list)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+
+
+class CrossSeedLink(Base):
+    """SPEC 5.6 X6: a cross-seed's parent as last seen while present; proves the child after the parent is gone."""
+
+    __tablename__ = "cross_seed_link"
+    __table_args__ = (Index("ix_cross_seed_link_parent", "parent_client_id", "parent_hash"),)
+    child_client_id: Mapped[int] = mapped_column(ForeignKey("download_client.id", ondelete="CASCADE"), primary_key=True)
+    child_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    parent_client_id: Mapped[int] = mapped_column(
+        ForeignKey("download_client.id", ondelete="CASCADE"), primary_key=True
+    )
+    parent_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    parent_name: Mapped[str] = mapped_column(Text)
+    parent_size: Mapped[int] = mapped_column(BigInteger)
+    parent_files: Mapped[list[Any]] = mapped_column(JSON)
+    parent_file_sizes: Mapped[list[Any]] = mapped_column(JSON)
+    parent_instance_ids: Mapped[list[Any]] = mapped_column(JSON)
+    parent_media: Mapped[list[Any]] = mapped_column(JSON)  # [[instance_id, media_type, media_id]]
+    parent_superseded: Mapped[bool] = mapped_column(Boolean)
+    parent_superseded_at: Mapped[datetime | None]
+    parent_last_seen_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
 
 class ArrHistoryState(Base):
@@ -227,6 +253,7 @@ class Candidate(Base):
     reclaimable_uncertain: Mapped[bool] = mapped_column(Boolean, default=False)  # may not free space (hardlinks)
     # {at, from_action, to_action} when a run returned an approval to pending (SPEC 6.6); cleared by owner verbs
     approval_revoked: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    cross_seed_parents: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 5.6, as Torrent
     action_tag: Mapped[str | None] = mapped_column(String(64))
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)

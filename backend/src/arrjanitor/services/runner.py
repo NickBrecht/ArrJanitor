@@ -251,6 +251,93 @@ _OUTAGE_CODES = frozenset({c.ReasonCode.INSTANCE_UNAVAILABLE, c.ReasonCode.MEDIA
 _OUTAGE_CODE_VALUES = frozenset(x.value for x in _OUTAGE_CODES)
 
 
+def _absent_parents(db: Session, snapshot: c.ScanSnapshot) -> tuple[c.PersistedParent, ...]:
+    """SPEC 5.6 X6: stored parents no longer in any client read this run, with their children that are still present.
+
+    Parents in a client that failed to read are not passed (the run is partial and freezes anyway)."""
+    failed = {f.source_id for f in snapshot.failures if f.source_kind == "client"}
+    present = {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents}
+    groups: dict[TorrentKey, list[models.CrossSeedLink]] = {}
+    for link in db.scalars(select(models.CrossSeedLink)):
+        key = (link.parent_client_id, link.parent_hash)
+        child_here = (link.child_client_id, link.child_hash) in present
+        if key not in present and link.parent_client_id not in failed and child_here:
+            groups.setdefault(key, []).append(link)
+    out = []
+    for (cid, h), links in sorted(groups.items()):
+        last = max(links, key=lambda x: x.parent_last_seen_at)
+        out.append(
+            c.PersistedParent(
+                client_id=cid,
+                hash=h,
+                name=last.parent_name,
+                size_bytes=last.parent_size,
+                files=tuple(last.parent_files),
+                file_sizes=tuple(last.parent_file_sizes),
+                instance_ids=tuple(last.parent_instance_ids),
+                media=tuple(c.MediaRef(i, c.MediaType(t), m) for i, t, m in last.parent_media),
+                superseded=last.parent_superseded,
+                superseded_at=last.parent_superseded_at,
+                children=tuple(sorted((x.child_client_id, x.child_hash) for x in links)),
+            )
+        )
+    return tuple(out)
+
+
+def _sync_cross_seed_links(
+    db: Session, snapshot: c.ScanSnapshot, by_key: Mapping[TorrentKey, TorrentAssessment], now: datetime
+) -> None:
+    """SPEC 5.6 X6: replace each present child's links with this run's parents. Links to absent parents stay
+    while the child exists; links of children that are gone (in a client read this run) or done are removed."""
+    torrents = {(t.client_id, t.hash): t for cs in snapshot.clients for t in cs.torrents}
+    read = {cs.client_id for cs in snapshot.clients}
+    done = {
+        (x.client_id, x.hash)
+        for x in db.scalars(select(models.Candidate).where(models.Candidate.status == CandidateStatus.DONE.value))
+    }
+    existing: dict[tuple[TorrentKey, TorrentKey], models.CrossSeedLink] = {
+        ((x.child_client_id, x.child_hash), (x.parent_client_id, x.parent_hash)): x
+        for x in db.scalars(select(models.CrossSeedLink))
+    }
+    wanted: set[tuple[TorrentKey, TorrentKey]] = set()
+    for child, a in by_key.items():
+        for p in getattr(a, "cross_seed_parents", ()) or ():
+            wanted.add((child, p.key))
+            parent_t, parent_a = torrents.get(p.key), by_key.get(p.key)
+            row = existing.get((child, p.key))
+            if parent_t is None or parent_a is None:  # absent parent: keep what was stored, refresh the verdict
+                if row is not None:
+                    row.parent_superseded, row.parent_superseded_at = p.superseded, p.superseded_at
+                continue
+            if parent_t.files is None or parent_t.file_sizes is None:
+                continue  # X4: no proof without file lists; nothing to store yet
+            if row is None:
+                row = models.CrossSeedLink(
+                    child_client_id=child[0], child_hash=child[1], parent_client_id=p.key[0], parent_hash=p.key[1]
+                )
+                db.add(row)
+            row.parent_name, row.parent_size = parent_t.name, parent_t.size_bytes
+            row.parent_files, row.parent_file_sizes = list(parent_t.files), list(parent_t.file_sizes)
+            row.parent_instance_ids = list(parent_a.instance_ids)
+            row.parent_media = sorted(
+                [m.media.instance_id, m.media.media_type.value, m.media.media_id] for m in parent_a.media
+            )
+            row.parent_superseded, row.parent_superseded_at = p.superseded, p.superseded_at
+            row.parent_last_seen_at = now
+    for (child, parent), row in existing.items():
+        if child in done or (child[0] in read and child not in torrents):
+            db.delete(row)  # the child is gone or was removed by ArrJanitor
+        elif child in torrents and (child, parent) not in wanted and parent in torrents:
+            db.delete(row)  # a present parent no longer matches this child
+
+
+def _parents_json(a: TorrentAssessment | None) -> list[dict[str, Any]]:
+    return [
+        {"client_id": p.key[0], "hash": p.key[1], "name": p.name, "present": p.present, "superseded": p.superseded}
+        for p in (getattr(a, "cross_seed_parents", ()) or ())
+    ]
+
+
 def _reason_dicts(reasons: Any) -> list[dict[str, str]]:
     return [{"code": str(r.code), "message": r.message} for r in reasons]
 
@@ -604,6 +691,13 @@ class RunManager:
                 now = self.clock()
                 snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
                 pol = configs.policy(db, settings)
+                if pol.clean_cross_seeds:  # SPEC 5.6; off = snapshot.cross_seeds stays None (rc.1 behaviour)
+                    snapshot = dataclasses.replace(
+                        snapshot,
+                        cross_seeds=c.CrossSeedInput(
+                            file_lists_complete=not incomplete, absent_parents=_absent_parents(db, snapshot)
+                        ),
+                    )
                 existing: dict[TorrentKey, CandidateStatus] = {}
                 approved_as: dict[TorrentKey, tuple[str | None, bool]] = {}  # action/delete_data the owner approved
                 for x in db.scalars(select(models.Candidate)):
@@ -774,12 +868,15 @@ class RunManager:
                     row.headline_reason = (
                         str(a.reasons[0].code) if a and a.reasons else c.ReasonCode.NOT_GRABBED_BY_ARR.value
                     )
+                    row.cross_seed_parents = _parents_json(a)
                 kept_rows += row.headline_reason == c.ReasonCode.STILL_IN_MEDIA_SERVER.value
                 row.last_seen_at, row.last_run_id = now, run.id
             for h, row in existing.items():
                 if h not in seen:
                     db.delete(row)
             stats.torrents_seen += len(cs.torrents)
+        if not partial and snapshot.cross_seeds is not None:
+            _sync_cross_seed_links(db, snapshot, by_key, now)
         stats.arr_grabbed = sum(
             1 for a in assessments if a.reasons and a.reasons[0].code is not c.ReasonCode.NOT_GRABBED_BY_ARR
         )
@@ -868,6 +965,7 @@ class RunManager:
             cand.media_server_checks = [_check_dict(x) for x in getattr(a, "media_server_checks", ())]
             cand.shares_data_with_other_clients = [list(k) for k in getattr(d, "shares_data_with_other_clients", ())]
             cand.shares_data_with = list(d.shares_data_with)
+            cand.cross_seed_parents = _parents_json(a)
             cand.possible_linked_copies = list(getattr(d, "possible_linked_copies", ()))
             cand.reclaimable_uncertain = bool(getattr(d, "reclaimable_uncertain", False)) and d.delete_data
             cand.instance_ids = list(a.instance_ids)

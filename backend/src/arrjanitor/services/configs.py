@@ -72,6 +72,7 @@ def policy(db: Session, settings: dict) -> c.Policy:
         cross_seed_policy=c.CrossSeedPolicy(settings["cross_seed_policy"]),
         max_actions_per_run=int(settings["max_actions_per_run"]),
         cross_seeds_use_hardlinks=settings.get("cross_seeds_use_hardlinks") is True,
+        clean_cross_seeds=settings.get("clean_cross_seeds") is True,
     )
 
 

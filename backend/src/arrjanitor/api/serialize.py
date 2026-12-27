@@ -121,6 +121,10 @@ def client_names(db: Session) -> dict[int, str]:
     return dict(db.execute(select(models.DownloadClient.id, models.DownloadClient.name)).all())
 
 
+def _parents_out(parents: list | None, names: dict[int, str]) -> list[dict]:
+    return [{**p, "client_name": names.get(p["client_id"], "")} for p in parents or ()]
+
+
 def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | None) -> TorrentOut:
     return TorrentOut(
         client_id=r.client_id,
@@ -144,6 +148,8 @@ def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | No
         superseded_at=r.superseded_at,
         headline_reason=r.headline_reason,
         reasons=r.reasons or [],
+        is_cross_seed=bool(r.cross_seed_parents),
+        cross_seed_parents=_parents_out(r.cross_seed_parents, names),
         candidate_id=candidate_id,
         last_seen_at=r.last_seen_at,
     )
@@ -183,6 +189,8 @@ def candidate_out(
         possible_linked_copies=r.possible_linked_copies or [],
         reclaimable_uncertain=bool(r.reclaimable_uncertain),
         approval_revoked=r.approval_revoked,
+        is_cross_seed=bool(r.cross_seed_parents),
+        cross_seed_parents=_parents_out(r.cross_seed_parents, names),
         media_server_checks=r.media_server_checks or [],
         shares_data_with_other_clients=[
             {"client_id": cid, "client_name": names.get(cid, ""), "hash": h}

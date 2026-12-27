@@ -63,6 +63,7 @@ class ScriptedEngine:
         self.snapshots: list = []  # every snapshot detect() saw, in order
         self.CAPABILITIES = frozenset({MEDIA_SERVER_CHECK})  # mirrors the engine module constant
         self.extra: dict[str, dict] = {}  # hash -> CandidateDecision field overrides (dataclasses.replace)
+        self.assess_extra: dict[str, dict] = {}  # hash -> TorrentAssessment field overrides
         self.policies: list = []  # every Policy evaluate() saw
 
     def detect(self, snapshot, now):  # noqa: ANN001, ANN201
@@ -89,6 +90,9 @@ class ScriptedEngine:
                         else (),
                     )
                 )
+        out = [
+            dataclasses.replace(a, **self.assess_extra[a.key[1]]) if a.key[1] in self.assess_extra else a for a in out
+        ]
         return sorted(out, key=lambda a: a.key)
 
     def evaluate(self, assessments, snapshot, policy, now):  # noqa: ANN001, ANN201

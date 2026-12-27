@@ -83,7 +83,7 @@ existing DB to a newer revision the file is copied to `/config/backups/arrjanito
 Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 **Migration policy (from 2.0.0-rc.1).**
-- Alembic revisions in `db/migrations/versions/` (0001-0006 today), applied forward to head at every start,
+- Alembic revisions in `db/migrations/versions/` (0001-0007 today), applied forward to head at every start,
   in one transaction per revision. The pre-migration copy above is made only when an existing database is behind.
 - A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
   deleted; every schema change is a new revision on top of head. One head only (no branches).
@@ -103,7 +103,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
+| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `clean_cross_seeds` (5.6), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
 | `admin_user` | the single admin | `username`, `password_hash` (`scrypt$n$r$p$salt$hash`) |
 | `auth_session` | UI sessions | `token_hash` (sha256 of cookie), `csrf_token`, `expires_at` |
 | `arr_instance` | Sonarr/Radarr instances | `name` unique, `kind`, `url`, `api_key` (secret), `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error` |
@@ -111,9 +111,10 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `rule` | safety rules | `is_default`, `priority`, `tracker_patterns` JSON, `min_seed_time_hours`, `min_ratio`, `seed_requirement`, `grace_hours`, `action`, `action_tag`, `enabled` |
 | `exclusion` | global exclusions | `kind` (`label`/`hash`), `value` (lowercase), unique (kind, value) |
 | `run` | one scan/apply | `trigger`, `mode`, `dry_run`, `status`, `stats` JSON (`RunStats`), `failures` JSON |
-| `torrent` | latest snapshot per (client_id, hash) | client fields + `tracker_hosts`, `arr_instance_ids`, `superseded`, `superseded_at`, `headline_reason`, `reasons`, file-list cache `files`, `file_sizes`, `files_for_name`, `files_for_size`, `files_fetched_at` (4.4, migration 0004) |
+| `torrent` | latest snapshot per (client_id, hash) | client fields + `tracker_hosts`, `arr_instance_ids`, `superseded`, `superseded_at`, `headline_reason`, `reasons`, `cross_seed_parents` JSON (0007), file-list cache `files`, `file_sizes`, `files_for_name`, `files_for_size`, `files_fetched_at` (4.4, migration 0004) |
 | `arr_history_state` | incremental history blob per arr instance (4.5) | `instance_id` PK (cascade), `blob`, `updated_at` |
-| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
+| `cross_seed_link` | cross-seed -> parent links (5.6 X6, migration 0007) | PK (`child_client_id`, `child_hash`, `parent_client_id`, `parent_hash`); `parent_name`, `parent_size`, `parent_files` / `parent_file_sizes` JSON, `parent_instance_ids` / `parent_media` JSON, `parent_superseded`, `parent_superseded_at`, `parent_last_seen_at`, `created_at`, `updated_at`; child/parent client FKs cascade |
+| `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details` |
 
@@ -412,6 +413,131 @@ Test cases (engine unit tests; starred ones also e2e with the mock Plex):
 | D32 | D28, and B's file has the same base name and size as A's torrent file | A kept (`match: name_size`, accepted) |
 | D33 | Season pack fully replaced in place; Plex rescanned all episodes but one (old size) | pack kept |
 | P1 | Property test: for random worlds, a torrent with any file listed by any server (path or name+size) is never `superseded`, never ELIGIBLE, never planned | holds |
+
+### 5.6 Superseded cross-seeds (setting `clean_cross_seeds`, 2.0.0-rc.2)
+
+A torrent that no arr grabbed is normally kept (`NOT_GRABBED_BY_ARR`). Cross-seeding tools add the same release from
+other trackers, so after an upgrade the arr-grabbed original goes but its cross-seeds keep the old version on disk.
+With the global setting **`clean_cross_seeds`** (default **false**) such a torrent can become a candidate, but only by
+proof through arr-grabbed torrents. With the setting off, `ScanSnapshot.cross_seeds` is None,
+`Policy.clean_cross_seeds` is False, and detection, evaluation, planning and execution are unchanged.
+
+Terms. *Grabbed torrent*: a torrent in any client whose hash an arr grabbed (5.2 step 1 passes). *Media file*: a file
+with known size >= 1 MiB (the F3 threshold, 6.4). *File key*: (base name NFC + case-folded, exact size in bytes).
+*Parent*: a grabbed torrent (present, or persisted per X6) that has at least one media file with the same file key as
+a media file of the not-grabbed torrent.
+
+- **X1 Scope.** Only not-grabbed torrents are examined, and only those with at least one parent. A not-grabbed torrent
+  without any parent stays exactly as today (`NOT_GRABBED_BY_ARR`): it is not a cross-seed of arr content.
+- **X2 Proof (all files, all parents).** A torrent with parents is a *superseded cross-seed* only if:
+  (a) it has at least one media file and every file of the torrent has a known size; (b) **every** media file has at
+  least one parent; (c) **every** parent is superseded in this run (5.2-5.5 for present parents; X7 for persisted
+  ones); (d) it is complete (`NOT_COMPLETE` otherwise, as 5.2). Otherwise it is kept with the first failing reason:
+  (b) or (a) fails -> `CROSS_SEED_UNMATCHED` ("N of M media files match no arr-grabbed torrent" / "file sizes
+  unknown"); (c) fails -> `CROSS_SEED_PARENT_NOT_SUPERSEDED` naming the parent and its headline (`still_current`,
+  `never_imported`, `in_arr_queue`, ...). Files below 1 MiB (nfo, small subtitles) are ignored on both sides.
+- **X3 Matching scope: all clients.** Parents are searched in every client, not only the cross-seed's own client.
+  The file key identifies content, not location: mount points differ between clients and containers (the reason F3
+  compares name + size across clients), and cross-seed tools inject into a different client as often as into the
+  same one. Restricting to the same client would only lose proofs; it would not add safety, because safety comes from
+  X2 (all files, all parents superseded, known sizes only) and data deletion is decided separately (X9). Unlike the
+  protective sharing rule (6.4), an unknown size never counts as a match here: proof needs known sizes on both
+  sides. "Same relative file name" is implemented as the base name: cross-seed tools keep file names but may change
+  the top folder (season-pack partial matches), and the exact byte size makes accidental matches of media files
+  practically impossible.
+- **X4 Indexing.** While any enabled client's file lists are incomplete (`CrossSeedInput.file_lists_complete`
+  false), no torrent is a superseded cross-seed: torrents with parents get headline `FILE_LISTS_INCOMPLETE`. A
+  partial run (7) freezes candidates as for every other torrent.
+- **X5 Detection result.** A superseded cross-seed has `superseded=True`, headline `SUPERSEDED_CROSS_SEED`
+  ("cross-seed of N superseded torrent(s): <names>"), `superseded_at` = the **latest** `superseded_at` of its parents
+  (its grace starts when its last parent was superseded), `instance_ids` = union of the parents', `media` = union of
+  the parents' media assessments, and `cross_seed_parents` listing every parent. A torrent with parents that is not
+  proven has `superseded=False` and still lists `cross_seed_parents` (UI shows which parent blocks it).
+- **X6 Persistence (survives removal of the parent).** After every non-partial run the runner stores, for each
+  cross-seed (proven or not) and each **present** parent, a link row with the parent's name, size, file list,
+  instance ids, media refs, verdict and `superseded_at` (table `cross_seed_link`, migration 0007). When a parent is no
+  longer in any client read successfully (removed by ArrJanitor or by hand), the runner passes it to the engine as a
+  `PersistedParent` with the keys of the children linked to it while it was present; it proves **only those
+  children** (a torrent added later never gets an absent parent: re-adding an old release by hand is the user's
+  choice). Link rows of a child are replaced each run from the engine's output, except that links to absent parents are
+  kept while the child exists; they are deleted when the child is gone or its candidate is `done`.
+- **X7 Re-verifying an absent parent.** Every run the engine re-derives the absent parent's verdict from the arr data:
+  if the instance's history still has the parent's hash, 5.2 runs on it as on a torrent with the persisted files
+  (completion assumed); otherwise the persisted verdict stands. A persisted media item that is gone from the library
+  (`MEDIA_REMOVED`) or has no file makes the parent not superseded; so does a disabled or deleted instance
+  (`instance_unavailable`).
+- **X7b Same release current again (all parents).** For every parent, present or absent: if the current library
+  file of any media item the parent fed has the **same size** as one of the cross-seed's media files, that parent
+  counts as not superseded for this child (headline `still_current`, message "the library file has the same size as
+  <file>: the same release is current again"). Size alone is compared because the arr renames files on import; an
+  exact byte-size match of a media file is treated as the same content (the protective direction). This covers a
+  re-grab of the same release under another hash (D40), a hand import of the same file, and a re-grabbed torrent
+  that was itself removed later. When the re-grabbed torrent is still present, X2 already keeps the child (it is a
+  current parent).
+- **X8 Media-server check.** A superseded cross-seed runs 5.5 exactly as a grabbed torrent: the import paths are the
+  parents' imports (history of the parents' hashes, rename chains included) and the name + size match uses the
+  cross-seed's own files. Listed -> kept (`STILL_IN_MEDIA_SERVER`), not superseded. Server unavailable -> partial.
+- **X9 Evaluation, own rules only.** A superseded cross-seed is evaluated by 6.1-6.5 like any candidate: rule by its
+  **own** trackers, its own seed time and ratio, grace from its own `superseded_at` (X5), its own exclusions,
+  approval and cap. Nothing is inherited from a parent. Data deletion (both cross-seeds and grabbed torrents, only
+  while `clean_cross_seeds` is on): the *data group* of a candidate is every other present torrent that shares data
+  with it (6.4: path overlap in the same client, F3 match in another client) or is a possible linked copy of it
+  (6.4); for a torrent whose action deletes data:
+  1. every group member that shares by path or F3 must be removed with data **in the same run** (X10), otherwise
+     6.4 applies unchanged (remove keep data, or `KEEP` with policy `skip`);
+  2. a possible linked copy counts like 1. when `cross_seeds_use_hardlinks` is false; when it is true, linked copies
+     do not block deletion (hardlinks are independent) and `reclaimable_uncertain` is true while any linked copy
+     stays;
+  3. if every member that blocks deletion is itself a candidate (superseded, not excluded, not skipped, not `KEEP`)
+     but not yet eligible, the eligible torrent is **WAITING** with `GROUP_WAITING` ("waiting for N torrent(s) with
+     the same data to meet their own rules, so the data can be deleted together") instead of removing it without
+     data: removing it alone would leave data that no torrent references any more. If any blocking member is not a
+     candidate (still current, excluded, not proven), the data stays anyway and 6.4 applies (keep data / skip).
+  `CandidateDecision.data_group` lists the blocking members. Policy `skip` never blocks a whole-group removal:
+  after it nothing shares the data any more.
+- **X10 Planning a group.** `plan` treats the eligible members of one data group as a unit: all of them are planned
+  (consecutive, cross-seeds first, arr-grabbed torrents last, same `PlannedAction.group`) or none. If a member is not
+  planned (manual mode without approval, report mode), every member is deferred, the unapproved ones with
+  `NOT_APPROVED` and the others with `GROUP_INCOMPLETE`. The cap counts every member; a group that does not fit in the
+  remaining cap is deferred (`CAP_REACHED`); a group larger than `max_actions_per_run` is deferred with a message
+  naming the group size, so the user can raise the cap. Approval scope (6.6) applies per member.
+- **X11 Executing a group.** Members run in plan order. If one returns FAILED or ABORTED, the remaining members of
+  the same group are ABORTED (not attempted); the next run re-evaluates with whatever is left. Arr-grabbed torrents
+  run last because cross-seed tools link to the original's files: a failure part-way leaves the original intact.
+- **X12 Hand removal and restarts.** Links persist in the database, so a cross-seed waiting on its tracker stays a
+  candidate across runs and restarts after its parent is gone (D38). If the parent was removed by hand before
+  ArrJanitor ever saw it superseded, the link stored while it was current lets X7 re-verify it from history.
+- **X13 API.** `CandidateOut`/`TorrentOut`: `is_cross_seed` (non-empty parents) and `cross_seed_parents`
+  (`[{client_id, client_name, hash, name, present, superseded}]`); `GET /candidates?cross_seed=true|false`.
+  `SettingsOut/SettingsPatch.clean_cross_seeds`. The API stays additive (8).
+- **X14 Cost.** One pass builds an index from file key -> grabbed torrents over every grabbed torrent's media files
+  (plus persisted parents); each not-grabbed torrent then does one lookup per media file. Time and memory are
+  O(total media files + matches), never pairwise over torrents. Data groups reuse the indexed sharing / linked-copy
+  matching (6.4). Absent parents are only joined to their own children. Budget: scale world (3,700 torrents, 2,200
+  not grabbed) scan time within +10 % of rc.1, engine scale test (5,000 torrents) unchanged threshold.
+
+Test cases (engine unit tests; starred also e2e with the mocks):
+
+| ID | Situation | Expected |
+|---|---|---|
+| D34* | Single-file cross-seed in a link folder, same name + size as a superseded grabbed original (hardlink) | candidate (`superseded_cross_seed`); with hardlinks declared original and cross-seed each delete data, space "up to" until both gone; without, both wait for each other and are removed together with data |
+| D35* | Grabbed single episode superseded by the same release inside a grabbed season pack; a cross-seed of the pack in a link folder; its episode file matches the superseded single and the current pack | kept, `cross_seed_parent_not_superseded` (pack `still_current`) |
+| D36 | Season-pack cross-seed: some episodes match superseded torrents, the rest match nothing | kept, `cross_seed_unmatched` |
+| D37* | Two cross-seeds of one superseded original on different trackers with different seed stats | independent candidates, each under its own rule; eligible at different times |
+| D38* | Parent removed in an earlier run; cross-seed still waiting on its tracker rule; app restarted | stays a candidate (persisted parent), becomes eligible on its own rule, removed with data (no remaining group) |
+| D39 | Cross-seed whose parent was never imported / is still current | kept, `cross_seed_parent_not_superseded` (`never_imported` / `still_current`) |
+| D40 | Parent removed, then the same release grabbed again under another hash and imported (library file size = the cross-seed's file size) | kept, `cross_seed_parent_not_superseded` (`still_current`) |
+| D41 | Parent removed by hand while still current at the last scan, then the arr imported an upgrade | candidate after X7 re-verification from history |
+| D42 | A file list incomplete in any client | no cross-seed candidates (`file_lists_incomplete`); partial run freezes as usual |
+| D43 | Cross-seed with a file whose size is unknown, or with no media file | kept, `cross_seed_unmatched` |
+| D44 | Plex still lists the parent's imported path, or a file with the cross-seed's name + size | kept, `still_in_media_server` |
+| D45 | Parent eligible, cross-seed waiting (hardlinks not declared) | parent `WAITING` `group_waiting`; both removed with data in the run where the cross-seed becomes eligible |
+| D46 | Same, manual mode, only the parent approved | both deferred (`group_incomplete` / `not_approved`); nothing runs |
+| D47 | Group of 3 with `max_actions_per_run` 2 | group deferred with a cap message; nothing runs |
+| D48 | Group execution: cross-seed removal fails | grabbed parent ABORTED, not touched |
+| D49 | Cross-seed sharing data with a torrent that is not a candidate (excluded / not proven) | 6.4 unchanged: removed without data (or kept with `skip`) |
+| D50 | Not-grabbed torrent with no parent | unchanged `not_grabbed_by_arr` (also with the setting on) |
+| D51 | Setting off | every rc.1 test unchanged; no `cross_seed_parents`, no link rows |
 
 ## 6. Safety rules, planning, modes, actions (Engine: `evaluate`, `plan`, `execute`)
 

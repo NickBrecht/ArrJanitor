@@ -443,6 +443,9 @@ def list_candidates(
     ] = None,
     sort: CandidateSort = CandidateSort.SUPERSEDED_AT,
     order: SortOrder = SortOrder.ASC,
+    cross_seed: Annotated[
+        bool | None, Query(description="true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed")
+    ] = None,
 ) -> Page[CandidateOut]:
     key = _CANDIDATE_SORT[sort]
     primary = key.desc() if order is SortOrder.DESC else key.asc()
@@ -455,6 +458,9 @@ def list_candidates(
         stmt = stmt.where(models.Candidate.client_id == client_id)
     if rule_id is not None:
         stmt = stmt.where(models.Candidate.rule_id == rule_id)
+    if cross_seed is not None:
+        n_parents = func.json_array_length(models.Candidate.cross_seed_parents)
+        stmt = stmt.where(n_parents > 0 if cross_seed else n_parents == 0)
     if tracker_host:
         stmt = stmt.where(models.Candidate.tracker_host == tracker_host.strip().lower().rstrip("."))
     if q and q.strip():

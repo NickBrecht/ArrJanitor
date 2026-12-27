@@ -148,6 +148,9 @@ class SettingsOut(Model):
     # SPEC 6.4: same-client cross-seeds in other directories are hardlinks or copies, never symlinks. Default false
     # keeps such data (a symlink cross-seed would break); true lets it be deleted (space may not be freed).
     cross_seeds_use_hardlinks: bool
+    # SPEC 5.6: torrents no arr grabbed can become candidates when every media file is proven by superseded
+    # arr-grabbed torrents; data groups are removed together. Default false (behaviour as 2.0.0-rc.1).
+    clean_cross_seeds: bool
     session_ttl_hours: int
     file_fetch_batch_size: int  # torrents per fetch_files call (1-100)
     file_fetch_pause_ms: int  # pause between calls
@@ -162,6 +165,7 @@ class SettingsPatch(Model):
     max_actions_per_run: Annotated[int, Field(ge=0, le=1000)] | None = None
     cross_seed_policy: CrossSeedPolicy | None = None
     cross_seeds_use_hardlinks: bool | None = None
+    clean_cross_seeds: bool | None = None
     session_ttl_hours: Annotated[int, Field(ge=1, le=8760)] | None = None
     file_fetch_batch_size: Annotated[int, Field(ge=1, le=100)] | None = None
     file_fetch_pause_ms: Annotated[int, Field(ge=0, le=10000)] | None = None
@@ -175,6 +179,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "max_actions_per_run": 10,
     "cross_seed_policy": CrossSeedPolicy.REMOVE_TORRENT_ONLY.value,
     "cross_seeds_use_hardlinks": False,  # protective (SPEC 6.4 possible linked copies)
+    "clean_cross_seeds": False,  # SPEC 5.6 superseded cross-seeds, opt-in
     "session_ttl_hours": 720,
     # file-list indexing (SPEC 4.4): sequential batches with a pause, budget per client per run
     "file_fetch_batch_size": 100,
@@ -494,6 +499,17 @@ class MediaOut(Model):
     replaced_by_title: str | None = None  # release name of the replacing import (arr history sourceTitle)
 
 
+class CrossSeedParentOut(Model):
+    """SPEC 5.6: an arr-grabbed torrent whose media files a cross-seed matches."""
+
+    client_id: int
+    client_name: str
+    hash: str
+    name: str
+    present: bool  # false = removed from the client; the stored link still proves the cross-seed (X6)
+    superseded: bool  # this run's verdict for the parent
+
+
 class TorrentOut(Model):
     client_id: int
     client_name: str
@@ -518,6 +534,8 @@ class TorrentOut(Model):
     reasons: list[ReasonOut]
     candidate_id: int | None
     last_seen_at: datetime
+    is_cross_seed: bool = False  # SPEC 5.6
+    cross_seed_parents: list[CrossSeedParentOut] = []
 
 
 class CandidateStatus(StrEnum):
@@ -589,6 +607,8 @@ class CandidateOut(Model):
     # set when a run returned an approval to pending_approval because the action became more destructive (SPEC 6.6);
     # cleared by the next owner decision (approve/skip/exclude/reset)
     approval_revoked: ApprovalRevokedOut | None = None
+    is_cross_seed: bool = False  # not grabbed by an arr; matched to arr-grabbed torrents (SPEC 5.6)
+    cross_seed_parents: list[CrossSeedParentOut] = []  # the parents that prove (or block) it
     # latest torrent snapshot values; null when unknown or the torrent is no longer in the client
     seeding_time_s: int | None
     ratio: float | None

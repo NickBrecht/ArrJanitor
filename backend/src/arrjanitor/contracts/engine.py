@@ -75,6 +75,19 @@ MEDIA_SERVER_CHECK = "media_server_check"
 
 
 @dataclass(frozen=True, slots=True)
+class CrossSeedParent:
+    """SPEC 5.6: an arr-grabbed torrent that a not-grabbed torrent's media files match (X2)."""
+
+    key: TorrentKey
+    name: str
+    present: bool  # False = persisted parent (X6), no longer in any client read this run
+    superseded: bool  # this run's verdict (re-verified for absent parents)
+    superseded_at: datetime | None
+    headline: ReasonCode  # the parent's own headline reason (e.g. still_current, never_imported, superseded)
+    files_matched: int  # media files of the cross-seed matched to this parent
+
+
+@dataclass(frozen=True, slots=True)
 class TorrentAssessment:
     """Output of detect(): one per torrent in every client snapshot."""
 
@@ -88,6 +101,9 @@ class TorrentAssessment:
     reasons: tuple[Reason, ...]  # non-empty; first reason is the headline
     # one entry per media server in the snapshot, for torrents that passed every arr check (else ()):
     media_server_checks: tuple[MediaServerCheck, ...] = ()
+    # SPEC 5.6 (only when ScanSnapshot.cross_seeds is set): for a not-grabbed torrent with at least one media file
+    # matching an arr-grabbed torrent, every matched parent, sorted by key. Non-empty = "cross-seed".
+    cross_seed_parents: tuple[CrossSeedParent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +130,9 @@ class CandidateDecision:
     # (Policy.cross_seeds_use_hardlinks) and keeps the blocks in use. reclaimable_bytes stays the full size (upper
     # bound); the UI shows it as "up to". Always False when delete_data is False.
     reclaimable_uncertain: bool = False
+    # SPEC 5.6 X9 (Policy.clean_cross_seeds only): other torrents (any client) whose data overlaps or may be linked
+    # to this one and that must be removed in the same run for this torrent's data to be deleted, sorted
+    data_group: tuple[TorrentKey, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,12 +146,15 @@ class PlannedAction:
     reclaimable_bytes: int
     rule_id: int
     superseded_at: datetime
+    # SPEC 5.6 X10: members of one data group share a group id and run consecutively (cross-seeds first, arr-grabbed
+    # last); a FAILED/ABORTED member makes execute() return ABORTED for the group's remaining members
+    group: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DeferredAction:
     key: TorrentKey
-    reason: Reason  # CAP_REACHED | NOT_APPROVED | REPORT_MODE
+    reason: Reason  # CAP_REACHED | NOT_APPROVED | REPORT_MODE | GROUP_INCOMPLETE
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +221,7 @@ __all__ = [
     "ActionResult",
     "ActionStatus",
     "CandidateDecision",
+    "CrossSeedParent",
     "DecisionStatus",
     "DeferredAction",
     "EngineProtocol",

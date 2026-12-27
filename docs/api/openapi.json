@@ -466,6 +466,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "cross_seed_parents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CrossSeedParentOut"
+            },
+            "title": "Cross Seed Parents",
+            "type": "array"
+          },
           "decided_at": {
             "anyOf": [
               {
@@ -534,6 +542,11 @@
             },
             "title": "Instance Ids",
             "type": "array"
+          },
+          "is_cross_seed": {
+            "default": false,
+            "title": "Is Cross Seed",
+            "type": "boolean"
           },
           "media": {
             "items": {
@@ -1125,6 +1138,46 @@
           "url"
         ],
         "title": "ClientTestIn",
+        "type": "object"
+      },
+      "CrossSeedParentOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.6: an arr-grabbed torrent whose media files a cross-seed matches.",
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          },
+          "superseded": {
+            "title": "Superseded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "hash",
+          "name",
+          "present",
+          "superseded"
+        ],
+        "title": "CrossSeedParentOut",
         "type": "object"
       },
       "CrossSeedPolicy": {
@@ -2494,6 +2547,9 @@
           "media_server_unavailable",
           "not_complete",
           "superseded",
+          "superseded_cross_seed",
+          "cross_seed_parent_not_superseded",
+          "cross_seed_unmatched",
           "excluded_label",
           "excluded_hash",
           "grace_not_elapsed",
@@ -2503,10 +2559,12 @@
           "cross_seed_skipped",
           "cross_seed_data_kept",
           "possible_linked_copy",
+          "group_waiting",
           "eligible",
           "cap_reached",
           "not_approved",
           "report_mode",
+          "group_incomplete",
           "file_lists_incomplete"
         ],
         "title": "ReasonCode",
@@ -3086,6 +3144,10 @@
             "title": "Api Key",
             "type": "string"
           },
+          "clean_cross_seeds": {
+            "title": "Clean Cross Seeds",
+            "type": "boolean"
+          },
           "cross_seed_policy": {
             "$ref": "#/components/schemas/CrossSeedPolicy"
           },
@@ -3132,6 +3194,7 @@
           "max_actions_per_run",
           "cross_seed_policy",
           "cross_seeds_use_hardlinks",
+          "clean_cross_seeds",
           "session_ttl_hours",
           "file_fetch_batch_size",
           "file_fetch_pause_ms",
@@ -3144,6 +3207,17 @@
       "SettingsPatch": {
         "additionalProperties": false,
         "properties": {
+          "clean_cross_seeds": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Cross Seeds"
+          },
           "cross_seed_policy": {
             "anyOf": [
               {
@@ -3553,12 +3627,25 @@
             "title": "Content Path",
             "type": "string"
           },
+          "cross_seed_parents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CrossSeedParentOut"
+            },
+            "title": "Cross Seed Parents",
+            "type": "array"
+          },
           "hash": {
             "title": "Hash",
             "type": "string"
           },
           "headline_reason": {
             "$ref": "#/components/schemas/ReasonCode"
+          },
+          "is_cross_seed": {
+            "default": false,
+            "title": "Is Cross Seed",
+            "type": "boolean"
           },
           "last_seen_at": {
             "format": "date-time",
@@ -4453,6 +4540,24 @@
             "schema": {
               "$ref": "#/components/schemas/SortOrder",
               "default": "asc"
+            }
+          },
+          {
+            "description": "true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed",
+            "in": "query",
+            "name": "cross_seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed",
+              "title": "Cross Seed"
             }
           }
         ],

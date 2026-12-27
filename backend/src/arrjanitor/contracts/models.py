@@ -166,6 +166,10 @@ class ReasonCode(StrEnum):
     MEDIA_SERVER_UNAVAILABLE = "media_server_unavailable"  # an enabled media server could not be read
     NOT_COMPLETE = "not_complete"
     SUPERSEDED = "superseded"
+    # superseded cross-seeds (SPEC 5.6; only with Policy.clean_cross_seeds / ScanSnapshot.cross_seeds):
+    SUPERSEDED_CROSS_SEED = "superseded_cross_seed"  # every media file proven by superseded arr-grabbed torrents
+    CROSS_SEED_PARENT_NOT_SUPERSEDED = "cross_seed_parent_not_superseded"  # a matched grabbed torrent is not superseded
+    CROSS_SEED_UNMATCHED = "cross_seed_unmatched"  # some media files match no grabbed torrent (or sizes unknown)
     # safety
     EXCLUDED_LABEL = "excluded_label"
     EXCLUDED_HASH = "excluded_hash"
@@ -176,11 +180,13 @@ class ReasonCode(StrEnum):
     CROSS_SEED_SKIPPED = "cross_seed_skipped"
     CROSS_SEED_DATA_KEPT = "cross_seed_data_kept"
     POSSIBLE_LINKED_COPY = "possible_linked_copy"  # same files in another dir of the same client (symlink risk)
+    GROUP_WAITING = "group_waiting"  # SPEC 5.6 X9: data deleted together with its group once every member is eligible
     ELIGIBLE = "eligible"
     # planning
     CAP_REACHED = "cap_reached"
     NOT_APPROVED = "not_approved"
     REPORT_MODE = "report_mode"
+    GROUP_INCOMPLETE = "group_incomplete"  # SPEC 5.6 X10: a data group can only be planned as a whole
     # runner (SPEC 4.4): a data-deleting action waits until every torrent's file list is known
     FILE_LISTS_INCOMPLETE = "file_lists_incomplete"
 
@@ -423,6 +429,32 @@ class MediaServerSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class PersistedParent:
+    """SPEC 5.6 X6: an arr-grabbed torrent that proved a cross-seed while present and is no longer in any client
+    that was read successfully. Stored by the runner (table ``cross_seed_link``); re-verified every run."""
+
+    client_id: int
+    hash: str
+    name: str
+    size_bytes: int
+    files: tuple[str, ...]  # as TorrentInfo.files when last seen (sizes known)
+    file_sizes: tuple[int, ...]
+    instance_ids: tuple[int, ...]  # instances that grabbed it, sorted
+    media: tuple[MediaRef, ...]  # items it fed (imports), sorted
+    superseded: bool  # verdict when last evaluated while present (or last re-verified)
+    superseded_at: datetime | None
+    children: tuple[tuple[int, str], ...]  # cross-seed keys linked while it was present; only these may use it
+
+
+@dataclass(frozen=True, slots=True)
+class CrossSeedInput:
+    """Present iff the ``clean_cross_seeds`` setting is on (SPEC 5.6). None = feature off, behaviour unchanged."""
+
+    file_lists_complete: bool  # False while any enabled client is still indexing (X4: no cross-seed candidates)
+    absent_parents: tuple[PersistedParent, ...] = ()  # sorted by (client_id, hash)
+
+
+@dataclass(frozen=True, slots=True)
 class ScanSnapshot:
     """Input to Engine for one run. Built by the API/runner layer from Integrations output."""
 
@@ -430,6 +462,7 @@ class ScanSnapshot:
     clients: tuple[ClientSnapshot, ...]
     failures: tuple[SourceFailure, ...] = ()  # source_kind: "arr" | "client" | "media_server"
     media_servers: tuple[MediaServerSnapshot, ...] = ()  # enabled servers read successfully
+    cross_seeds: CrossSeedInput | None = None  # SPEC 5.6; None = superseded cross-seed detection off
 
 
 # ------------------------------------------------------------------------------------------ policy
@@ -466,3 +499,6 @@ class Policy:
     # Owner declares that same-client cross-seeds in other directories are hardlinks or copies, never symlinks
     # (SPEC 6.4 "possible linked copies"). Default False = protective: such data is kept. Only literal True counts.
     cross_seeds_use_hardlinks: bool = False
+    # SPEC 5.6: superseded cross-seeds can become candidates; data groups are removed together (X9-X11).
+    # False = behaviour identical to 2.0.0-rc.1.
+    clean_cross_seeds: bool = False
