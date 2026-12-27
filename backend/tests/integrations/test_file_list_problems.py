@@ -3,9 +3,8 @@ a file without a name, or no list at all, makes that torrent's list unusable (``
 of the client is read normally, one warning per torrent names the hash and the file index, never the file name.
 
 Through-the-engine tests feed adapter output to the real engine (as the runner does) and check the protective
-handling: an unknown size never counts as a match of proof nor as ignorable boilerplate; an unusable list never
-deletes its own data. Tests marked ``needs_engine_file_list_unusable`` depend on the engine side of
-FILE_LIST_UNUSABLE and are expected to fail until it lands (drop the marker then).
+handling: an unknown size never counts as a match or proof nor as ignorable boilerplate; an unusable list never
+deletes its own data (FILE_LIST_UNUSABLE).
 """
 
 from __future__ import annotations
@@ -39,10 +38,6 @@ SIZE_FAULTS = ("missing_size", "negative_size", "text_size")
 LIST_FAULTS = ("missing_name", "not_a_list")
 SECRET_NAME = "Very.Private.Name.2020.mkv"
 DAY = timedelta(days=1)
-
-needs_engine_file_list_unusable = pytest.mark.xfail(
-    reason="engine side of FILE_LIST_UNUSABLE (SPEC 4.4) not landed yet", strict=False
-)
 
 
 def two_torrent_world(client: str) -> tuple[MockWorld, str, str]:
@@ -177,22 +172,26 @@ def test_unknown_size_never_proves_a_cross_seed(client: str, fault: str) -> None
 
 
 @pytest.mark.parametrize("client", CLIENTS)
-def test_unknown_size_on_the_parent_proves_nothing(client: str) -> None:
-    """Multi-file parent (movie + nfo): its movie file's size is unknown, so that file cannot prove the cross-seed's.
-    (A single-file parent still matches through its listing name + total size, which are known.)"""
+@pytest.mark.parametrize("layout", ["single_file", "multi_file"])
+def test_unknown_size_on_the_parent_proves_nothing(client: str, layout: str) -> None:
+    """A parent with any unknown file size proves no cross-seed: neither through that file nor through its listing
+    name + total size (no fallback), for a single-file parent as for a multi-file one (movie + nfo)."""
     w = MockWorld()
     m = w.add_movie("Dust Signal", 2016)
     rel = "Dust.Signal.2016.1080p.BluRay-GRPA"
-    a = w.add_torrent(
-        client, rel, files=[(f"{rel}.mkv", 7_777_777_777), (f"{rel}.nfo", 2_048)], added_at=w.anchor - 60 * DAY
-    )
+    files = [(f"{rel}.mkv", 7_777_777_777)] + ([(f"{rel}.nfo", 2_048)] if layout == "multi_file" else [])
+    if layout == "single_file":
+        a = w.add_torrent(client, f"{rel}.mkv", size=7_777_777_777, added_at=w.anchor - 60 * DAY)
+    else:
+        a = w.add_torrent(client, rel, files=files, added_at=w.anchor - 60 * DAY)
     w.grab("radarr", a, m, at=w.anchor - 60 * DAY)
     w.import_("radarr", a, m, at=w.anchor - 60 * DAY + DAY / 24)
     b = w.add_torrent(client, "Dust.Signal.2016.2160p.REMUX-GRPB", size=50_000_000_000, added_at=w.anchor - 20 * DAY)
     w.grab("radarr", b, m, at=w.anchor - 20 * DAY)
     w.import_("radarr", b, m, at=w.anchor - 20 * DAY + DAY / 24)
     save = link_dir("TrackerB", QBIT_LINK_DIR if client == "qbittorrent" else "/downloads/cross-seed/linkdir")
-    x = w.add_cross_seed(client, a, save_path=save, name="Dust Signal 2016", added_at=w.anchor - 59 * DAY, ratio=1.0)
+    name = "Dust Signal 2016" if layout == "multi_file" else None
+    x = w.add_cross_seed(client, a, save_path=save, name=name, added_at=w.anchor - 59 * DAY, ratio=1.0)
     found, _ = run_engine(w, clean_cross_seeds=True)
     assert found[x].superseded  # baseline: proven while the parent's sizes are known
     w.break_file_list(client, a, "missing_size")
@@ -218,7 +217,6 @@ def test_unknown_size_is_never_ignorable_boilerplate(client: str, clean: bool) -
     assert (CLIENT_IDS[client], y) in d.shares_data_with_other_clients and not d.delete_data
 
 
-@needs_engine_file_list_unusable
 @pytest.mark.parametrize("client", CLIENTS)
 @pytest.mark.parametrize("fault", LIST_FAULTS)
 def test_unusable_list_never_deletes_its_own_data(client: str, fault: str) -> None:
