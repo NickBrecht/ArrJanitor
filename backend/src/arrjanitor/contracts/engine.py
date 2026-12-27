@@ -136,6 +136,9 @@ class CandidateDecision:
     # SPEC 5.6 X9: the members of data_group that are not yet eligible by their own rules (the group waits for
     # them), sorted; empty when the group does not wait. Members waiting only for the group are not listed.
     group_waiting_for: tuple[TorrentKey, ...] = ()
+    # SPEC 6.4b: (client_id, hash) of torrents in ScanSnapshot.unread_clients that may use this torrent's data
+    # (F3 rule), sorted; non-empty means the data is never deleted in this run
+    shares_data_with_unread: tuple[TorrentKey, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

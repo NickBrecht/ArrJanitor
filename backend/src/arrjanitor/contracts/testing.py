@@ -138,7 +138,7 @@ class FakeDownloadClient:
     def list_torrents(self) -> list[TorrentInfo]:
         self._check()
         if self.lazy_files:
-            return [replace(t, files=None, file_sizes=None) for t in self.torrents.values()]
+            return [replace(t, files=None, file_sizes=None, file_list_problem=None) for t in self.torrents.values()]
         return list(self.torrents.values())
 
     def fetch_files(self, hashes: Sequence[str]) -> dict[str, TorrentFiles]:
@@ -151,7 +151,9 @@ class FakeDownloadClient:
             t = self.torrents.get(h)
             if t is None or h in self.fetch_omit:
                 continue
-            if t.files is not None and t.file_sizes is not None:
+            if t.file_list_problem:  # the fake's torrent carries the problem the real client would cause
+                out[h] = TorrentFiles((), (), t.file_list_problem)
+            elif t.files is not None and t.file_sizes is not None:
                 out[h] = TorrentFiles(tuple(t.files), tuple(t.file_sizes))
             else:  # a torrent built without files: the client reports an empty list
                 out[h] = TorrentFiles((), ())

@@ -180,6 +180,10 @@ class ReasonCode(StrEnum):
     CROSS_SEED_SKIPPED = "cross_seed_skipped"
     CROSS_SEED_DATA_KEPT = "cross_seed_data_kept"
     POSSIBLE_LINKED_COPY = "possible_linked_copy"  # same files in another dir of the same client (symlink risk)
+    # SPEC 6.4b: may share data with a torrent of a client not read in this run (disabled / removed): data kept
+    UNREAD_CLIENT_DATA_KEPT = "unread_client_data_kept"
+    # SPEC 4.4: the client gave no usable file list for this torrent; its own data is never deleted
+    FILE_LIST_UNUSABLE = "file_list_unusable"
     GROUP_WAITING = "group_waiting"  # SPEC 5.6 X9: data deleted together with its group once every member is eligible
     ELIGIBLE = "eligible"
     # planning
@@ -335,7 +339,12 @@ class TorrentInfo:
     # File list (two-phase, SPEC 4.4): ``list_torrents`` leaves both None; the runner fills them from its cache or
     # ``DownloadClientAdapter.fetch_files`` before Engine sees the snapshot. None = not fetched (unknown).
     files: tuple[str, ...] | None = None  # file paths relative to save_path
-    file_sizes: tuple[int, ...] | None = None  # same order/length as ``files``
+    # same order/length as ``files``; an entry is None when the client gave no usable size for that file (SPEC 4.4)
+    file_sizes: tuple[int | None, ...] | None = None
+    # SPEC 4.4: set when the client gave no usable file list for this torrent as a whole (not a list, or a file
+    # without a name); then files == file_sizes == (). The torrent counts as indexed, is refetched every run (never
+    # cached) and never deletes its own data (FILE_LIST_UNUSABLE). The text names the problem, never a file name.
+    file_list_problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,7 +352,8 @@ class TorrentFiles:
     """Result of ``DownloadClientAdapter.fetch_files`` for one torrent."""
 
     files: tuple[str, ...]  # normalised, relative to save_path (same as TorrentInfo.files)
-    sizes: tuple[int, ...]  # bytes, same order and length as ``files``
+    sizes: tuple[int | None, ...]  # bytes, same order and length as ``files``; None = no usable size for that file
+    problem: str | None = None  # whole list unusable (see TorrentInfo.file_list_problem); then files == sizes == ()
 
     def __post_init__(self) -> None:
         if len(self.files) != len(self.sizes):
@@ -437,8 +447,8 @@ class PersistedParent:
     hash: str
     name: str
     size_bytes: int
-    files: tuple[str, ...]  # as TorrentInfo.files when last seen (sizes known)
-    file_sizes: tuple[int, ...]
+    files: tuple[str, ...]  # as TorrentInfo.files when last seen
+    file_sizes: tuple[int | None, ...]  # None = size unknown (SPEC 4.4)
     instance_ids: tuple[int, ...]  # instances that grabbed it, sorted
     media: tuple[MediaRef, ...]  # items it fed (imports), sorted
     superseded: bool  # verdict when last evaluated while present (or last re-verified)
@@ -455,6 +465,25 @@ class CrossSeedInput:
 
 
 @dataclass(frozen=True, slots=True)
+class UnreadClient:
+    """SPEC 6.4b: a download client that held torrents but is not read in this run (disabled, or removed from
+    ArrJanitor within RETIRED_TORRENT_DAYS). Its last-seen torrents are possible users of data, never candidates.
+
+    ``client_id`` is the client's id when disabled, and minus its former id when removed (never equal to a live
+    client id); every torrent in ``torrents`` carries the same ``client_id``. ``files``/``file_sizes`` are the cached
+    lists where they were known (None otherwise); ``trackers`` is always () and states are as last seen."""
+
+    client_id: int
+    name: str
+    reason: str  # "disabled" | "removed"
+    last_seen_at: datetime | None  # newest last-seen time of its torrents
+    torrents: tuple[TorrentInfo, ...]
+
+
+RETIRED_TORRENT_DAYS = 30  # how long a removed client's torrents keep protecting data (SPEC 6.4b)
+
+
+@dataclass(frozen=True, slots=True)
 class ScanSnapshot:
     """Input to Engine for one run. Built by the API/runner layer from Integrations output."""
 
@@ -463,6 +492,7 @@ class ScanSnapshot:
     failures: tuple[SourceFailure, ...] = ()  # source_kind: "arr" | "client" | "media_server"
     media_servers: tuple[MediaServerSnapshot, ...] = ()  # enabled servers read successfully
     cross_seeds: CrossSeedInput | None = None  # SPEC 5.6; None = superseded cross-seed detection off
+    unread_clients: tuple[UnreadClient, ...] = ()  # SPEC 6.4b; sorted by client_id
 
 
 # ------------------------------------------------------------------------------------------ policy
