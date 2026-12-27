@@ -256,6 +256,12 @@ def test_d37_cross_seeds_differ_in_tracker_and_seed_stats() -> None:
     assert file_keys(b) == file_keys(c) == file_keys(a)
     assert b.trackers != c.trackers and b.save_path != c.save_path
     assert b.seeding_time_s > 14 * 86400 > c.seeding_time_s and b.ratio > 1.0 > c.ratio
+    # c's rule boundary is half a day away from either advance step, never seconds (default rule: 14 days)
+    day = 86400
+    assert c.seeding_time_s + 7 * day <= 14 * day - day // 2 and c.seeding_time_s + 8 * day >= 14 * day + day // 2
+    for days, eligible in ((7, False), (8, True), (9, True)):
+        later = w.copy_world().advance(days=days).torrent("deluge", w.roles["cross_seed_c"])
+        assert (later.seeding_time_s >= 14 * day) is eligible and later.ratio < 1.0
 
 
 @pytest.mark.parametrize("case", ["d38_parent_removed_child_waiting", "d40_regrab_same_release"])

@@ -262,14 +262,16 @@ def d37_two_cross_seeds_two_trackers() -> MockWorld:
         tracker_host=TRACKER_C,
         save_path=link_dir("TrackerC"),
         name="Echo Lane 2020 1080p BluRay x264-GRPA",
-        added_at=now - 6 * DAY,
+        added_at=now - 7 * DAY,
+        seeding_time=6 * DAY + 12 * HOUR,  # added a week ago, paused for half a day
         ratio=0.3,
     )
     w.roles = {"original": a, "upgrade": b, "cross_seed_b": x_b, "cross_seed_c": x_c}
     w.notes = (
         "D37: two cross-seeds of A (superseded 10 days ago). cross_seed_b (TrackerB): 49 days seeded, ratio 1.6, "
-        "eligible now. cross_seed_c (TrackerC, other top folder): 6 days, ratio 0.3, eligible after 8 more days "
-        "(advance days=8) or never under a stricter TrackerC rule. Each follows its own rule."
+        "eligible now. cross_seed_c (TrackerC, other top folder): 6.5 days seeded, ratio 0.3, not eligible; it "
+        "reaches 14 days after 7.5 more days, so advance days=8 makes it 14.5 days (eligible) and days=7 leaves it at "
+        "13.5 (waiting); never under a stricter TrackerC rule. Each follows its own rule."
     )
     return w
 

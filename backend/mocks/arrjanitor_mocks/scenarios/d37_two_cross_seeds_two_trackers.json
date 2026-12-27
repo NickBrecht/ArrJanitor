@@ -280,9 +280,9 @@
      ],
      "state": "seeding",
      "progress": 1.0,
-     "added_at": "2026-11-25T12:00:00Z",
-     "completed_at": "2026-11-25T12:02:00Z",
-     "seeding_time_s": 518280,
+     "added_at": "2026-11-24T12:00:00Z",
+     "completed_at": "2026-11-24T12:02:00Z",
+     "seeding_time_s": 561600,
      "ratio": 0.3,
      "uploaded": 2962989382,
      "trackers": [
@@ -319,5 +319,5 @@
   "cross_seed_b": "4c7585b6765276a73d882cefbd67f6de8d8331eb",
   "cross_seed_c": "500ff20c1340fca60fb0a22ce7ddf379c227314c"
  },
- "notes": "D37: two cross-seeds of A (superseded 10 days ago). cross_seed_b (TrackerB): 49 days seeded, ratio 1.6, eligible now. cross_seed_c (TrackerC, other top folder): 6 days, ratio 0.3, eligible after 8 more days (advance days=8) or never under a stricter TrackerC rule. Each follows its own rule."
+ "notes": "D37: two cross-seeds of A (superseded 10 days ago). cross_seed_b (TrackerB): 49 days seeded, ratio 1.6, eligible now. cross_seed_c (TrackerC, other top folder): 6.5 days seeded, ratio 0.3, not eligible; it reaches 14 days after 7.5 more days, so advance days=8 makes it 14.5 days (eligible) and days=7 leaves it at 13.5 (waiting); never under a stricter TrackerC rule. Each follows its own rule."
 }
