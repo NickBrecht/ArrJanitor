@@ -47,7 +47,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.pool import StaticPool
 
-from .session import DatabaseDamagedError, alembic_config, make_engine
+from .session import DatabaseDamagedError, alembic_config, make_engine, verified_backups
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ def enable_transactional_ddl(engine: Engine) -> Engine:
 
     @event.listens_for(engine, "begin")
     def _begin(conn):  # noqa: ANN001
-        conn.exec_driver_sql("BEGIN")
+        conn.exec_driver_sql("BEGIN IMMEDIATE")  # take the write lock first: no busy upgrade half way
 
     return engine
 
@@ -322,15 +322,21 @@ def check_backup(path: Path) -> BackupCheck:
     return BackupCheck(path, rev, tuple(problems), act)
 
 
+def _backup_order(f: Path) -> tuple[str, float]:
+    return (f.name.rsplit("-", 1)[-1], f.stat().st_mtime)  # the UTC time in the name, as session.verified_backups
+
+
 def list_backups(backup_dir: Path | None) -> list[BackupCheck]:
-    """Every ``arrjanitor-*.db`` in the backups folder, newest first (names carry the UTC time)."""
+    """Every ``arrjanitor-*.db`` in the backups folder, usable or not (with the reason), newest first."""
     if backup_dir is None or not backup_dir.is_dir():
         return []
-    return [check_backup(f) for f in sorted(backup_dir.glob("arrjanitor-*.db"), key=lambda f: f.name, reverse=True)]
+    return [check_backup(f) for f in sorted(backup_dir.glob("arrjanitor-*.db"), key=_backup_order, reverse=True)]
 
 
 def newest_good_backup(backup_dir: Path | None, revision: str) -> BackupCheck | None:
-    for b in list_backups(backup_dir):
+    """Newest intact backup of ``revision`` (session.verified_backups) that is no copy of a half-migrated database."""
+    for f in verified_backups(backup_dir, revision):
+        b = check_backup(f)
         if b.ok and b.revision == revision:
             return b
     return None
