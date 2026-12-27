@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { linkedCopyNote, sharingNote, showMayNotFree, type NoteInput } from './dataNotes'
+import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, unreadReasonText, type NoteInput } from './dataNotes'
 
 const X = 'ab'.repeat(20)
 const Y = 'cd'.repeat(20)
@@ -24,7 +24,7 @@ describe('linked-copy callout: hardlinks setting x data group x uncertain', () =
     [true, true, false, 'Removed together.', /removed in the same run as this torrent, so the data is deleted once, when the last of them is removed/],
     [true, false, true, 'May not free space.', /if it is a hardlink, the space is freed only when that torrent is removed too/],
     [true, false, false, 'Possible linked copy.', /^has the same files in another folder\. The data is deleted\.$/],
-    // setting off: never "you declared", whatever the flags say (QA D4)
+    // setting off: never "you declared", whatever the flags say
     [false, true, true, 'Removed together.', /the data is deleted once, when the last of them is removed/],
     [false, true, false, 'Removed together.', /the data is deleted once, when the last of them is removed/],
     [false, false, true, 'Possible linked copy.', /^has the same files in another folder\. The data is deleted\.$/],
@@ -76,5 +76,40 @@ describe('sharing callout and the May not free space badge', () => {
     expect(showMayNotFree({ reclaimable_uncertain: true }, false)).toBe(false)
     expect(showMayNotFree({ reclaimable_uncertain: true }, null)).toBe(false)
     expect(showMayNotFree({ reclaimable_uncertain: false }, true)).toBe(false)
+  })
+})
+
+describe('unread clients (SPEC 6.4b) and unusable file lists', () => {
+  const u = (client_id: number, client_name: string, reason: string, name: string) => ({ client_id, client_name, hash: name, name, reason })
+  const c = (xs: ReturnType<typeof u>[], over: Partial<Parameters<typeof unreadNote>[0]> = {}) => ({ decision: 'eligible' as const, reasons: [], shares_data_with_unread_clients: xs, ...over })
+  it('names the client, why it is unread and the torrents; data kept', () => {
+    const n = unreadNote(c([u(3, 'Transmission', 'disabled', 'A-ALT'), u(3, 'Transmission', 'disabled', 'B-ALT')]))!
+    expect(n.title).toBe('Torrents in other clients may use this data.')
+    expect(n.lines).toEqual(['Transmission (disabled): A-ALT, B-ALT'])
+    expect(n.text).toMatch(/The data is kept; only this torrent is removed\.$/)
+    expect(n.text).toMatch(/^ArrJanitor did not read this client in the latest run, so it cannot tell whether those torrents still use/)
+    expect(n.hint).toMatch(/^Enable a disabled client again/)
+    expect(n.hint).not.toMatch(/30 days/)
+  })
+  it('a removed client is remembered for 30 days', () => {
+    const n = unreadNote(c([u(-4, 'Old Deluge', 'removed', 'A')]))!
+    expect(n.title).toBe('A torrent in another client may use this data.')
+    expect(n.lines).toEqual(['Old Deluge (removed; its torrents are remembered for 30 days): A'])
+    expect(n.text).toMatch(/whether that torrent still uses these files/)
+    expect(n.hint).toMatch(/^After 30 days a removed client is forgotten/)
+  })
+  it('two clients: plural wording and both hints', () => {
+    const n = unreadNote(c([u(3, 'Transmission', 'disabled', 'A-ALT'), u(-4, 'Old Deluge', 'removed', 'A')]))!
+    expect(n.text).toMatch(/did not read these clients/)
+    expect(n.hint).toMatch(/Enable a disabled client again.*After 30 days/)
+  })
+  it('skipped per policy, and nothing without unread sharers', () => {
+    expect(unreadNote(c([u(3, 'Transmission', 'disabled', 'A')], { decision: 'keep' }))!.text).toMatch(/This torrent is skipped, per the cross-seed policy\.$/)
+    expect(unreadNote(c([]))).toBeNull()
+    expect(unreadReasonText('something_else')).toBe('something_else')
+  })
+  it('explains an unusable file list only when the reason is present', () => {
+    expect(fileListNote({ client_name: 'qBittorrent', reasons: [{ code: 'file_list_unusable', message: 'file 3 has no name' }] })).toMatch(/^qBittorrent gave no usable file list for this torrent.*Its data is never deleted/)
+    expect(fileListNote({ client_name: 'qBittorrent', reasons: [] })).toBeNull()
   })
 })

@@ -70,3 +70,48 @@ export function sharingNote(c: NoteInput): string | null {
 
 /** The "May not free space" badge: only when the API flags it and hardlinks are declared. */
 export const showMayNotFree = (c: Pick<Candidate, 'reclaimable_uncertain'>, hardlinks: boolean | null) => c.reclaimable_uncertain && hardlinks === true
+
+/** Why a client was not read in the run (SPEC 6.4b: `reason` is "disabled" or "removed"). */
+export function unreadReasonText(reason: string): string {
+  if (reason === 'disabled') return 'disabled'
+  if (reason === 'removed') return 'removed; its torrents are remembered for 30 days'
+  return reason
+}
+
+export interface UnreadNote {
+  title: string
+  /** one line per client: "Transmission (disabled): Name A, Name B" */
+  lines: string[]
+  text: string
+  hint: string | null
+}
+
+/** SPEC 6.4b: torrents of a disabled or recently removed client may use the same files, so the data is kept. */
+export function unreadNote(c: Pick<Candidate, 'decision' | 'reasons' | 'shares_data_with_unread_clients'>): UnreadNote | null {
+  const xs = c.shares_data_with_unread_clients
+  if (!xs.length) return null
+  const byClient = new Map<number, { name: string; reason: string; torrents: string[] }>()
+  for (const x of xs) {
+    const e = byClient.get(x.client_id) ?? { name: x.client_name, reason: x.reason, torrents: [] }
+    e.torrents.push(x.name)
+    byClient.set(x.client_id, e)
+  }
+  const groups = [...byClient.values()]
+  const lines = groups.map((g) => `${g.name} (${unreadReasonText(g.reason)}): ${g.torrents.join(', ')}`)
+  const skipped = c.decision === 'keep' || c.reasons.some((r) => r.code === 'cross_seed_skipped')
+  const one = xs.length === 1
+  const why = `ArrJanitor did not read ${groups.length === 1 ? 'this client' : 'these clients'} in the latest run, so it cannot tell whether ${one ? 'that torrent still uses' : 'those torrents still use'} these files.`
+  const text = `${why} ${skipped ? 'This torrent is skipped, per the cross-seed policy.' : 'The data is kept; only this torrent is removed.'}`
+  const hints: string[] = []
+  if (groups.some((g) => g.reason === 'disabled')) hints.push('Enable a disabled client again (Download clients) so the next scan can check it, or delete it if it is gone for good.')
+  if (groups.some((g) => g.reason === 'removed')) hints.push('After 30 days a removed client is forgotten and no longer holds the data back. Add it again if it still exists.')
+  const hint = hints.length ? hints.join(' ') : null
+  return { title: groups.length === 1 && xs.length === 1 ? 'A torrent in another client may use this data.' : 'Torrents in other clients may use this data.', lines, text, hint }
+}
+
+/** SPEC 4.4/6.4: the client gave no usable file list; the data of such a torrent is never deleted. */
+export function fileListNote(c: Pick<Candidate, 'reasons' | 'client_name'>): string | null {
+  const r = c.reasons.find((x) => x.code === 'file_list_unusable')
+  if (!r) return null
+  return `${c.client_name} gave no usable file list for this torrent, so ArrJanitor cannot see which files it shares with other torrents. Its data is never deleted; only the torrent itself can be removed. ArrJanitor asks for the list again on every scan.`
+}

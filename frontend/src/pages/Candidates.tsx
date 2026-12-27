@@ -397,6 +397,11 @@ function MediaKeptList({ q, clientId, crossSeed }: { q: string | null; clientId:
                             {t.client_name}
                             {t.is_cross_seed && ` · cross-seed of ${t.cross_seed_parents.map((p) => p.name).join(', ')}`}
                           </span>
+                          {t.file_list_problem && (
+                            <span className="secondary text-warn" title={t.file_list_problem}>
+                              File list unusable ({t.file_list_problem}); its data is never deleted
+                            </span>
+                          )}
                         </td>
                         <td data-label="Why kept" className="small">
                           <span className="text-warn">{t.reasons.find((x) => x.code === 'still_in_media_server')?.message ?? 'Still listed in a media server'}</span>

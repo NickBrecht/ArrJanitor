@@ -130,6 +130,8 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   cross_seed_skipped: 'Cross-seed: skipped',
   cross_seed_data_kept: 'Cross-seed: data kept',
   possible_linked_copy: 'Possible linked copy: data kept',
+  unread_client_data_kept: 'Data kept: an unread client may use it',
+  file_list_unusable: 'File list unusable: data never deleted',
   group_waiting: 'Waiting for torrents with the same data',
   group_incomplete: 'Group not complete this run',
   eligible: 'Eligible',
@@ -157,7 +159,7 @@ const BLOCKING: ReasonCode[] = [
 ]
 export function reasonTone(code: ReasonCode): Tone {
   if (code === 'eligible' || code === 'superseded' || code === 'superseded_cross_seed') return 'accent'
-  if (code === 'cross_seed_data_kept' || code === 'possible_linked_copy') return 'warn'
+  if (code === 'cross_seed_data_kept' || code === 'possible_linked_copy' || code === 'unread_client_data_kept' || code === 'file_list_unusable') return 'warn'
   if (BLOCKING.includes(code)) return 'warn'
   return 'muted'
 }
@@ -216,6 +218,8 @@ export function candidateHeadline(c: Candidate): string | null {
   if (ms) return ms
   if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
   if (c.reasons.some((r) => r.code === 'group_waiting')) return REASON_LABEL.group_waiting
+  if (c.reasons.some((r) => r.code === 'file_list_unusable')) return REASON_LABEL.file_list_unusable
+  if (c.reasons.some((r) => r.code === 'unread_client_data_kept')) return REASON_LABEL.unread_client_data_kept
   return null
 }
 
@@ -281,7 +285,9 @@ export function runSummary(r: Run): string {
     const names = r.failures.map((f) => f.name).join(', ')
     return `Not evaluated (partial run)${names ? `: ${names} could not be read` : ''} · ${plural(s.torrents_seen, 'torrent')} seen`
   }
-  const parts = [`${plural(s.torrents_seen, 'torrent')} seen`, `${s.superseded} superseded`, `${s.eligible} eligible`, `${s.waiting} waiting`]
+  const parts = [`${plural(s.torrents_seen, 'torrent')} seen`, `${s.arr_grabbed} grabbed by Sonarr/Radarr`]
+  if (s.cross_seeds) parts.push(plural(s.cross_seeds, 'cross-seed'))
+  parts.push(`${s.superseded} superseded`, `${s.eligible} eligible`, `${s.waiting} waiting`)
   if (s.kept_by_media_server) parts.push(`${s.kept_by_media_server} kept by media server`)
   if (s.waiting_for_indexing) parts.push(`${s.waiting_for_indexing} waiting for file-list indexing`)
   if (s.actions_ok || s.actions_failed) parts.push(`${s.actions_ok} actions OK, ${s.actions_failed} failed`)

@@ -13,7 +13,7 @@ import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { eligibility } from '../lib/eligibility'
 import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
-import { linkedCopyNote, sharingNote, showMayNotFree, type NoteInput } from '../lib/dataNotes'
+import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, type NoteInput } from '../lib/dataNotes'
 
 interface Extra {
   rule: Rule | null
@@ -242,6 +242,8 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         </Callout>
       )}
       <LinkedCopies c={c} hardlinks={hardlinks} />
+      <UnreadClients c={c} />
+      {fileListNote(c) && <Callout tone="warn" title="No usable file list.">{fileListNote(c)}</Callout>}
       <DataGroup c={c} />
     </div>
   )
@@ -499,5 +501,22 @@ export function DataGroup({ c }: { c: Pick<Candidate, 'name' | 'client_name' | '
         </table>
       </div>
     </>
+  )
+}
+
+/** SPEC 6.4b: a disabled or recently removed client may hold the same files, so the data is kept. */
+export function UnreadClients({ c }: { c: Pick<Candidate, 'decision' | 'reasons' | 'shares_data_with_unread_clients'> }) {
+  const note = unreadNote(c)
+  if (!note) return null
+  return (
+    <Callout tone="warn" title={note.title}>
+      <ul className="parent-list mt">
+        {note.lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {note.text}
+      {note.hint && <div className="small muted mt">{note.hint}</div>}
+    </Callout>
   )
 }

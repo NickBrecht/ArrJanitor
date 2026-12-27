@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CrossSeedBadge } from '../components/ui'
 import { RouterProvider } from '../lib/router'
 import { render } from '../test/render'
-import { CrossSeedParents, DataGroup, LinkedCopies } from './CandidateDetail'
+import { CrossSeedParents, DataGroup, LinkedCopies, UnreadClients } from './CandidateDetail'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -76,5 +76,22 @@ describe('linked-copy callout in the detail (D4)', () => {
     expect(container.textContent).not.toContain('declared')
     expect(container.textContent).not.toContain('May not free space')
     await unmount()
+  })
+})
+
+describe('unread clients callout (SPEC 6.4b)', () => {
+  it('lists each client with why it is unread, and is absent without sharers', async () => {
+    const xs = [
+      { client_id: 3, client_name: 'Transmission', hash: 'cd'.repeat(20), name: 'Show.S01-ALT', reason: 'disabled' },
+      { client_id: -4, client_name: 'Old Deluge', hash: 'ef'.repeat(20), name: 'Show.S01', reason: 'removed' },
+    ]
+    const { container, unmount } = await render(<UnreadClients c={{ decision: 'eligible', reasons: [], shares_data_with_unread_clients: xs }} />)
+    const items = [...container.querySelectorAll('li')].map(li => li.textContent)
+    expect(items).toEqual(['Transmission (disabled): Show.S01-ALT', 'Old Deluge (removed; its torrents are remembered for 30 days): Show.S01'])
+    expect(container.textContent).toContain('The data is kept')
+    await unmount()
+    const empty = await render(<UnreadClients c={{ decision: 'eligible', reasons: [], shares_data_with_unread_clients: [] }} />)
+    expect(empty.container.textContent).toBe('')
+    await empty.unmount()
   })
 })

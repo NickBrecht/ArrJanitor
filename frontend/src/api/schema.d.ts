@@ -853,6 +853,11 @@ export interface components {
             shares_data_with: string[];
             /** Shares Data With Other Clients */
             shares_data_with_other_clients: components["schemas"]["SharedTorrentRef"][];
+            /**
+             * Shares Data With Unread Clients
+             * @default []
+             */
+            shares_data_with_unread_clients: components["schemas"]["UnreadSharerOut"][];
             /** Size Bytes */
             size_bytes: number;
             status: components["schemas"]["CandidateStatus"];
@@ -1542,7 +1547,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "group_waiting" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -1741,6 +1746,11 @@ export interface components {
              * @default 0
              */
             bytes_reclaimable: number;
+            /**
+             * Cross Seeds
+             * @default 0
+             */
+            cross_seeds: number;
             /**
              * Eligible
              * @default 0
@@ -1974,6 +1984,8 @@ export interface components {
              * @default []
              */
             cross_seed_parents: components["schemas"]["CrossSeedParentOut"][];
+            /** File List Problem */
+            file_list_problem?: string | null;
             /** Hash */
             hash: string;
             headline_reason: components["schemas"]["ReasonCode"];
@@ -2016,6 +2028,22 @@ export interface components {
          * @enum {string}
          */
         TorrentState: "downloading" | "seeding" | "paused" | "queued" | "checking" | "error" | "unknown";
+        /**
+         * UnreadSharerOut
+         * @description SPEC 6.4b: a last-seen torrent of a client not read in the run (disabled or removed) that may use the data.
+         */
+        UnreadSharerOut: {
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            /** Hash */
+            hash: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+        };
     };
     responses: never;
     parameters: never;

@@ -36,7 +36,7 @@ describe('statusHelp', () => {
 })
 
 describe('runSummary', () => {
-  const stats = { torrents_seen: 340, arr_grabbed: 300, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0 }
+  const stats = { torrents_seen: 340, arr_grabbed: 300, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, cross_seeds: 0 }
   const run = (s: Partial<typeof stats>) => ({ stats: { ...stats, ...s }, failures: [] }) as unknown as Run
   it('does not present a partial run as a clean library', () => {
     expect(runSummary(run({ evaluated: false }))).toBe('Not evaluated (partial run) · 340 torrents seen')
@@ -46,6 +46,11 @@ describe('runSummary', () => {
   })
   it('counts torrents kept by a media server and held for indexing', () => {
     expect(runSummary(run({ superseded: 5, kept_by_media_server: 9, waiting_for_indexing: 2 }))).toMatch(/9 kept by media server · 2 waiting for file-list indexing/)
+  })
+  it('shows cross-seeds next to the grabbed count, only when there are some', () => {
+    expect(runSummary(run({ cross_seeds: 4 }))).toMatch(/^340 torrents seen · 300 grabbed by Sonarr\/Radarr · 4 cross-seeds · /)
+    expect(runSummary(run({ cross_seeds: 1 }))).toMatch(/· 1 cross-seed · /)
+    expect(runSummary(run({}))).not.toMatch(/cross-seed/)
   })
 })
 
@@ -106,5 +111,14 @@ describe('group labels', () => {
     expect(EVENT_LABEL.group_aborted).toBe('Group stopped')
     expect(shortGroup('g-7f3a91c2e4')).toBe('g-7f3a91…')
     expect(shortGroup('g-1')).toBe('g-1')
+  })
+})
+
+describe('unread clients and unusable file lists', () => {
+  it('labels both reasons as warnings', () => {
+    expect(REASON_LABEL.unread_client_data_kept).toBe('Data kept: an unread client may use it')
+    expect(REASON_LABEL.file_list_unusable).toBe('File list unusable: data never deleted')
+    expect(reasonTone('unread_client_data_kept')).toBe('warn')
+    expect(reasonTone('file_list_unusable')).toBe('warn')
   })
 })

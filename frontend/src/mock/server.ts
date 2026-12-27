@@ -85,7 +85,7 @@ function fakeTest(url: string, kind: string, secret: string | null | undefined) 
 function startRun(trigger: Run['trigger'], dry_run: boolean): Run {
   if (runningRun) throw conflict('a run is already in progress')
   const id = Math.max(...fx.runs.map((r) => r.id)) + 1
-  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0 } }
+  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0 } }
   fx.runs.unshift(run)
   runningRun = run
   audit({ event: 'run_started', run_id: id, actor: trigger === 'scheduled' ? 'scheduler' : `user:${auth.username}`, result: null, message: `${trigger} run started (${run.mode}${dry_run ? ', dry run' : ''})` })
@@ -135,7 +135,7 @@ function finishRun(run: Run) {
     }
   }
   const sup = fx.candidates.filter((c) => c.status !== 'not_superseded' && c.status !== 'gone')
-  run.stats = { ...run.stats, torrents_seen: 412, arr_grabbed: 377, superseded: sup.length, eligible: fx.candidates.filter((c) => ['eligible', 'pending_approval'].includes(c.status)).length, waiting: fx.candidates.filter((c) => c.status === 'waiting').length, actions_planned: ok, actions_ok: ok, actions_dry_run: run.dry_run ? 6 : 0, bytes_freed: freed, bytes_reclaimable: sup.reduce((s, c) => s + c.reclaimable_bytes, 0), evaluated: true, kept_by_media_server: keptByMedia(), waiting_for_indexing: fx.candidates.filter(isHeld).length }
+  run.stats = { ...run.stats, torrents_seen: 412, arr_grabbed: 377, superseded: sup.length, eligible: fx.candidates.filter((c) => ['eligible', 'pending_approval'].includes(c.status)).length, waiting: fx.candidates.filter((c) => c.status === 'waiting').length, actions_planned: ok, actions_ok: ok, actions_dry_run: run.dry_run ? 6 : 0, bytes_freed: freed, bytes_reclaimable: sup.reduce((s, c) => s + c.reclaimable_bytes, 0), evaluated: true, cross_seeds: fx.candidates.filter((c) => c.is_cross_seed).length, kept_by_media_server: keptByMedia(), waiting_for_indexing: fx.candidates.filter(isHeld).length }
   run.status = 'succeeded'
   run.finished_at = nowIso()
   runningRun = null

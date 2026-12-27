@@ -89,6 +89,10 @@ interface Seed {
   parents?: { name: string; present: boolean; superseded: boolean; id?: number }[]
   /** candidate id of a torrent with the same data (same client); removed together (X9) */
   groupWith?: number
+  /** SPEC 6.4b: a disabled and a removed client may use the same files (data kept) */
+  unread?: boolean
+  /** SPEC 4.4: the client gave no usable file list (data never deleted) */
+  noFileList?: boolean
 }
 
 const seeds: Seed[] = [
@@ -144,6 +148,11 @@ seeds.push(
   { name: 'Long.Shore.S01E02.720p.HDTV.x264-XSEED', status: 'eligible', decision: 'eligible', client: 2, instance: 1, rule: 1, size: 1.2 * GB, supersededH: 600, seedH: 1500, ratio: 0.8, tracker: 'tracker.public.example', media: [{ title: ep('Long Shore', 1, 2, 'Tidewater'), type: 'episode' }], reasons: [{ code: 'superseded_cross_seed', message: 'cross-seed of 1 superseded torrent(s): Long.Shore.S01E02.720p.HDTV.x264-GRP' }, { code: 'eligible', message: "All safety checks of rule 'Default' passed; action: remove_with_data" }], parents: [{ name: 'Long.Shore.S01E02.720p.HDTV.x264-GRP', present: false, superseded: true }] },
   { name: 'Dust.and.Copper.S01E01.1080p.WEB.h264-XSEED', status: 'not_superseded', decision: 'keep', client: 2, instance: 1, rule: 1, size: 1.9 * GB, supersededH: 260, seedH: 700, ratio: 1.0, tracker: 'tracker.public.example', media: [{ title: ep('Dust and Copper', 1, 1, 'Ore'), type: 'episode' }], reasons: [{ code: 'cross_seed_parent_not_superseded', message: 'original Dust.and.Copper.S01E01.1080p.WEB.h264-GRP is not superseded: still_current' }], parents: [{ name: 'Dust.and.Copper.S01E01.1080p.WEB.h264-GRP', present: true, superseded: false, id: 14 }] },
 )
+seeds.push(
+  // ids 33-34: data kept for an unread client (SPEC 6.4b) and for an unusable file list (SPEC 4.4)
+  { name: 'Copper.Line.2018.1080p.BluRay.x264-GRP', status: 'eligible', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 8.3 * GB, supersededH: 420, seedH: 1200, ratio: 1.5, tracker: 'tracker.public.example', media: [{ title: 'Copper Line (2018)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 50 d >= 14 d' }, { code: 'unread_client_data_kept', message: 'data may be used by 1 torrent(s) in Transmission (disabled, last seen Dec 20, 2026); removed without data' }], unread: true },
+  { name: 'Pale.Orchard.2015.720p.WEB-DL.DD5.1.H264-GRP', status: 'eligible', decision: 'eligible', client: 2, instance: 3, rule: 1, size: 3.4 * GB, supersededH: 380, seedH: 1100, ratio: 1.2, tracker: 'tracker.public.example', media: [{ title: 'Pale Orchard (2015)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 45 d >= 14 d' }, { code: 'file_list_unusable', message: 'file list unusable (file 3 has no name); removed without data' }], noFileList: true },
+)
 
 const inClient = (st: string) => st !== 'gone' && st !== 'done'
 const ruleAction = (id: number) => rules.find((r) => r.id === id)!.action
@@ -161,7 +170,7 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
   let action = ruleAction(s.rule)
   if (s.shares && action === 'remove_with_data') action = 'remove_keep_data'
   // A possible linked copy keeps its data while cross_seeds_use_hardlinks is off (the default).
-  const deleteData = action === 'remove_with_data' && !s.linked
+  const deleteData = action === 'remove_with_data' && !s.linked && !s.unread && !s.noFileList
   const supAt = iso(s.supersededH * H)
   const media: Media[] = s.media.map((m, j) => ({
     instance_id: s.instance,
@@ -184,6 +193,7 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
   const torrent: Torrent = {
     is_cross_seed: parents.length > 0,
     cross_seed_parents: parents,
+    file_list_problem: s.noFileList ? 'file 3 has no name' : null,
     hash: h,
     name: s.name,
     client_id: s.client,
@@ -241,6 +251,12 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     is_cross_seed: parents.length > 0,
     cross_seed_parents: parents,
     data_group: [],
+    shares_data_with_unread_clients: s.unread
+      ? [
+          { client_id: 3, client_name: 'Transmission', hash: hash(9700 + id), name: s.name.replace('-GRP', '-ALT'), reason: 'disabled' },
+          { client_id: -4, client_name: 'Old Deluge', hash: hash(9750 + id), name: s.name, reason: 'removed' },
+        ]
+      : [],
     reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,
     approval_revoked: s.revoked ? { at: iso(0.4 * H), from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
     action_tag: action === 'tag' ? rule.action_tag : null,
@@ -299,6 +315,7 @@ for (const [i, name, title] of [
     is_cross_seed: i === 3,
     cross_seed_parents: i === 3 ? [{ client_id: 1, client_name: 'Deluge', hash: hash(9501), name: 'Signal.Harbor.2003.1080p.BluRay.x264-GRP', present: true, superseded: false }] : [],
     arr_instance_ids: i === 3 ? [] : torrents[0].arr_instance_ids,
+    file_list_problem: i === 2 ? 'the file list is not a list' : null,
     headline_reason: 'still_in_media_server',
     reasons: [{ code: 'still_in_media_server', message: msg }],
     superseded: false,
@@ -347,7 +364,7 @@ export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
     finished_at: iso(started - 42_000),
     error: status === 'failed' ? 'Database is locked' : null,
     failures: status === 'partial' ? [PARTIAL_FAILURES[partialAt]] : [],
-    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
+    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
   }
 })
 
