@@ -111,11 +111,13 @@ def test_a_cross_seed_child_with_an_unknown_size_is_not_proven() -> None:
     assert [p.key for p in x.cross_seed_parents] == [(1, A)]  # the parent is still shown
 
 
-@pytest.mark.parametrize("a_sizes", [(None,), (None, 3 * GB)])
+@pytest.mark.parametrize("a_sizes", [(None,), None, (None, 3 * GB)])
 def test_a_parent_proves_nothing_through_an_unknown_size(a_sizes) -> None:
-    """A's E1 has size None: X (E1, 2 GB) cannot be proven through it, not even by A's name + total size."""
+    """A's E1 has size None (single-file parent; a list without sizes; a pack): X (E1, 2 GB) cannot be proven
+    through it, not even by A's torrent name + total size: no field independently confirms that the total is the
+    file's size for every client, so the default is not proving."""
     w = base()
-    files = (E1,) if len(a_sizes) == 1 else (E1, "Show.S01E01.sample.mkv")
+    files = (E1, "Show.S01E01.sample.mkv") if a_sizes is not None and len(a_sizes) == 2 else (E1,)
     w.torrents[1] = [
         dataclasses.replace(t, files=files, file_sizes=a_sizes) if t.hash == A else t for t in w.torrents[1]
     ]
