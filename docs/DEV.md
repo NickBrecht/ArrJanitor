@@ -89,6 +89,6 @@ Planned CLI, see SPEC section 9: `uv run python -m arrjanitor_mocks --scenario <
 | `uv run pytest -q` | phase 0: 17 passed; M1/M2 API: `uv run pytest -q tests/api` 61 passed (1 Starlette deprecation warning) |
 | `uv run ruff check .` / `ruff format --check .` | clean |
 | `uv run python scripts/export_openapi.py --check` | up to date |
-| `uv run python -m arrjanitor` + `curl /api/v1/health` | `{"status":"ok","version":"2.0.0-rc.2"}` (DISPLAY_VERSION; package version 2.0.0rc2) |
+| `uv run python -m arrjanitor` + `curl /api/v1/health` | `{"status":"ok","version":"2.0.0-rc.3"}` (DISPLAY_VERSION; package version 2.0.0rc3) |
 | same with `ARRJANITOR_STATIC_DIR=../frontend/dist`, `curl /` and `/rules` | index.html served (SPA fallback) |
 | `npm install`, `npm run gen:api`, `npm run build`, `npm run lint` | OK, 218 kB JS bundle, lint clean |

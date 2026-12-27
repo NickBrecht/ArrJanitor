@@ -1,6 +1,6 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.0.0-rc.2, 2026-12-27. This document is the source of requirements for ArrJanitor v2; user-visible changes
+Status: 2.0.0-rc.3, 2026-12-27. This document is the source of requirements for ArrJanitor v2; user-visible changes
 are listed in `CHANGELOG.md`.
 This document plus the committed code it points to is the contract. Where code and prose disagree, the
 **code in `backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the
@@ -98,6 +98,24 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 **Migration policy (from 2.0.0-rc.1).**
 - Alembic revisions in `db/migrations/versions/` (0001-0009 today), applied forward to head at every start,
   in one transaction per revision. The pre-migration copy above is made only when an existing database is behind.
+  Before 2.0.0-rc.3 the "one transaction" did not hold (Python's sqlite3 runs DDL outside the transaction); from
+  rc.3 the migration engine (only that engine, never the serving one) uses the pysqlite recipe
+  (`isolation_level = None`, `BEGIN IMMEDIATE` on begin) with `transaction_per_migration`, so a revision and its
+  version bump commit together or not at all (`db/recovery.py`).
+- **Interrupted migrations (2.0.0-rc.3).** After the verified backup and before the first step,
+  `arrjanitor.db.migrating` (JSON: from, to, backup, attempt, aside) is written atomically next to the database and
+  removed after the last step. At start, before the server listens and while it holds `flock` on
+  `arrjanitor.db.lock` (a separate file: the database file safety rules above still hold): a marker, or a database at a revision
+  older than head that already has tables, columns or indexes only later revisions create (left by rc.2), is
+  recovered: the backup must pass `integrity_check`, be at the marker's revision (without a marker: the newest clean
+  backup of the database's revision or an older one), hold nothing of later revisions, and have the same highest
+  run and audit ids and the same settings / admin account / sources / rules (row count and last change) as the
+  database; the database is copied aside once (`arrjanitor.db.failed-<UTC>`), the backup is copied into it with the
+  online backup API, and the migration runs once more. A marker with the database already at head is removed. Any
+  refusal leaves the database unchanged and exits with code 4 (`EXIT_RESTORE_NEEDED`) and manual steps;
+  `arrjanitor restore-backup [FILE] [--force]` lists and restores backups while the server is stopped;
+  `reset-password` refuses while a marker exists. Tests: `tests/api/test_migration_recovery.py`,
+  `tests/api/test_restore_backup_cli.py`.
 - A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
   deleted; every schema change is a new revision on top of head. One head only (no branches).
 - No downgrades: the app never runs `alembic downgrade`, and revisions need no working `downgrade()`. Going back
@@ -1014,7 +1032,9 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   background scheduler off, used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals + `localhost`; 8.6). Container entrypoint: `PUID` (99),
   `PGID` (100), `UMASK` (022), `TZ` (affects log timestamps only).
 - `/config` layout: `arrjanitor.db` (+ `-wal`, `-shm`), `backups/` (pre-migration copies), `logs/arrjanitor.log`
-  (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup). All owner-only (8.8).
+  (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup), `arrjanitor.db.lock` (server lock),
+  `arrjanitor.db.migrating` (only while a migration runs or after one stopped), `arrjanitor.db.failed-<UTC>` (the
+  database as an interrupted migration left it, kept by recovery or `restore-backup`). All owner-only (8.8).
 - Build: `[build-system]` pins `hatchling==1.33.0`; `[tool.uv] build-constraint-dependencies` pins it and its
   dependencies (recorded in `uv.lock`), so `uv sync --frozen` image builds are reproducible (security F9).
 - Image: multi-stage; `node:26` builds `frontend/dist` -> copied to `arrjanitor/web/static`; runtime

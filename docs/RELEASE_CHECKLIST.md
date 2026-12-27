@@ -1,4 +1,14 @@
-# Release checklist: 2.0.0-rc.2 (and 2.0.0-rc.1 below)
+# Release checklist: 2.0.0-rc.3 (2.0.0-rc.2 and 2.0.0-rc.1 below)
+
+## 2.0.0-rc.3 additions
+
+| Item | Status | Notes |
+|---|---|---|
+| Version 2.0.0-rc.3 everywhere | done | `tests/api/test_version.py`. No migration (head stays 0009). |
+| Transactional migrations | done | Migration engine only (`recovery.upgrade`, Alembic CLI in `env.py`); the serving engine is unchanged. `tests/api/test_migration_recovery.py`: failure between DDL statements, disk full (`max_page_count`), kill -9 in a child process, one commit per revision. |
+| Interrupted-migration recovery | partial | Marker, automatic restore with one retry, rc.2 half-migrated databases, refusals with exit code 4, `restore-backup`: `tests/api/test_migration_recovery.py`, `tests/api/test_restore_backup_cli.py`. Open: an image hostile case that stops a migration in the middle every time (not by kill timing), from rc.1 and from an rc.2-shaped half-migrated `/config`, checking exit code 4 under `--restart unless-stopped` and `restore-backup` in a second container. |
+| Upgrade paths unchanged | open | `docker/dev/upgrade-world-test.sh` and `upgrade-test.sh` from `rc1-6a5b552` / `2.0.0-rc.1` (0006 -> 0009) and from `2.0.0-rc.2` (0009, no migration) to the rc.3 image. |
+| Free space guidance | done | Three times the database size (install guide, CHANGELOG). |
 
 ## 2.0.0-rc.2 additions
 

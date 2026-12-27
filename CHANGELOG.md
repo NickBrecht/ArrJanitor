@@ -4,6 +4,50 @@ Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`); the
 equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in `docs/SPEC.md` section 8 ("API
 stability"), the database migration policy in section 3.
 
+## 2.0.0-rc.3 - 2026-12-27
+
+No database migration: a 2.0.0-rc.2 database (revision 0009) starts as it is; a 2.0.0-rc.1 database (0006) migrates
+to 0009 as with rc.2.
+
+### Fixed
+
+- A database migration that stops half way (the disk fills up during the migration, or the container is killed in
+  that second) no longer leaves a database that does not start (`duplicate column name` / `table ... already exists`).
+  Every migration step now commits together with its version number or not at all. While a migration runs,
+  `/config/arrjanitor.db.migrating` names the verified backup made just before it; if the next start finds that
+  file, it keeps the database aside as `arrjanitor.db.failed-<UTC time>`, restores the backup into it and runs the
+  migration once more. A database that 2.0.0-rc.2 left half-migrated is recovered the same way from the clean backup
+  in the backups folder.
+
+### Added
+
+- `arrjanitor restore-backup [FILE] [--force]`: lists the backups (each checked by SQLite) or restores one while the
+  app is stopped, keeping the current database aside (`docs/user/install.md`, "Upgrading").
+- Exit code 4 when an interrupted migration cannot be recovered automatically (missing or damaged backup, history or
+  settings changed since the backup, the second attempt failed too, no space for the copy kept aside, another
+  container using the same `/config`); the database is left as it is and the log gives the steps. Exit code 3 stays
+  "startup failed" for other reasons.
+- The app holds a lock on `/config/arrjanitor.db.lock` while it runs; `restore-backup` refuses while it is held.
+
+### Changed
+
+- `reset-password` refuses while a migration marker exists (a migration is running or did not finish).
+- Free space to have before an upgrade: three times the database size (was twice): backup, migration, and the copy
+  kept aside if a migration has to be recovered.
+
+### Known limits
+
+- The automatic restore never discards changes: when the database has runs, Activity entries, settings, sources,
+  rules or a password changed after the backup, it stops with exit code 4. `restore-backup --force` then restores
+  anyway and those changes are lost (they stay in the `.failed-` copy).
+- With a Docker restart policy (`--restart unless-stopped`), exit code 4 makes Docker restart the container again and
+  again; each start stops the same way and changes nothing. Stop the container before `restore-backup`.
+- On a file system without `flock` (some network shares) the check for a second container on the same `/config` is
+  skipped with a warning in the log. Two containers on one `/config` folder are not supported.
+- A database half-migrated by 2.0.0-rc.2 one step after its only clean backup (0006 -> 0007 committed, then 0008
+  stopped) is restored from the 0006 backup; nothing is lost because such a database never started, and the history
+  and settings checks above still apply.
+
 ## 2.0.0-rc.2 - 2026-12-27
 
 ### Added
@@ -69,7 +113,7 @@ stability"), the database migration policy in section 3.
   killed in that second) leaves a database that does not start again (`duplicate column name` / `table ... already
   exists` in the log). Have free space of at least twice the database size before upgrading; if it happens, restore
   the pre-upgrade backup from the backups folder (`docs/user/install.md`, "Going back to an older version") and start
-  again. A fix is planned after 2.0.0-rc.2.
+  again. Fixed in 2.0.0-rc.3.
 
 
 ## 2.0.0-rc.1 - 2026-12-27
