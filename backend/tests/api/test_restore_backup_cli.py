@@ -140,3 +140,60 @@ def test_changed_settings_need_force(cfg, capsys) -> None:
     err = capsys.readouterr().err
     assert "settings changed after" in err and "add --force" in err and asides(db) == []
     assert cli.main(["restore-backup", str(b), "--force"]) == 0
+
+
+def _seed_defaults(db: Path) -> None:
+    from arrjanitor.db.session import make_sessionmaker
+    from arrjanitor.services.bootstrap import seed_defaults
+
+    eng = make_engine(db)
+    with make_sessionmaker(eng)() as s:
+        seed_defaults(s)
+    eng.dispose()
+
+
+def test_pre_migration_backup_after_a_completed_upgrade_needs_no_force(cfg, capsys) -> None:
+    """R3-2: the first start of the new version adds its new settings with their defaults; that is no change."""
+    db, bdir = cfg
+    old_db(db)
+    _seed_defaults(db)  # as the old version left it, without a setting it did not have
+    con = sqlite3.connect(db)
+    con.execute("delete from settings where key = 'clean_cross_seeds'")
+    con.commit()
+    con.close()
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    (b,) = sorted(bdir.glob("arrjanitor-0006-*.db"))
+    bk = sqlite3.connect(b)
+    has_new_key = bk.execute("select count(*) from settings where key = 'clean_cross_seeds'").fetchone()[0]
+    bk.close()
+    assert has_new_key == 0
+    _seed_defaults(db)  # the new version's first start
+    assert cli.main(["restore-backup", str(b)]) == 0, capsys.readouterr().err
+    assert state(db)[0] == "0006"
+
+
+@pytest.mark.parametrize("change", ["new_key_not_default", "old_key_value", "unknown_key"])
+def test_user_changed_settings_still_need_force(cfg, capsys, change) -> None:
+    db, bdir = cfg
+    old_db(db)
+    _seed_defaults(db)
+    con = sqlite3.connect(db)
+    con.execute("delete from settings where key = 'clean_cross_seeds'")
+    con.commit()
+    con.close()
+    b = bdir / "arrjanitor-0006-20200101T000000Z.db"
+    eng = make_engine(db)
+    backup_database(eng, b)
+    eng.dispose()
+    _seed_defaults(db)
+    con = sqlite3.connect(db)
+    if change == "new_key_not_default":
+        con.execute("update settings set value = 'true' where key = 'clean_cross_seeds'")
+    elif change == "old_key_value":
+        con.execute("update settings set value = '7' where key = 'max_actions_per_run'")  # same updated_at
+    else:
+        con.execute("insert into settings (key, value, updated_at) values ('zz_other', '1', '2026-01-01')")
+    con.commit()
+    con.close()
+    assert cli.main(["restore-backup", str(b)]) == 1
+    assert "settings changed after" in capsys.readouterr().err and asides(db) == []

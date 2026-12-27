@@ -148,8 +148,9 @@ def backup_database(engine: Engine, target: Path) -> None:
 def migrate(engine: Engine, backup_dir: Path | None = None) -> str | None:
     """Integrity check, then upgrade to head. If the DB already has a revision older than head, back it up to
     backup_dir first (verified) and write the migration marker; every migration step commits with its version bump
-    (recovery.py). A marker left by an interrupted migration, or a database that earlier versions left
-    half-migrated, is recovered from the verified backup first (``recovery.recover``). The engine's pool is
+    (recovery.py). A marker left by an interrupted migration is looked at first (``recovery.recover``): a
+    consistent database just migrates on from the last committed step; only a database holding objects of a later
+    revision (earlier versions' half migrations) is restored from the verified backup. The engine's pool is
     disposed at the end: the caller serves from a fresh engine."""
     from . import recovery
 
@@ -164,8 +165,12 @@ def migrate(engine: Engine, backup_dir: Path | None = None) -> str | None:
         with engine.connect() as conn:
             current = MigrationContext.configure(conn).get_current_revision()
         engine.dispose()
+        attempt = 1
         if db_path is not None and recovery.needs_recovery(db_path, head):
-            return recovery.recover(db_path, current, head, backup_dir)
+            outcome = recovery.recover(db_path, current, head, backup_dir)
+            if not isinstance(outcome, recovery.Resume):
+                return outcome
+            attempt = outcome.attempt
         if current != head:
             marked = False
             if current is not None and backup_dir is not None:
@@ -174,7 +179,14 @@ def migrate(engine: Engine, backup_dir: Path | None = None) -> str | None:
                 backup_database(engine, target)
                 log.info("database backed up to %s before migration (integrity_check ok)", target)
                 if db_path is not None and _known(script, current):
-                    marker = recovery.Marker(current, str(head), str(target), 1, datetime.now(UTC).isoformat())
+                    marker = recovery.Marker(
+                        current,
+                        str(head),
+                        str(target),
+                        attempt,
+                        datetime.now(UTC).isoformat(),
+                        activity=recovery.live_state(db_path)[2],
+                    )
                     recovery.write_marker(db_path, marker)
                     marked = True
             engine.dispose()
@@ -187,8 +199,8 @@ def migrate(engine: Engine, backup_dir: Path | None = None) -> str | None:
                 if marked:
                     log.error(
                         "migration %s -> %s failed (%s: %s); every step is one transaction, so the database is at "
-                        "the last step that completed. The next start restores the verified backup %s and retries "
-                        "once",
+                        "the last step that completed and nothing needs restoring (the verified backup %s stays). "
+                        "The next start migrates on from there",
                         current,
                         head,
                         exc.__class__.__name__,

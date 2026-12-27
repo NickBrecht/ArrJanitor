@@ -103,18 +103,25 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
   (`isolation_level = None`, `BEGIN IMMEDIATE` on begin) with `transaction_per_migration`, so a revision and its
   version bump commit together or not at all (`db/recovery.py`).
 - **Interrupted migrations (2.0.0-rc.3).** After the verified backup and before the first step,
-  `arrjanitor.db.migrating` (JSON: from, to, backup, attempt, aside) is written atomically next to the database and
-  removed after the last step. At start, before the server listens and while it holds `flock` on
-  `arrjanitor.db.lock` (a separate file: the database file safety rules above still hold): a marker, or a database at a revision
-  older than head that already has tables, columns or indexes only later revisions create (left by rc.2), is
-  recovered: the backup must pass `integrity_check`, be at the marker's revision (without a marker: the newest clean
-  backup of the database's revision or an older one), hold nothing of later revisions, and have the same highest
-  run and audit ids and the same settings / admin account / sources / rules (row count and last change) as the
-  database; the database is copied aside once (`arrjanitor.db.failed-<UTC>`), the backup is copied into it with the
-  online backup API, and the migration runs once more. A marker with the database already at head is removed. Any
-  refusal leaves the database unchanged and exits with code 4 (`EXIT_RESTORE_NEEDED`) and manual steps;
-  `arrjanitor restore-backup [FILE] [--force]` lists and restores backups while the server is stopped;
-  `reset-password` refuses while a marker exists. Tests: `tests/api/test_migration_recovery.py`,
+  `arrjanitor.db.migrating` (JSON: from, to, backup, attempt, aside, activity = highest run and audit ids) is
+  written atomically next to the database and removed after the last step; a leftover `.migrating.tmp` is deleted
+  at start. At start, before the server listens and while it holds `flock` on `arrjanitor.db.lock` (a separate
+  file: the database file safety rules above still hold):
+  - A **consistent** database (integrity ok, no table, column or index that only a later revision creates) is never
+    restored, whatever the marker says (also empty, unreadable, or left by a hand rollback): the marker is renamed
+    to `arrjanitor.db.stale-marker-<UTC>` and the start goes on (at head: nothing to do; behind: backup and
+    migrate). Exception, the loop guard: a marker with `attempt` 2 and the same run/audit ids as the database stops
+    with exit code 4 and the advice to delete the marker, not to restore.
+  - A database at a revision older than head that holds objects of later revisions (left by rc.2, or a step that
+    ran outside a transaction) is restored: the backup (the marker's; without a readable marker the newest clean
+    backup of the database's revision or an older one) must pass `integrity_check`, be at that revision, hold
+    nothing of later revisions, have the same highest run and audit ids, the same admin account / sources / rules
+    (row count and last change), and every setting of the backup unchanged (a setting only the database has counts
+    only if it differs from its built-in default); the database is copied aside once (`arrjanitor.db.failed-<UTC>`),
+    the backup is copied into it with the online backup API, and the migration runs once more.
+  Any refusal leaves the database unchanged and exits with code 4 (`EXIT_RESTORE_NEEDED`) and manual steps;
+  `arrjanitor restore-backup [FILE] [--force]` lists and restores backups while the server is stopped (same checks
+  without `--force`); `reset-password` refuses while a marker exists. Tests: `tests/api/test_migration_recovery.py`,
   `tests/api/test_restore_backup_cli.py`.
 - A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
   deleted; every schema change is a new revision on top of head. One head only (no branches).
@@ -1033,8 +1040,9 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   `PGID` (100), `UMASK` (022), `TZ` (affects log timestamps only).
 - `/config` layout: `arrjanitor.db` (+ `-wal`, `-shm`), `backups/` (pre-migration copies), `logs/arrjanitor.log`
   (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup), `arrjanitor.db.lock` (server lock),
-  `arrjanitor.db.migrating` (only while a migration runs or after one stopped), `arrjanitor.db.failed-<UTC>` (the
-  database as an interrupted migration left it, kept by recovery or `restore-backup`). All owner-only (8.8).
+  `arrjanitor.db.migrating` (only while a migration runs or after one stopped), `arrjanitor.db.stale-marker-<UTC>`
+  (a marker that needed no restore, for the log), `arrjanitor.db.failed-<UTC>` (the database as an interrupted
+  migration left it, kept by recovery or `restore-backup`). All owner-only (8.8).
 - Build: `[build-system]` pins `hatchling==1.33.0`; `[tool.uv] build-constraint-dependencies` pins it and its
   dependencies (recorded in `uv.lock`), so `uv sync --frozen` image builds are reproducible (security F9).
 - Image: multi-stage; `node:26` builds `frontend/dist` -> copied to `arrjanitor/web/static`; runtime

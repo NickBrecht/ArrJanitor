@@ -11,20 +11,28 @@ failed with "duplicate column name" / "table ... already exists" although ``inte
    On Python 3.13 ``Connection.autocommit`` stays at its default (``LEGACY_TRANSACTION_CONTROL``), where
    ``isolation_level`` governs; ``None`` there means "the library never begins or commits on its own".
 2. **Marker.** Before the first migration step, after the verified backup, ``arrjanitor.db.migrating`` (JSON:
-   from, to, backup, attempt, started_at, reason) is written atomically next to the database; it is removed after
-   the last step committed. A marker at startup means "a migration started and did not finish".
-3. **Automatic restore** (marker present): the named backup is verified again (integrity_check, revision equal to
+   from, to, backup, attempt, started_at, reason, aside, activity) is written atomically next to the database; it
+   is removed after the last step committed. A marker at startup means "a migration started and did not finish".
+3. **A consistent database is never restored.** With transactional DDL an interrupted migration leaves the database
+   at the last step that committed: integrity_check ok (``session.check_database`` runs first) and no table, column
+   or index of a later revision. Such a database with a marker (also an empty or unreadable one, or one left by a
+   hand rollback) gets no restore and no refusal: the marker is renamed to ``arrjanitor.db.stale-marker-<UTC>`` for
+   the log and the start goes on as usual (at head: nothing to do; behind: backup and migrate). Only a failure
+   twice in a row at the same history (``attempt`` 2, same highest run/audit ids as recorded in the marker) stops
+   with ``EXIT_RESTORE_NEEDED``, so a Docker restart loop does not make one backup per start.
+3a. **Automatic restore** (only when the database holds objects of a later revision than its own, i.e. it is not
+   consistent; with a readable marker): the named backup is verified again (integrity_check, revision equal to
    the marker's ``from``, no objects of later revisions, no runs/audit entries newer than the database's, the
    same settings, admin account, sources and rules), the current database is copied aside once to
    ``arrjanitor.db.failed-<UTC>`` (recorded in the marker), the backup is copied INTO the live database
    with SQLite's online backup API (one write transaction: a second process sees the old or the restored content,
-   never a mix; the live -wal/-shm stay SQLite's), then the migration is retried once (``attempt`` 2). A second
-   failure, a missing or bad backup, or a busy server lock stops startup with ``EXIT_RESTORE_NEEDED`` and manual
-   steps; the database is left as it is. A marker found while the database is already at head (only its removal
-   was lost) is removed without restoring anything.
-4. **Databases half-migrated by earlier builds** (no marker): the schema holds tables/columns/indexes that only
-   later revisions create. The same restore runs when a verified backup OF THAT REVISION exists (half-migrated
-   copies, which earlier builds made at every failed start, are skipped by the "no later objects" check).
+   never a mix; the live -wal/-shm stay SQLite's), then the migration is retried once (``attempt`` 2). A missing
+   or bad backup, newer history, or a busy server lock stops startup with ``EXIT_RESTORE_NEEDED`` and manual
+   steps; the database is left as it is.
+4. **Databases half-migrated by earlier builds** (no marker, or a marker that cannot be read): the schema holds
+   tables/columns/indexes that only later revisions create. The same restore runs when a verified backup of that
+   revision or an older one exists (half-migrated copies, which earlier builds made at every failed start, are
+   skipped by the "no later objects" check). An unreadable marker is never the reason for a restore.
 
 Nothing here opens the live database by path with anything but SQLite (the POSIX-lock rule in session.py). The
 marker and the server lock are separate files.
@@ -105,23 +113,62 @@ class Marker:
     started_at: str
     reason: str = "migration"
     aside: str = ""  # the copy of the database taken before the first restore attempt (one copy per marker)
+    activity: tuple[int, int] | None = None  # highest (run id, audit id) when written; None in early rc.3 markers
 
 
 def marker_path(db_path: Path) -> Path:
     return db_path.with_name(db_path.name + MARKER_SUFFIX)
 
 
-def read_marker(db_path: Path) -> Marker | None:
+def _parse_marker(text: str) -> Marker:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise TypeError("not a JSON object")
+    m = Marker(**{k: data[k] for k in Marker.__dataclass_fields__ if k in data})
+    if not isinstance(m.attempt, int) or not all(isinstance(v, str) for v in (m.from_rev, m.to_rev, m.backup)):
+        raise TypeError("unexpected field types")
+    act = m.activity
+    if act is not None:
+        if not (isinstance(act, list | tuple) and len(act) == 2 and all(isinstance(v, int) for v in act)):
+            raise TypeError("unexpected activity")
+        m = replace(m, activity=(act[0], act[1]))
+    return m
+
+
+def load_marker(db_path: Path) -> tuple[Marker | None, str]:
+    """(marker, problem): (None, "") without a marker file; (None, reason) for a marker that cannot be read."""
     p = marker_path(db_path)
     if not p.exists():
-        return None
+        return None, ""
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return Marker(**{k: data[k] for k in Marker.__dataclass_fields__ if k in data})
+        return _parse_marker(p.read_text(encoding="utf-8")), ""
     except (OSError, ValueError, TypeError, KeyError) as exc:
-        raise RecoveryRefusedError(
-            f"the migration marker {p} cannot be read ({exc}); a migration did not finish. {_manual_steps(db_path)}"
-        ) from exc
+        return None, f"{exc.__class__.__name__}: {exc}" if str(exc) else exc.__class__.__name__
+
+
+def read_marker(db_path: Path) -> Marker | None:
+    marker, problem = load_marker(db_path)
+    if problem:
+        raise RecoveryRefusedError(f"the migration marker {marker_path(db_path)} cannot be read ({problem})")
+    return marker
+
+
+def set_marker_aside(db_path: Path) -> Path | None:
+    """Rename the marker to ``arrjanitor.db.stale-marker-<UTC>`` (kept for the log, never read again)."""
+    p = marker_path(db_path)
+    dst = db_path.with_name(f"{db_path.name}.stale-marker-{utc_stamp()}")
+    try:
+        os.replace(p, dst)
+    except FileNotFoundError:
+        return None
+    _fsync_dir(db_path.parent)
+    return dst
+
+
+def remove_marker_tmp(db_path: Path) -> None:
+    """A ``.migrating.tmp`` is only ever a marker that was not written completely: never a marker."""
+    p = marker_path(db_path)
+    p.with_name(p.name + ".tmp").unlink(missing_ok=True)
 
 
 def write_marker(db_path: Path, marker: Marker) -> None:
@@ -286,15 +333,22 @@ CONFIG_TABLES = (
     ("rule", "updated_at"),
 )
 
-ConfigState = tuple[tuple[str, int, str | None], ...]
+ConfigState = tuple[tuple, ...]
 
 
 def _config_state(con: sqlite3.Connection) -> ConfigState:
-    """(table, rows, last change) for the settings, the admin account, the sources and the rules. Run and audit ids
-    do not move when only these change, so a backup counts as "nothing newer" only when these are equal too. No
-    migration writes rows to these tables, so a pre-migration backup and the database it was taken from match."""
-    out = []
+    """Per table: ("settings", ((key, value, updated_at), ...)) and (table, rows, last change) for the admin account,
+    the sources and the rules. Run and audit ids do not move when only these change, so a backup counts as "nothing
+    newer" only when these are equal too (``config_differs``). No migration writes rows to these tables."""
+    out: list[tuple] = []
     for table, column in CONFIG_TABLES:
+        if table == "settings":
+            try:
+                rows = con.execute("select key, value, updated_at from settings").fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            out.append(("settings", tuple(sorted(tuple(None if v is None else str(v) for v in r) for r in rows))))
+            continue
         try:
             n, last = con.execute(f"select count(*), max({column}) from {table}").fetchone()  # noqa: S608
         except sqlite3.OperationalError:
@@ -303,9 +357,37 @@ def _config_state(con: sqlite3.Connection) -> ConfigState:
     return tuple(out)
 
 
+def _settings_differ(live: tuple, backup: tuple) -> bool:
+    """Every setting of the backup must be unchanged (value and time). A setting only the database has counts as a
+    change unless it holds its built-in default: the first start of a new version adds the new settings with their
+    defaults (``services.bootstrap.seed_defaults``), and losing a default loses nothing."""
+    from arrjanitor.api.schemas import SETTINGS_DEFAULTS
+
+    have = {r[0]: r[1:] for r in live}
+    old = {r[0]: r[1:] for r in backup}
+    if any(have.get(k) != v for k, v in old.items()):
+        return True
+    for k in have.keys() - old.keys():
+        if k not in SETTINGS_DEFAULTS:
+            return True
+        try:
+            if json.loads(have[k][0]) != SETTINGS_DEFAULTS[k]:
+                return True
+        except (TypeError, ValueError):
+            return True
+    return False
+
+
 def config_differs(live: ConfigState, backup: ConfigState) -> str:
-    """Names of the tables whose row count or last change differ ("" when they are the same)."""
-    return ", ".join(a[0] for a, b in zip(live, backup, strict=True) if a != b)
+    """Names of the tables with changes the backup lacks ("" when there are none)."""
+    names = []
+    for a, b in zip(live, backup, strict=True):
+        if a[0] == "settings":
+            if _settings_differ(a[1], b[1]):
+                names.append("settings")
+        elif a != b:
+            names.append(a[0])
+    return ", ".join(names)
 
 
 def live_config(db_path: Path) -> ConfigState:
@@ -519,17 +601,33 @@ def _check_restorable(db_path: Path, marker: Marker) -> BackupCheck:
     return b
 
 
-def _completed(db_path: Path, head: str) -> bool:
-    """The live database is at head with nothing of an unfinished step: the migration committed its last step and
-    only the removal of the marker was lost (each step commits with its version bump)."""
+@dataclass(frozen=True)
+class Resume:
+    """``recover`` found nothing to restore: migrate as usual; ``attempt`` goes into the new marker."""
+
+    attempt: int = 1
+
+
+def _consistency(db_path: Path) -> tuple[str | None, Signature, tuple[int, int], bool]:
+    """(revision, objects of later revisions, (run id, audit id), quick_check ok)."""
     con = sqlite3.connect(db_path, timeout=30)
     try:
         rev = _revision(con)
-        if rev != head or ahead_objects(sqlite_signature(con), rev):
-            return False
-        return [str(r[0]) for r in con.execute("pragma quick_check(5)")] == ["ok"]
+        ahead = ahead_objects(sqlite_signature(con), rev)
+        act = _activity(con)
+        ok = [str(r[0]) for r in con.execute("pragma quick_check(5)")] == ["ok"]
     finally:
         con.close()
+    return rev, ahead, act, ok
+
+
+def _failed_twice_steps(db_path: Path) -> str:
+    return (
+        "The database is consistent (every migration step is one transaction): do NOT restore a backup. What to do: "
+        "(1) stop the container; (2) free disk space if the log above says 'disk is full'; (3) delete "
+        f"{marker_path(db_path)} and start again: it backs up and migrates once more. If it fails the same way, "
+        "keep the folder as it is and report the log."
+    )
 
 
 def _manual_steps(db_path: Path) -> str:
@@ -544,15 +642,23 @@ def _manual_steps(db_path: Path) -> str:
     )
 
 
-def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | None) -> str:
-    """Called at startup by ``session.migrate`` when ``needs_recovery``. Returns head, or raises
-    RecoveryRefusedError (startup must stop with EXIT_RESTORE_NEEDED) leaving the database as it is."""
+def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | None) -> str | Resume:
+    """Called at startup by ``session.migrate`` (after ``check_database``) when ``needs_recovery``. Returns head
+    (nothing more to do), ``Resume`` (no restore: migrate as usual), or raises RecoveryRefusedError (startup must
+    stop with EXIT_RESTORE_NEEDED) leaving the database as it is."""
     if not acquire_server_lock(db_path):
         raise RecoveryRefusedError(
             f"another ArrJanitor process holds {db_path.name}{LOCK_SUFFIX}; an interrupted migration is only "
             "recovered by the only process using this config folder. Stop the other container and start again."
         )
-    marker = read_marker(db_path)
+    remove_marker_tmp(db_path)
+    marker, problem = load_marker(db_path)
+    rev, ahead, act, ok = _consistency(db_path)
+    if not ahead and ok:
+        return _consistent(db_path, rev, head, act, marker, problem)
+    if problem:
+        kept = set_marker_aside(db_path)
+        log.warning("the migration marker cannot be read (%s); ignored, kept as %s", problem, kept)
     if marker is None:
         _, sig, _ = live_state(db_path)
         ahead = ahead_objects(sig, current)
@@ -577,16 +683,6 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
         marker = Marker(good.revision, head, str(good.path), 1, datetime.now(UTC).isoformat(), reason)
         _check_restorable(db_path, marker)  # before the marker exists: a refusal here leaves no trace
         write_marker(db_path, marker)
-    elif _completed(db_path, head):
-        clear_marker(db_path)
-        log.warning(
-            "migration marker %s -> %s found, but the database is already at %s and checks ok: the migration "
-            "finished; marker removed, nothing restored",
-            marker.from_rev,
-            marker.to_rev,
-            head,
-        )
-        return head
     if marker.attempt >= 2:
         raise RecoveryRefusedError(
             f"the migration {marker.from_rev} -> {marker.to_rev} failed again after the backup {marker.backup} was "
@@ -629,7 +725,7 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
         marker.from_rev,
         aside,
     )
-    write_marker(db_path, replace(marker, attempt=2))
+    write_marker(db_path, replace(marker, attempt=2, activity=_consistency(db_path)[2]))
     try:
         upgrade(db_path)
     except Exception as exc:
@@ -643,12 +739,43 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
     return head
 
 
+def _consistent(
+    db_path: Path, rev: str | None, head: str, act: tuple[int, int], marker: Marker | None, problem: str
+) -> str | Resume:
+    """A marker next to a consistent database: nothing is restored. Returns head (at head) or Resume."""
+    if marker is not None:
+        what = f"migration marker {marker.from_rev} -> {marker.to_rev} (attempt {marker.attempt})"
+    else:
+        what = f"unreadable migration marker ({problem or 'no content'})"
+    same_history = marker is not None and marker.activity is not None and tuple(marker.activity) == act
+    if rev != head and marker is not None and marker.attempt >= 2 and same_history:
+        raise RecoveryRefusedError(
+            f"the migration {marker.from_rev} -> {marker.to_rev} failed twice in a row; it is not tried again "
+            f"automatically. The database is at revision {rev}. {_failed_twice_steps(db_path)}"
+        )
+    kept = set_marker_aside(db_path)
+    log.warning(
+        "%s found, but the database is consistent at revision %s (integrity ok, nothing of a later revision): "
+        "nothing restored; the marker is kept as %s; %s",
+        what,
+        rev,
+        kept,
+        "starting normally" if rev == head else "migrating as usual",
+    )
+    if rev == head:
+        return head
+    return Resume(marker.attempt + 1 if marker is not None and same_history else 1)
+
+
 def startup_recovery(db_path: Path, backup_dir: Path | None) -> int | None:
     """Before the server starts (``arrjanitor`` / ``serve``): take the server lock for the process lifetime and
     recover an interrupted migration. Returns an exit code to stop with, or None to start normally (the normal
     migration then runs in the app's lifespan, as before)."""
     if not acquire_server_lock(db_path):
         log.warning("another process holds %s%s; is a second ArrJanitor using this folder?", db_path, LOCK_SUFFIX)
+    else:
+        with contextlib.suppress(OSError):
+            remove_marker_tmp(db_path)
     try:
         if not needs_recovery(db_path):
             return None

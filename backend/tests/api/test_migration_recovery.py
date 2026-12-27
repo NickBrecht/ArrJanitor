@@ -195,8 +195,8 @@ def test_kill_9_between_ddl_statements_then_restart(cfg, where) -> None:
     assert rev == ("0007" if where == "ix_audit_group" else "0006")
     assert sig == expected(rev) and not recovery.ahead_objects(sig, rev)  # consistent at a completed step
     assert marker(db)["from_rev"] == "0006" and marker(db)["attempt"] == 1
-    assert migrate(make_engine(db), backup_dir=bdir) == HEAD  # restart: restore + retry
-    assert state(db)[0] == HEAD and marker(db) is None and len(asides(db)) == 1
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD  # restart: migrates on, nothing to restore
+    assert state(db)[0] == HEAD and marker(db) is None and asides(db) == []
 
 
 # ------------------------------------------------------------------------------------------ 2. marker
@@ -268,8 +268,9 @@ def test_unknown_revision_writes_no_marker(cfg) -> None:
 # ------------------------------------------------------------------------------------ 3. auto restore
 
 
-def failed_once(db: Path, bdir: Path, monkeypatch) -> None:
-    """0006 database whose migration failed in 0008: at 0007, marker attempt 1, a 0006 backup."""
+def failed_cleanly(db: Path, bdir: Path, monkeypatch) -> None:
+    """0006 database whose migration failed in 0008: consistent at 0007 (0008 rolled back), marker attempt 1, a
+    0006 backup."""
     old_db(db)
     real = alembic.op.create_index
 
@@ -282,7 +283,19 @@ def failed_once(db: Path, bdir: Path, monkeypatch) -> None:
         m.setattr(alembic.op, "create_index", boom)
         with pytest.raises(RuntimeError):
             migrate(make_engine(db), backup_dir=bdir)
-    assert state(db)[0] == "0007" and marker(db)["attempt"] == 1
+    assert state(db)[0] == "0007" and state(db)[1] == expected("0007") and marker(db)["attempt"] == 1
+
+
+def failed_once(db: Path, bdir: Path, monkeypatch) -> None:
+    """As failed_cleanly, but 0008's column and index stayed (what a step outside a transaction leaves): the only
+    state in which a backup is restored automatically."""
+    failed_cleanly(db, bdir, monkeypatch)
+    con = sqlite3.connect(db)
+    con.execute('alter table audit_log add column "group" varchar(80)')
+    con.execute('create index ix_audit_group on audit_log ("group")')
+    con.commit()
+    con.close()
+    assert recovery.ahead_objects(state(db)[1], "0007")
 
 
 def test_marker_restores_the_backup_and_retries_once(cfg, monkeypatch, caplog) -> None:
@@ -311,7 +324,7 @@ def test_second_failure_refuses_and_never_loops(cfg, monkeypatch) -> None:
     before = state(db)
     with pytest.raises(recovery.RecoveryRefusedError, match="not tried again") as exc:
         migrate(make_engine(db), backup_dir=bdir)
-    assert "restore-backup" in str(exc.value)
+    assert "do NOT restore" in str(exc.value) and recovery.marker_path(db).name in str(exc.value)
     assert state(db) == before and len(asides(db)) == 1  # nothing restored the second time
 
 
@@ -440,6 +453,7 @@ def test_readers_see_the_old_or_the_restored_database_never_a_mix(cfg, monkeypat
                     con.execute("rollback")
         con.close()
 
+    before = state(db)
     t = threading.Thread(target=reader)
     t.start()
     try:
@@ -448,7 +462,7 @@ def test_readers_see_the_old_or_the_restored_database_never_a_mix(cfg, monkeypat
         stop.set()
         t.join()
     assert not [e for e in errors if "locked" not in str(e) and "busy" not in str(e)], errors
-    allowed = {(r, expected(r)) for r in recovery.expected_schemas()[0]}
+    allowed = {(r, expected(r)) for r in recovery.expected_schemas()[0]} | {before[:2]}
     assert seen and seen <= allowed, seen - allowed  # every view is one complete revision
     assert old_sig and new_sig
 
@@ -539,6 +553,117 @@ def test_marker_left_after_a_finished_migration_restores_nothing(cfg) -> None:
     assert con.execute("select value from settings where key = 'k0'").fetchone()[0] == '"changed"'
     con.close()
     assert marker(db) is None and asides(db) == []
+
+
+def stale_markers(db: Path) -> list[Path]:
+    return sorted(db.parent.glob(db.name + ".stale-marker-*"))
+
+
+def digest(db: Path) -> list:
+    con = sqlite3.connect(db)
+    try:
+        return [(t, sorted(con.execute(f'select * from "{t}"').fetchall(), key=repr))  # noqa: S608
+                for (t,) in con.execute("select name from sqlite_master where type='table' order by name")]  # fmt: skip
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("content", ["", "{not json", "[1, 2]", '{"from_rev": "0006"}', '{"attempt": "x"}', "\x00\xff"])
+@pytest.mark.parametrize("at", ["head", "0006"])
+def test_unreadable_marker_on_a_consistent_database_never_restores_or_blocks(cfg, content, at) -> None:
+    """R3-1 (a): an empty or garbage marker is no reason to stop or to restore; it is kept aside for the log."""
+    db, bdir = cfg
+    old_db(db)
+    if at == "head":
+        assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    else:  # a backup exists that a restore could have used
+        eng = make_engine(db)
+        backup_database(eng, bdir / "arrjanitor-0006-20200101T000000Z.db")
+        eng.dispose()
+    before = digest(db)
+    recovery.marker_path(db).write_text(content, encoding="utf-8", errors="surrogateescape")
+    assert recovery.needs_recovery(db, HEAD)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert marker(db) is None and asides(db) == [] and len(stale_markers(db)) == 1
+    assert state(db)[0] == HEAD
+    if at == "head":
+        assert digest(db) == before  # not touched at all
+    else:
+        assert state(db)[2] == ["k0", "k1", "k2"]
+
+
+def test_consistent_database_after_an_interrupted_migration_migrates_on_without_restoring(cfg, monkeypatch) -> None:
+    """Transactional steps: the database at the last committed step is good; nothing is restored, even when the
+    owner changed something since (R3-1: never lead to restore-backup --force)."""
+    db, bdir = cfg
+    failed_cleanly(db, bdir, monkeypatch)
+    con = sqlite3.connect(db)
+    con.execute("update settings set value = '\"kept\"', updated_at = '2026-03-01' where key = 'k1'")
+    con.commit()
+    con.close()
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    con = sqlite3.connect(db)
+    assert con.execute("select value from settings where key = 'k1'").fetchone()[0] == '"kept"'
+    con.close()
+    assert state(db)[0] == HEAD and marker(db) is None and asides(db) == [] and len(stale_markers(db)) == 1
+    assert {b.name.split("-")[1] for b in backups(bdir)} == {"0006", "0007"}  # a fresh backup before migrating on
+
+
+def test_hand_rollback_that_forgot_the_marker_keeps_the_new_history(cfg, monkeypatch) -> None:
+    """R3-1 (b): interrupted upgrade, the owner restores the 0006 backup by hand and runs the old version (new
+    audit entries and settings), the marker stays: the next start migrates normally and keeps all of it."""
+    db, bdir = cfg
+    failed_cleanly(db, bdir, monkeypatch)
+    recovery.write_marker(db, recovery.Marker(**{**marker(db), "attempt": 2}))  # even after a second attempt
+    (b,) = backups(bdir)
+    for p in (db, Path(f"{db}-wal"), Path(f"{db}-shm")):
+        p.unlink(missing_ok=True)
+    db.write_bytes(b.read_bytes())
+    con = sqlite3.connect(db)
+    con.execute(
+        "insert into audit_log (ts, actor, event, dry_run, reasons, message, details)"
+        " values ('2026-02-01', 'system', 'auth', 0, '[]', 'written by the old version', '{}')"
+    )
+    con.execute("update settings set updated_at = '2026-02-01' where key = 'k0'")
+    con.commit()
+    con.close()
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    con = sqlite3.connect(db)
+    assert con.execute("select count(*) from audit_log where message = 'written by the old version'").fetchone()[0] == 1
+    con.close()
+    assert marker(db) is None and asides(db) == []
+
+
+def test_failing_twice_at_the_same_history_stops_without_restoring(cfg, monkeypatch) -> None:
+    """The loop guard: a consistent database whose migration failed twice in a row stops (exit 4), restores
+    nothing and says to delete the marker, not to restore; a Docker restart loop then changes nothing."""
+    db, bdir = cfg
+    failed_cleanly(db, bdir, monkeypatch)
+    fail_on(monkeypatch, "create_index")
+    with pytest.raises(RuntimeError):
+        migrate(make_engine(db), backup_dir=bdir)  # second attempt fails the same way
+    assert marker(db)["attempt"] == 2
+    files = sorted(p.name for p in db.parent.rglob("*"))
+    before = digest(db)
+    for _ in range(3):
+        with pytest.raises(recovery.RecoveryRefusedError, match="failed twice in a row") as exc:
+            migrate(make_engine(db), backup_dir=bdir)
+        recovery.release_server_lock(db)
+    assert "do NOT restore" in str(exc.value) and "--force" not in str(exc.value)
+    assert digest(db) == before and sorted(p.name for p in db.parent.rglob("*")) == files
+    monkeypatch.undo()
+    recovery.marker_path(db).unlink()  # the documented way out
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+
+
+def test_a_partial_marker_tmp_is_removed_at_startup(cfg) -> None:
+    db, bdir = cfg
+    old_db(db)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    tmp = recovery.marker_path(db).with_name(recovery.marker_path(db).name + ".tmp")
+    tmp.write_text('{"from_rev": "0006", "to_r', encoding="utf-8")
+    assert recovery.startup_recovery(db, bdir) is None
+    assert not tmp.exists() and marker(db) is None and stale_markers(db) == []
 
 
 @pytest.mark.parametrize("change", ["setting", "source_deleted", "password"])
