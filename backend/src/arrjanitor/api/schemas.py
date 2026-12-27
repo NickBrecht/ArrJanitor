@@ -621,6 +621,7 @@ class UnreadSharerOut(Model):
     hash: str
     name: str
     reason: str  # "disabled" | "removed"
+    last_seen_at: datetime | None = None  # when its client was last read (newest last-seen time of its torrents)
 
 
 class SharedTorrentRef(Model):

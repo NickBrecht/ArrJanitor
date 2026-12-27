@@ -1178,6 +1178,7 @@ class RunManager:
                 "hash": t.hash,
                 "name": t.name,
                 "reason": u.reason,
+                "last_seen_at": u.last_seen_at.isoformat() if u.last_seen_at else None,
             }
             for u in snapshot.unread_clients
             for t in u.torrents

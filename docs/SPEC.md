@@ -357,7 +357,9 @@ Applied **after** step 5, only to torrents for which step 6 would say superseded
 4. **Name+size match**: the torrent is listed by `S` if any listed file has a known `size_bytes` equal to the size
    of a torrent file and the same base name (case-insensitive). Torrent files = `files` with `file_sizes`
    (`save_path`-relative; base name = last component); if `files`/`file_sizes` are None, use
-   `(basename(content_path), size_bytes)` as the only file. Unknown sizes never match.
+   `(basename(content_path), size_bytes)` as the only file. A torrent file whose size is unknown (`None`, 4.4 step 8)
+   matches a listed file with the same base name whatever that file's size (protective: the torrent stays); a listed
+   file with an unknown `size_bytes` never matches.
 5. If any server lists it: not superseded, headline `STILL_IN_MEDIA_SERVER`, message names the first server and
    item, e.g. "Plex 'home' still lists The Movie (2024) (Movies)"; the assessment's `superseded_at` is None.
 6. `TorrentAssessment.media_server_checks` = one `MediaServerCheck` per server in the snapshot for every torrent
@@ -464,7 +466,9 @@ a media file of the not-grabbed torrent.
 - **X2a Unknown parts (2.0.0-rc.2).** A file with size `None` (4.4 step 8) is never a media file match and is never
   ignored as small: a child with one fails (a) (`CROSS_SEED_UNMATCHED`, "file sizes unknown"); a parent proves nothing
   through it. A torrent with `file_list_problem` is never a proven cross-seed (`CROSS_SEED_UNMATCHED`, "file list
-  unusable: <text>") and never a parent (it has no files to match).
+  unusable: <text>") and never a parent (it has no files to match). A parent whose file list has some or all sizes
+  unknown proves nothing: there is no fallback to its torrent name + total size. A parent with no file list at all
+  (`files` None) still matches as one file, `(basename(content_path), size_bytes)`.
 - **X3 Matching scope: all clients.** Parents are searched in every client, not only the cross-seed's own client.
   The file key identifies content, not location: mount points differ between clients and containers (the reason F3
   compares name + size across clients), and cross-seed tools inject into a different client as often as into the
@@ -691,7 +695,8 @@ Engine rule: unread torrents are never assessed, decided or planned; they only c
 For every decision that would delete data, the cross-client F3 rule of 6.4 is applied against every unread torrent
 (content_path equal, or name + total size equal, or any file base name + size equal, same thresholds and
 normalisation; an unread torrent without a file list is compared by content_path and name + size only). A match
-applies the cross-seed policy like 6.4: `remove_torrent_only` -> `remove_keep_data`, `delete_data=False`,
+applies the cross-seed policy like 6.4: with policy `remove_torrent_only`, `remove_with_data` -> `remove_keep_data`,
+`delete_data=False`,
 reclaimable 0, info reason `UNREAD_CLIENT_DATA_KEPT` ("data may be used by N torrent(s) in <client> (<reason>,
 last seen <date>); removed without data"); `skip` -> `KEEP` with the same code. Matches are listed in
 `CandidateDecision.shares_data_with_unread` (sorted keys); the runner stores them with names

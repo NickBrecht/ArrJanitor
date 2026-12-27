@@ -4021,6 +4021,18 @@
             "title": "Hash",
             "type": "string"
           },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
           "name": {
             "title": "Name",
             "type": "string"

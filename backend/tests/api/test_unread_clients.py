@@ -100,9 +100,15 @@ def test_candidate_shows_the_unread_torrents_that_keep_its_data(h: Harness) -> N
     h.engine.extra = {ORIG: {"shares_data_with_unread": ((cid2, COPY),), "delete_data": False}}
     h.scan()
     (cand,) = h.candidates()
-    assert cand["shares_data_with_unread_clients"] == [
-        {"client_id": cid2, "client_name": "qbit", "hash": COPY, "name": "Movie.2024", "reason": "disabled"}
-    ]
+    (sharer,) = cand["shares_data_with_unread_clients"]
+    assert sharer.pop("last_seen_at")  # when the disabled client was last read
+    assert sharer == {
+        "client_id": cid2,
+        "client_name": "qbit",
+        "hash": COPY,
+        "name": "Movie.2024",
+        "reason": "disabled",
+    }
     h.patch(f"/api/v1/download-clients/{cid2}", {"enabled": True})
     h.engine.extra = {}
     h.scan()
