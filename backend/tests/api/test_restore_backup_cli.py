@@ -123,3 +123,20 @@ def test_restores_when_there_is_no_usable_database(cfg, live) -> None:
     assert state(db)[0] == "0006" and state(db)[2] == ["k0", "k1", "k2"]
     assert len(asides(db)) == (1 if live == "garbage" else 0)
     assert not Path(f"{db}.restore.part").exists()
+
+
+def test_changed_settings_need_force(cfg, capsys) -> None:
+    db, bdir = cfg
+    old_db(db)
+    b = bdir / "arrjanitor-0006-20200101T000000Z.db"
+    eng = make_engine(db)
+    backup_database(eng, b)
+    eng.dispose()
+    con = sqlite3.connect(db)
+    con.execute("update settings set updated_at = '2026-02-01' where key = 'k0'")
+    con.commit()
+    con.close()
+    assert cli.main(["restore-backup", str(b)]) == 1
+    err = capsys.readouterr().err
+    assert "settings changed after" in err and "add --force" in err and asides(db) == []
+    assert cli.main(["restore-backup", str(b), "--force"]) == 0

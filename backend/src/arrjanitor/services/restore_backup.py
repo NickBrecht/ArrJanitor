@@ -2,9 +2,9 @@
 
 Without FILE it lists every backup, newest first, with what SQLite says about it. With FILE it restores that backup
 into the database: the server must be stopped (its lock is checked), the backup must verify, and the current
-database is kept aside first. It refuses to replace a database that has newer runs or audit entries than the backup
-unless ``--force`` is given. Any migration marker is removed afterwards, so the next start backs up and migrates as
-usual.
+database is kept aside first. It refuses to replace a database that has newer runs or audit entries than the backup,
+or settings, an admin account, sources or rules changed since it, unless ``--force`` is given. Any migration marker
+is removed afterwards, so the next start backs up and migrates as usual.
 """
 
 from __future__ import annotations
@@ -90,6 +90,12 @@ def restore(db_path: Path, backup: Path, *, force: bool = False) -> tuple[Path |
                     f"the database has newer runs or audit entries than {backup.name} (run id {act[0]} > "
                     f"{b.activity[0]} or audit id {act[1]} > {b.activity[1]}); restoring loses them. Nothing was "
                     "changed; add --force to restore anyway"
+                )
+            changed = recovery.config_differs(recovery.live_config(db_path), b.config) if readable else ""
+            if changed and not force:
+                raise RestoreError(
+                    f"the database's {changed} changed after {backup.name} was taken; restoring loses those changes. "
+                    "Nothing was changed; add --force to restore anyway"
                 )
             aside = recovery.keep_aside(db_path) if readable else _copy_aside(db_path)
         if readable and db_path.exists():

@@ -397,14 +397,24 @@ def test_aside_keeps_uncheckpointed_wal_content(cfg, monkeypatch) -> None:
     failed_once(db, bdir, monkeypatch)
     writer = sqlite3.connect(db)
     writer.execute("pragma wal_autocheckpoint=0")
-    writer.execute("insert into settings (key, value, updated_at) values ('wal_only', '1', '2026-01-01')")
+    # a table of the owner's own (settings, sources or new runs would make the restore refuse: they would be lost)
+    writer.execute("create table wal_probe (x)")
+    writer.execute("insert into wal_probe values ('wal_only')")
     writer.commit()
     assert Path(f"{db}-wal").stat().st_size > 0
     # the writer stays open: a last close would checkpoint the WAL into the file
     assert migrate(make_engine(db), backup_dir=bdir) == HEAD
     writer.close()
     (aside,) = asides(db)
-    assert "wal_only" in state(aside)[2] and "wal_only" not in state(db)[2]
+
+    def probe(path: Path) -> list:
+        con = sqlite3.connect(path)
+        try:
+            return con.execute("select name from sqlite_master where name = 'wal_probe'").fetchall()
+        finally:
+            con.close()
+
+    assert probe(aside) and not probe(db)
     assert not Path(f"{aside}-wal").exists()
 
 
@@ -497,6 +507,78 @@ def test_healthy_database_is_never_restored(cfg) -> None:
     assert not recovery.needs_recovery(db, HEAD)
     assert migrate(make_engine(db), backup_dir=bdir) == HEAD
     assert asides(db) == [] and len(backups(bdir)) == 2
+
+
+def test_own_indexes_and_tables_are_not_taken_for_a_half_migration(cfg) -> None:
+    """Objects no revision creates (an owner's own index or table) never trigger a restore."""
+    db, bdir = cfg
+    old_db(db)
+    con = sqlite3.connect(db)
+    con.execute("create index my_own_index on candidate(id)")
+    con.execute("create table my_notes (x)")
+    con.commit()
+    con.close()
+    assert not recovery.needs_recovery(db, HEAD)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert asides(db) == [] and marker(db) is None
+
+
+def test_marker_left_after_a_finished_migration_restores_nothing(cfg) -> None:
+    """The last step committed but the marker's removal was lost (power cut): the database is kept as it is."""
+    db, bdir = cfg
+    old_db(db)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    (b,) = backups(bdir)
+    con = sqlite3.connect(db)
+    con.execute("update settings set value = '\"changed\"', updated_at = '2026-03-01' where key = 'k0'")
+    con.commit()
+    con.close()
+    recovery.write_marker(db, recovery.Marker("0006", HEAD, str(b), 1, "2026-01-01T00:00:00+00:00"))
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    con = sqlite3.connect(db)
+    assert con.execute("select value from settings where key = 'k0'").fetchone()[0] == '"changed"'
+    con.close()
+    assert marker(db) is None and asides(db) == []
+
+
+@pytest.mark.parametrize("change", ["setting", "source_deleted", "password"])
+def test_settings_or_sources_changed_since_the_backup_refuse(cfg, monkeypatch, change) -> None:
+    """Run and audit ids are not the only history: settings, sources, rules and the password count too."""
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    con = sqlite3.connect(db)
+    if change == "setting":
+        con.execute("update settings set updated_at = '2026-02-01' where key = 'k1'")
+    elif change == "source_deleted":
+        con.execute("delete from settings where key = 'k2'")
+    else:
+        con.execute("insert into admin_user (username, password_hash, password_changed_at, created_at)"
+                    " values ('a', 'x', '2026-02-01', '2026-02-01')")  # fmt: skip
+    con.commit()
+    con.close()
+    before = state(db)
+    with pytest.raises(recovery.RecoveryRefusedError, match="changed after the backup"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert state(db) == before and asides(db) == []
+
+
+def test_a_restart_loop_keeps_one_aside_copy(cfg, monkeypatch) -> None:
+    """Restore failing at every start (Docker restarts the container) must not fill the disk with copies."""
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+
+    def full(_db, _backup):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as m:
+        m.setattr(recovery, "restore_into", full)
+        for _ in range(3):
+            with pytest.raises(recovery.RecoveryRefusedError, match="restoring"):
+                migrate(make_engine(db), backup_dir=bdir)
+            recovery.release_server_lock(db)
+    assert len(asides(db)) == 1 and marker(db)["aside"] == str(asides(db)[0]) and marker(db)["attempt"] == 1
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert len(asides(db)) == 1 and marker(db) is None
 
 
 # ---------------------------------------------------------------------------- startup and CLI entry

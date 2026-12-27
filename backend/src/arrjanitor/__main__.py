@@ -44,7 +44,9 @@ def main(argv: list[str] | None = None) -> int | None:
         "arrjanitor.db.failed-<time> and copies FILE into it. Refused while the server runs.",
     )
     rb.add_argument("file", nargs="?", help="backup to restore, e.g. /config/backups/arrjanitor-0006-<time>.db")
-    rb.add_argument("--force", action="store_true", help="restore even if the database has newer runs or audit entries")
+    rb.add_argument(
+        "--force", action="store_true", help="restore even if the database has newer history or changed settings"
+    )
     args = parser.parse_args(argv)
     if args.command == "reset-password":
         return reset_password_command(args.username, args.password_stdin)

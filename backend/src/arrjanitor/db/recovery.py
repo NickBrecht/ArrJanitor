@@ -14,12 +14,14 @@ failed with "duplicate column name" / "table ... already exists" although ``inte
    from, to, backup, attempt, started_at, reason) is written atomically next to the database; it is removed after
    the last step committed. A marker at startup means "a migration started and did not finish".
 3. **Automatic restore** (marker present): the named backup is verified again (integrity_check, revision equal to
-   the marker's ``from``, no objects of later revisions, no runs/audit entries newer than the database's), the
-   current database is copied aside to ``arrjanitor.db.failed-<UTC>``, the backup is copied INTO the live database
+   the marker's ``from``, no objects of later revisions, no runs/audit entries newer than the database's, the
+   same settings, admin account, sources and rules), the current database is copied aside once to
+   ``arrjanitor.db.failed-<UTC>`` (recorded in the marker), the backup is copied INTO the live database
    with SQLite's online backup API (one write transaction: a second process sees the old or the restored content,
    never a mix; the live -wal/-shm stay SQLite's), then the migration is retried once (``attempt`` 2). A second
    failure, a missing or bad backup, or a busy server lock stops startup with ``EXIT_RESTORE_NEEDED`` and manual
-   steps; the database is left as it is.
+   steps; the database is left as it is. A marker found while the database is already at head (only its removal
+   was lost) is removed without restoring anything.
 4. **Databases half-migrated by earlier builds** (no marker): the schema holds tables/columns/indexes that only
    later revisions create. The same restore runs when a verified backup OF THAT REVISION exists (half-migrated
    copies, which earlier builds made at every failed start, are skipped by the "no later objects" check).
@@ -102,6 +104,7 @@ class Marker:
     attempt: int  # 1 = first migration; 2 = the backup was restored once and the migration retried
     started_at: str
     reason: str = "migration"
+    aside: str = ""  # the copy of the database taken before the first restore attempt (one copy per marker)
 
 
 def marker_path(db_path: Path) -> Path:
@@ -274,6 +277,45 @@ def _activity(con: sqlite3.Connection) -> tuple[int, int]:
     return out[0], out[1]
 
 
+CONFIG_TABLES = (
+    ("settings", "updated_at"),
+    ("admin_user", "password_changed_at"),
+    ("arr_instance", "updated_at"),
+    ("download_client", "updated_at"),
+    ("media_server", "updated_at"),
+    ("rule", "updated_at"),
+)
+
+ConfigState = tuple[tuple[str, int, str | None], ...]
+
+
+def _config_state(con: sqlite3.Connection) -> ConfigState:
+    """(table, rows, last change) for the settings, the admin account, the sources and the rules. Run and audit ids
+    do not move when only these change, so a backup counts as "nothing newer" only when these are equal too. No
+    migration writes rows to these tables, so a pre-migration backup and the database it was taken from match."""
+    out = []
+    for table, column in CONFIG_TABLES:
+        try:
+            n, last = con.execute(f"select count(*), max({column}) from {table}").fetchone()  # noqa: S608
+        except sqlite3.OperationalError:
+            n, last = 0, None
+        out.append((table, int(n), None if last is None else str(last)))
+    return tuple(out)
+
+
+def config_differs(live: ConfigState, backup: ConfigState) -> str:
+    """Names of the tables whose row count or last change differ ("" when they are the same)."""
+    return ", ".join(a[0] for a, b in zip(live, backup, strict=True) if a != b)
+
+
+def live_config(db_path: Path) -> ConfigState:
+    con = sqlite3.connect(db_path, timeout=30)
+    try:
+        return _config_state(con)
+    finally:
+        con.close()
+
+
 def _ro(path: Path) -> sqlite3.Connection:
     """Read a backup file without locks, -wal or -shm (backups are never written after they are complete)."""
     return sqlite3.connect(f"{path.resolve().as_uri()}?immutable=1", uri=True)
@@ -285,6 +327,7 @@ class BackupCheck:
     revision: str | None
     problems: tuple[str, ...]
     activity: tuple[int, int] = (0, 0)
+    config: ConfigState = ()
 
     @property
     def ok(self) -> bool:
@@ -303,6 +346,7 @@ def check_backup(path: Path) -> BackupCheck:
             rev = _revision(con)
             sig = sqlite_signature(con)
             act = _activity(con)
+            conf = _config_state(con)
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -319,7 +363,7 @@ def check_backup(path: Path) -> BackupCheck:
         ahead = ahead_objects(sig, rev)
         if ahead:
             problems.append(f"copy of a half-migrated database (revision {rev} with {describe_objects(ahead)})")
-    return BackupCheck(path, rev, tuple(problems), act)
+    return BackupCheck(path, rev, tuple(problems), act, conf)
 
 
 def _backup_order(f: Path) -> tuple[str, float]:
@@ -466,7 +510,26 @@ def _check_restorable(db_path: Path, marker: Marker) -> BackupCheck:
             f"{b.activity[0]} or audit id {act[1]} > {b.activity[1]}): restoring it would lose them, so it is not "
             f"done automatically. The database was not changed. {_manual_steps(db_path)}"
         )
+    changed = config_differs(live_config(db_path), b.config)
+    if changed:
+        raise RecoveryRefusedError(
+            f"the database's {changed} changed after the backup {marker.backup} was taken: restoring it would lose "
+            f"those changes, so it is not done automatically. The database was not changed. {_manual_steps(db_path)}"
+        )
     return b
+
+
+def _completed(db_path: Path, head: str) -> bool:
+    """The live database is at head with nothing of an unfinished step: the migration committed its last step and
+    only the removal of the marker was lost (each step commits with its version bump)."""
+    con = sqlite3.connect(db_path, timeout=30)
+    try:
+        rev = _revision(con)
+        if rev != head or ahead_objects(sqlite_signature(con), rev):
+            return False
+        return [str(r[0]) for r in con.execute("pragma quick_check(5)")] == ["ok"]
+    finally:
+        con.close()
 
 
 def _manual_steps(db_path: Path) -> str:
@@ -514,6 +577,16 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
         marker = Marker(good.revision, head, str(good.path), 1, datetime.now(UTC).isoformat(), reason)
         _check_restorable(db_path, marker)  # before the marker exists: a refusal here leaves no trace
         write_marker(db_path, marker)
+    elif _completed(db_path, head):
+        clear_marker(db_path)
+        log.warning(
+            "migration marker %s -> %s found, but the database is already at %s and checks ok: the migration "
+            "finished; marker removed, nothing restored",
+            marker.from_rev,
+            marker.to_rev,
+            head,
+        )
+        return head
     if marker.attempt >= 2:
         raise RecoveryRefusedError(
             f"the migration {marker.from_rev} -> {marker.to_rev} failed again after the backup {marker.backup} was "
@@ -521,14 +594,22 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
             f"left. {_manual_steps(db_path)}"
         )
     _check_restorable(db_path, marker)
-    try:
-        aside = keep_aside(db_path)
-    except (OSError, sqlite3.Error) as exc:
-        raise RecoveryRefusedError(
-            f"a migration from revision {marker.from_rev} did not finish; the backup {marker.backup} is ok, but the "
-            f"current database could not be copied aside first ({exc}), so nothing was restored. Free disk space "
-            "(about the size of the database) and start again."
-        ) from exc
+    if marker.aside and Path(marker.aside).is_file():
+        aside = Path(marker.aside)  # an earlier start copied it, then the restore failed and SQLite rolled it back
+    else:
+        try:
+            aside = keep_aside(db_path)
+        except (OSError, sqlite3.Error) as exc:
+            raise RecoveryRefusedError(
+                f"a migration from revision {marker.from_rev} did not finish; the backup {marker.backup} is ok, but "
+                f"the current database could not be copied aside first ({exc}), so nothing was restored. Free disk "
+                "space (about the size of the database) and start again."
+            ) from exc
+        marker = replace(marker, aside=str(aside))
+        try:
+            write_marker(db_path, marker)  # a restart loop (Docker restart policy) keeps one copy, not one per start
+        except OSError as exc:
+            log.warning("cannot record %s in the migration marker (%s)", aside, exc)
     try:
         restore_into(db_path, Path(marker.backup))
     except sqlite3.Error as exc:
