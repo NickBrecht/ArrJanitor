@@ -26,6 +26,10 @@ docker/smoke-test.sh                           # health, uid 99:100, /config own
 docker/dev/upgrade-test.sh OLD NEW             # empty-ish config on OLD, then NEW: migration, backup, settings kept
 docker/dev/upgrade-world-test.sh OLD NEW       # owner demo world on OLD, then NEW: same results, reset-password while
                                                # serving the just-migrated database, integrity check (resets the demo)
+docker/dev/upgrade-hostile-test.sh OLD NEW [CASE...]  # OLD's database while NEW starts: reset-password during the
+                                               # migration, readers while serving, kill -9 at several delays, corrupt
+                                               # database (must refuse and name the backup), backups/ full, /config full
+                                               # (AJ_FULL_FREE_PCT, AJ_KILL_DELAYS); port 18497, throwaway volumes
 AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/dev/scale_measure.py TOKEN [--clean-cross-seeds]
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```
