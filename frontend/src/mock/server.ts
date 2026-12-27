@@ -85,7 +85,7 @@ function fakeTest(url: string, kind: string, secret: string | null | undefined) 
 function startRun(trigger: Run['trigger'], dry_run: boolean): Run {
   if (runningRun) throw conflict('a run is already in progress')
   const id = Math.max(...fx.runs.map((r) => r.id)) + 1
-  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0 } }
+  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0 } }
   fx.runs.unshift(run)
   runningRun = run
   audit({ event: 'run_started', run_id: id, actor: trigger === 'scheduled' ? 'scheduler' : `user:${auth.username}`, result: null, message: `${trigger} run started (${run.mode}${dry_run ? ', dry run' : ''})` })
@@ -301,8 +301,8 @@ function crud<T extends { id: number; name: string; updated_at: string }>(
 }
 
 const routes: Route[] = [
-  { method: 'GET', re: /^\/health$/, public: true, fn: () => ({ status: 'ok', version: '2.0.0-rc.1 (mock)' }) },
-  { method: 'GET', re: /^\/system\/status$/, fn: () => ({ version: '2.0.0-rc.1 (mock)', python_version: '3.13.5', db_revision: '0001', setup_required: !auth.setup, started_at: fx.iso(50 * 3600_000) }) },
+  { method: 'GET', re: /^\/health$/, public: true, fn: () => ({ status: 'ok', version: '2.0.0-rc.2 (mock)' }) },
+  { method: 'GET', re: /^\/system\/status$/, fn: () => ({ version: '2.0.0-rc.2 (mock)', python_version: '3.13.5', db_revision: '0001', setup_required: !auth.setup, started_at: fx.iso(50 * 3600_000) }) },
   {
     method: 'GET', re: /^\/auth\/state$/, public: true, fn: () => ({
       setup_required: !auth.setup,
@@ -461,6 +461,7 @@ const routes: Route[] = [
         (q.get('arr_only') !== 'true' || t.arr_instance_ids.length > 0) &&
         (!q.get('hash') || t.hash === q.get('hash')?.trim().toLowerCase()) &&
         (!q.get('reason') || t.headline_reason === q.get('reason')) &&
+        (q.get('cross_seed') === null || t.is_cross_seed === (q.get('cross_seed') === 'true')) &&
         (!s || t.name.toLowerCase().includes(s))), q)
     },
   },
@@ -525,7 +526,7 @@ const routes: Route[] = [
       const h = q.get('hash')?.toLowerCase()
       const run = q.get('run_id')
       const dry = q.get('include_dry_run') !== 'false'
-      return page(fx.audit.filter((a) => (!ev.length || ev.includes(a.event)) && (!h || a.hash === h) && (!run || a.run_id === Number(run)) && (!since || a.ts >= since) && (!until || a.ts <= until) && (dry || !a.dry_run)), q)
+      return page(fx.audit.filter((a) => (!ev.length || ev.includes(a.event)) && (!h || a.hash === h) && (!run || a.run_id === Number(run)) && (!since || a.ts >= since) && (!until || a.ts <= until) && (dry || !a.dry_run) && (!q.get('group') || a.group === q.get('group'))), q)
     },
   },
   { method: 'GET', re: /^\/dashboard$/, fn: () => dashboard() },

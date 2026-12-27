@@ -652,6 +652,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActionStatus
+         * @enum {string}
+         */
+        ActionStatus: "ok" | "failed" | "dry_run" | "gone" | "aborted";
         /** ApiKeyOut */
         ApiKeyOut: {
             /** Api Key */
@@ -676,7 +681,7 @@ export interface components {
          * AuditEvent
          * @enum {string}
          */
-        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "auth";
+        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "auth";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["RuleAction"] | null;
@@ -695,6 +700,8 @@ export interface components {
             /** Dry Run */
             dry_run: boolean;
             event: components["schemas"]["AuditEvent"];
+            /** Group */
+            group?: string | null;
             /** Hash */
             hash: string | null;
             /** Id */
@@ -784,6 +791,11 @@ export interface components {
              * @default []
              */
             cross_seed_parents: components["schemas"]["CrossSeedParentOut"][];
+            /**
+             * Data Group
+             * @default []
+             */
+            data_group: components["schemas"]["DataGroupMemberOut"][];
             /** Decided At */
             decided_at: string | null;
             /** Decided By */
@@ -1067,6 +1079,29 @@ export interface components {
             /** Running Run Id */
             running_run_id: number | null;
             sources: components["schemas"]["SourceHealth"];
+        };
+        /**
+         * DataGroupMemberOut
+         * @description SPEC 5.6 X9: another torrent whose data must be removed in the same run as this candidate's.
+         */
+        DataGroupMemberOut: {
+            /** Candidate Id */
+            candidate_id: number | null;
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            /** Eligible At */
+            eligible_at: string | null;
+            /** Hash */
+            hash: string;
+            /** Name */
+            name: string;
+            /** Present */
+            present: boolean;
+            status: components["schemas"]["CandidateStatus"] | null;
+            /** Waits For */
+            waits_for: boolean;
         };
         /**
          * DecisionStatus
@@ -1610,6 +1645,35 @@ export interface components {
             /** Tracker Patterns */
             tracker_patterns?: string[] | null;
         };
+        /** RunGroupMemberOut */
+        RunGroupMemberOut: {
+            action: components["schemas"]["RuleAction"];
+            /** Client Id */
+            client_id: number;
+            /** Delete Data */
+            delete_data: boolean;
+            /** Error */
+            error?: string | null;
+            /** Hash */
+            hash: string;
+            /** Name */
+            name: string;
+            result: components["schemas"]["ActionStatus"];
+        };
+        /**
+         * RunGroupOut
+         * @description SPEC 5.6 X10/X11: actions planned together because the torrents share data; members in execution order.
+         */
+        RunGroupOut: {
+            /** Cause */
+            cause?: string | null;
+            /** Group */
+            group: string;
+            /** Members */
+            members: components["schemas"]["RunGroupMemberOut"][];
+            /** Result */
+            result: string;
+        };
         /** RunIn */
         RunIn: {
             /**
@@ -1687,6 +1751,16 @@ export interface components {
              * @default true
              */
             evaluated: boolean;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["RunGroupOut"][];
+            /**
+             * Groups Aborted
+             * @default 0
+             */
+            groups_aborted: number;
             /**
              * Kept By Media Server
              * @default 0
@@ -1963,6 +2037,8 @@ export interface operations {
                 since?: string | null;
                 until?: string | null;
                 include_dry_run?: boolean;
+                /** @description data group id (SPEC 5.6 X10) */
+                group?: string | null;
             };
             header?: never;
             path?: never;
@@ -5870,6 +5946,8 @@ export interface operations {
                 hash?: string | null;
                 /** @description headline reason, e.g. still_in_media_server (kept by a media server) */
                 reason?: components["schemas"]["ReasonCode"] | null;
+                /** @description true: only cross-seeds matched to arr-grabbed torrents (SPEC 5.6); false: others */
+                cross_seed?: boolean | null;
             };
             header?: never;
             path?: never;

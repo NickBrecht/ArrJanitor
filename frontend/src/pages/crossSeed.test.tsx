@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { CrossSeedBadge } from '../components/ui'
+import { RouterProvider } from '../lib/router'
 import { render } from '../test/render'
-import { CrossSeedParents } from './CandidateDetail'
+import { CrossSeedParents, DataGroup } from './CandidateDetail'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -34,5 +35,30 @@ describe('cross-seed UI (SPEC 5.6)', () => {
     expect(container.textContent).toContain('Not superseded')
     expect(container.textContent).toContain('only when every one of them is superseded (1 is not)')
     await unmount()
+  })
+})
+
+describe('data group in the detail (CandidateOut.data_group)', () => {
+  const member = (over: Record<string, unknown>) => ({ client_id: 1, client_name: 'Deluge', hash: 'cd'.repeat(20), name: 'Movie.2020-XSEED', candidate_id: 29, status: 'waiting' as const, eligible_at: null, waits_for: false, present: true, ...over })
+  const self = { name: 'Movie.2020-GRP', client_name: 'Deluge', status: 'waiting' as const, eligible_at: null }
+  it('names the member the group waits for', async () => {
+    const c = { ...self, reasons: [{ code: 'group_waiting' as const, message: 'waiting for 1 torrent(s)' }], data_group: [member({ waits_for: true, eligible_at: '2027-01-05T13:00:00Z' })] }
+    const { container, unmount } = await render(<RouterProvider><DataGroup c={c} /></RouterProvider>)
+    expect(container.querySelector('h3')!.textContent).toBe('Removed together')
+    expect(container.textContent).toContain('This torrent is ready, but waits for Movie.2020-XSEED, eligible')
+    expect(container.textContent).toContain('(the group waits for this one)')
+    expect(container.querySelector('a')!.getAttribute('href')).toBe('/candidates?status=all&id=29')
+    await unmount()
+  })
+  it('shows members that are not candidates or not in the client, and nothing without a group', async () => {
+    const c = { ...self, status: 'eligible' as const, reasons: [], data_group: [member({ candidate_id: null, status: null, present: false })] }
+    const { container, unmount } = await render(<RouterProvider><DataGroup c={c} /></RouterProvider>)
+    expect(container.textContent).toContain('Not a candidate')
+    expect(container.textContent).toContain('no longer in the client')
+    expect(container.querySelector('a')).toBeNull()
+    await unmount()
+    const empty = await render(<RouterProvider><DataGroup c={{ ...self, reasons: [], data_group: [] }} /></RouterProvider>)
+    expect(empty.container.textContent).toBe('')
+    await empty.unmount()
   })
 })

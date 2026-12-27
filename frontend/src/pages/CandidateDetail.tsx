@@ -447,91 +447,62 @@ export function CrossSeedParents({ c }: { c: Pick<Candidate, 'cross_seed_parents
   )
 }
 
-interface Member {
-  hash: string
-  client_id: number
-  client_name: string
-}
-
-/** Torrents that share this torrent's data (same files by path, in another client, or a possible linked copy). */
-function groupMembers(c: Candidate): Member[] {
-  const all: Member[] = [
-    ...c.shares_data_with.map((hash) => ({ hash, client_id: c.client_id, client_name: c.client_name })),
-    ...c.shares_data_with_other_clients,
-    ...c.possible_linked_copies.map((hash) => ({ hash, client_id: c.client_id, client_name: c.client_name })),
-  ]
-  const seen = new Set<string>()
-  return all.filter((m) => !seen.has(`${m.client_id}:${m.hash}`) && !!seen.add(`${m.client_id}:${m.hash}`)).slice(0, 10)
-}
-
-/** SPEC 5.6 X9/X10: members of one data group are removed together in one run, so the data is deleted once. */
-function DataGroup({ c }: { c: Candidate }) {
-  const members = groupMembers(c)
-  const q = useApi(
-    () =>
-      Promise.all(
-        members.map((m) =>
-          api.candidates.list({ q: m.hash, client_id: m.client_id, page_size: 5 }).then((p) => ({ m, cand: p.items.find((x) => x.hash === m.hash) ?? null })),
-        ),
-      ),
-    [c.id, c.updated_at],
-    { enabled: members.length > 0 },
-  )
+/** SPEC 5.6 X9/X10: the torrents in `data_group` are removed together with this one, so the data is deleted once. */
+export function DataGroup({ c }: { c: Pick<Candidate, 'name' | 'client_name' | 'status' | 'eligible_at' | 'reasons' | 'data_group'> }) {
+  const members = c.data_group
+  if (!members.length) return null
   const own = c.reasons.find((r) => r.code === 'group_waiting' || r.code === 'group_incomplete')
-  const rows = q.data ?? []
-  const waitingOnMe = rows.filter((r) => r.cand?.reasons.some((x) => x.code === 'group_waiting'))
-  if (!own && waitingOnMe.length === 0) return null
-  const gate = groupGate(rows.map((r) => r.cand))
+  const gate = groupGate(members)
   return (
     <>
       <h3 className="section-title">Removed together</h3>
       <p className="small">
         These torrents share the same data, so they are removed together in one run and the data is deleted once.{' '}
         {own?.code === 'group_waiting'
-          ? waitSentence(gate)
+          ? waitSentence(members)
           : own?.code === 'group_incomplete'
-              ? 'Not every member could run this time (for example one still needs approval), so none of them ran.'
-              : `${plural(waitingOnMe.length, 'torrent')} with the same data ${waitingOnMe.length === 1 ? 'is' : 'are'} ready and ${waitingOnMe.length === 1 ? 'waits' : 'wait'} for this one.`}
+            ? 'Not every member could run this time (for example one still needs approval), so none of them ran.'
+            : c.status === 'waiting'
+              ? 'They go together once each of them meets its own rule.'
+              : ''}
       </p>
-      {q.loading && !q.data ? (
-        <Loading label="Loading the group…" />
-      ) : (
-        <div className="table-wrap">
-          <table className="table cards">
-            <thead>
-              <tr>
-                <th scope="col">Torrent</th>
-                <th scope="col">Status</th>
-                <th scope="col">Eligible</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
+      <div className="table-wrap">
+        <table className="table cards">
+          <thead>
+            <tr>
+              <th scope="col">Torrent</th>
+              <th scope="col">Status</th>
+              <th scope="col">Eligible</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="primary-cell name">
+                {c.name} <span className="small muted">(this torrent)</span>
+                <span className="secondary">{c.client_name}</span>
+              </td>
+              <td data-label="Status">
+                <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>
+              </td>
+              <td data-label="Eligible" className="small">{memberWhen(c)}</td>
+            </tr>
+            {members.map((m) => (
+              <tr key={`${m.client_id}-${m.hash}`}>
                 <td className="primary-cell name">
-                  {c.name} <span className="small muted">(this torrent)</span>
-                  <span className="secondary">{c.client_name}</span>
+                  {m.candidate_id !== null ? <Link to={`/candidates?status=all&id=${m.candidate_id}`}>{m.name}</Link> : m.name}
+                  {m.waits_for && <span className="small text-warn"> ({gate && gate.hash === m.hash ? 'the group waits for this one' : 'the group waits for it'})</span>}
+                  <span className="secondary">
+                    {m.client_name}
+                    {!m.present && ' · no longer in the client'}
+                  </span>
                 </td>
-                <td data-label="Status">
-                  <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>
-                </td>
-                <td data-label="Eligible" className="small">{memberWhen(c)}</td>
+                <td data-label="Status">{m.status ? <Badge tone={STATUS_TONE[m.status]}>{STATUS_LABEL[m.status]}</Badge> : <span className="small muted">Not a candidate</span>}</td>
+                <td data-label="Eligible" className="small">{memberWhen(m)}</td>
               </tr>
-              {rows.map(({ m, cand }) => (
-                <tr key={`${m.client_id}-${m.hash}`}>
-                  <td className="primary-cell name">
-                    {cand ? cand.name : <code title={m.hash}>{shortHash(m.hash)}</code>}
-                    {cand?.is_cross_seed && <CrossSeedBadge />}
-                    {gate && cand && cand.id === gate.id && <span className="small text-warn"> (everyone waits for this one)</span>}
-                    <span className="secondary">{m.client_name}</span>
-                  </td>
-                  <td data-label="Status">{cand ? <Badge tone={STATUS_TONE[cand.status]}>{STATUS_LABEL[cand.status]}</Badge> : <span className="small muted">Not a candidate</span>}</td>
-                  <td data-label="Eligible" className="small">{cand ? memberWhen(cand) : '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }

@@ -197,6 +197,7 @@ export const EVENT_LABEL: Record<AuditEvent, string> = {
   action: 'Action',
   user_decision: 'User decision',
   config_changed: 'Config changed',
+  group_aborted: 'Group stopped',
   auth: 'Auth',
 }
 export const ALL_EVENTS = Object.keys(EVENT_LABEL) as AuditEvent[]
@@ -346,3 +347,12 @@ export const CLEAN_CROSS_SEEDS_LABEL = 'Clean up cross-seeds'
 export const CLEAN_CROSS_SEEDS_HELP =
   "A torrent Sonarr/Radarr did not grab (a cross-seed) is removed only when every file in it is proven to be an old version by superseded torrents they did grab. Each cross-seed follows its own tracker's rule (seed time, ratio, grace). Torrents that share the same data are removed together: an original that is ready may wait for its cross-seeds, so the data is deleted once, when all of them are ready."
 export const CROSS_SEED_BADGE_HELP = 'Not grabbed by Sonarr/Radarr: the same files as the torrents listed under "Cross-seed of".'
+
+const RESULT_LABEL: Record<string, string> = { ok: 'OK', succeeded: 'Succeeded', failed: 'Failed', dry_run: 'Dry run', gone: 'Gone', aborted: 'Stopped', partial: 'Partial', running: 'Running' }
+/** Action/run result values as words ("dry_run" -> "Dry run", "aborted" -> "Stopped"). */
+export function resultLabel(result: string): string {
+  return RESULT_LABEL[result] ?? result
+}
+
+/** Data group ids are long: "g-7f3a91…". */
+export const shortGroup = (g: string) => (g.length > 10 ? `${g.slice(0, 8)}…` : g)

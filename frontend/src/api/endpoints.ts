@@ -30,6 +30,8 @@ export interface AuditQuery {
   since?: string
   until?: string
   include_dry_run?: boolean
+  /** data group id (SPEC 5.6 X10) */
+  group?: string
 }
 export interface TorrentQuery {
   page?: number
@@ -41,6 +43,8 @@ export interface TorrentQuery {
   /** headline reason, e.g. still_in_media_server (kept by a media server) */
   reason?: T.ReasonCode
   q?: string
+  /** true: only cross-seeds matched to arr-grabbed torrents (SPEC 5.6); false: the others */
+  cross_seed?: boolean
 }
 
 export const api = {

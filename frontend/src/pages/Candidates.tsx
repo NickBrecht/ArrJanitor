@@ -178,16 +178,14 @@ export function CandidatesPage() {
             ))}
           </select>
         </div>
-        {!mediaKept && (
-          <div className="field">
-            <label htmlFor="cand-kind">Grabbed by</label>
-            <select id="cand-kind" value={crossParam ?? ''} onChange={(e) => setCrossParam(e.target.value || null)}>
-              <option value="">All torrents</option>
-              <option value="false">Sonarr/Radarr</option>
-              <option value="true">Cross-seeds only</option>
-            </select>
-          </div>
-        )}
+        <div className="field">
+          <label htmlFor="cand-kind">Grabbed by</label>
+          <select id="cand-kind" value={crossParam ?? ''} onChange={(e) => setCrossParam(e.target.value || null)}>
+            <option value="">All torrents</option>
+            <option value="false">Sonarr/Radarr</option>
+            <option value="true">Cross-seeds only</option>
+          </select>
+        </div>
         <div className="field">
           <label htmlFor="cand-sort">Sort</label>
           <select id="cand-sort" value={sort.value} onChange={(e) => setSortParam(e.target.value === 'superseded' ? null : e.target.value)}>
@@ -214,7 +212,7 @@ export function CandidatesPage() {
           This list is {staleNote(dashboard)}: a source could not be read, so the last run did not re-check these torrents. Nothing is removed while runs are partial.
         </Callout>
       )}
-      {mediaKept ? <MediaKeptList key={`${qParam}|${clientParam}`} q={qParam} clientId={clientId} /> : null}
+      {mediaKept ? <MediaKeptList key={`${qParam}|${clientParam}|${crossParam}`} q={qParam} clientId={clientId} crossSeed={crossSeed} /> : null}
       {!mediaKept && <QueryView q={q} loadingLabel="Loading candidates…">
         {(pg) => (
           <Panel bodyless>
@@ -362,9 +360,9 @@ export function CandidatesPage() {
 }
 
 /** Torrents kept because a media server still lists their files (headline still_in_media_server, no candidate row). */
-function MediaKeptList({ q, clientId }: { q: string | null; clientId: number | undefined }) {
+function MediaKeptList({ q, clientId, crossSeed }: { q: string | null; clientId: number | undefined; crossSeed: boolean | undefined }) {
   const [page, setPage] = useState(1)
-  const r = useApi(() => api.torrents.list({ reason: 'still_in_media_server', q: q ?? undefined, client_id: clientId, page, page_size: PAGE_SIZE }), [q, clientId, page])
+  const r = useApi(() => api.torrents.list({ reason: 'still_in_media_server', q: q ?? undefined, client_id: clientId, cross_seed: crossSeed, page, page_size: PAGE_SIZE }), [q, clientId, crossSeed, page])
   return (
     <QueryView q={r} loadingLabel="Loading kept torrents…">
       {(pg) => (
@@ -373,8 +371,8 @@ function MediaKeptList({ q, clientId }: { q: string | null; clientId: number | u
             Sonarr/Radarr replaced these, but a media server still lists their files. Empty the media server's trash or rescan the library; ArrJanitor keeps torrents the server still lists. They become candidates once the server no longer shows the files. <PlexHelpLinks />
           </p>
           {pg.items.length === 0 ? (
-            <Empty icon="tv" title={q ? 'No kept torrents match' : 'Nothing is kept by a media server'}>
-              {q ? 'Try another search.' : 'Every replaced torrent is either a candidate or not superseded.'}
+            <Empty icon="tv" title={q || crossSeed !== undefined ? 'No kept torrents match' : 'Nothing is kept by a media server'}>
+              {q || crossSeed !== undefined ? 'Try another search or filter.' : 'Every replaced torrent is either a candidate or not superseded.'}
             </Empty>
           ) : (
             <>

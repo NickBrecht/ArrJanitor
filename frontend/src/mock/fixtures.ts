@@ -240,6 +240,7 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     possible_linked_copies: s.linked ? [hash(9200 + id)] : [],
     is_cross_seed: parents.length > 0,
     cross_seed_parents: parents,
+    data_group: [],
     reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,
     approval_revoked: s.revoked ? { at: iso(0.4 * H), from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
     action_tag: action === 'tag' ? rule.action_tag : null,
@@ -252,6 +253,17 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     created_at: supAt,
     updated_at: iso(0.4 * H),
   }
+})
+
+// SPEC 5.6 X9: data groups (CandidateOut.data_group); a member is `waits_for` while the group waits for its own rule.
+seeds.forEach((s, i) => {
+  if (!s.groupWith) return
+  const self = candidates[i]
+  const other = candidates[s.groupWith - 1]
+  self.data_group = [{
+    client_id: other.client_id, client_name: other.client_name, hash: other.hash, name: other.name, candidate_id: other.id, status: other.status, eligible_at: other.eligible_at, present: true,
+    waits_for: self.reasons.some((r) => r.code === 'group_waiting') && !other.reasons.some((r) => r.code === 'group_waiting'),
+  }]
 })
 
 // A cross-seed and a couple of ordinary torrents for the torrents list.
@@ -273,15 +285,20 @@ torrents.push({
 for (const [i, name, title] of [
   [1, 'Signal.Harbor.2003.1080p.BluRay.x264-GRP', 'Signal Harbor (2003)'],
   [2, 'Tidal.Ballad.S01.1080p.WEB-DL.DDP5.1.H.264-GRP', 'Tidal Ballad - S01E01'],
+  [3, 'Signal.Harbor.2003.1080p.BluRay.x264-XSEED', 'Signal Harbor (2003)'],
 ] as const) {
-  const msg = `Plex 'Plex' still lists ${title} (${i === 1 ? 'Movies' : 'TV Shows'})`
+  const msg = `Plex 'Plex' still lists ${title} (${i === 2 ? 'TV Shows' : 'Movies'})`
   torrents.push({
     ...torrents[0],
     hash: hash(9500 + i),
     name,
     candidate_id: null,
-    category: i === 1 ? 'radarr' : 'sonarr',
-    size_bytes: Math.round((i === 1 ? 9.4 : 31.2) * GB),
+    category: i === 1 ? 'radarr' : i === 3 ? 'cross-seed' : 'sonarr',
+    size_bytes: Math.round((i === 2 ? 31.2 : 9.4) * GB),
+    // SPEC 5.6: a cross-seed of Signal Harbor; kept like its original while Plex lists the files
+    is_cross_seed: i === 3,
+    cross_seed_parents: i === 3 ? [{ client_id: 1, client_name: 'Deluge', hash: hash(9501), name: 'Signal.Harbor.2003.1080p.BluRay.x264-GRP', present: true, superseded: false }] : [],
+    arr_instance_ids: i === 3 ? [] : torrents[0].arr_instance_ids,
     headline_reason: 'still_in_media_server',
     reasons: [{ code: 'still_in_media_server', message: msg }],
     superseded: false,
@@ -296,6 +313,24 @@ const PARTIAL_FAILURES: Run['failures'] = [
   { source_kind: 'client', source_id: 2, name: 'qBittorrent', error: 'file list fetch failed: timed out after 60 s' },
   { source_kind: 'arr', source_id: 2, name: 'Sonarr Anime', error: 'Authentication failed (HTTP 401)' },
 ]
+
+// SPEC 5.6 X10/X11: groups of torrents with the same data, executed together (run i=2) and as a dry run (i=5).
+type RunGroups = Run['stats']['groups']
+const member = (name: string, result: RunGroups[number]['members'][number]['result'], n: number, error: string | null = null) => ({ client_id: 1, hash: hash(9600 + n), name, action: 'remove_with_data' as const, delete_data: true, result, error })
+export const GROUP_OK = 'g-7f3a91c2e4'
+export const GROUP_ABORTED = 'g-2b8d04e6f1'
+const RUN_GROUPS: Record<number, RunGroups> = {
+  2: [
+    { group: GROUP_OK, result: 'ok', cause: null, members: [member('Glass.Tide.2019.1080p.BluRay.x264-XSEED', 'ok', 1), member('Glass.Tide.2019.1080p.BluRay.x264-GRP', 'ok', 2)] },
+    {
+      group: GROUP_ABORTED,
+      result: 'aborted',
+      cause: 'Amber.Road.S02E03.1080p.WEB.h264-XSEED failed: torrent is locked by another operation',
+      members: [member('Amber.Road.S02E03.1080p.WEB.h264-XSEED', 'failed', 3, 'torrent is locked by another operation'), member('Amber.Road.S02E03.1080p.WEB.h264-GRP', 'aborted', 4)],
+    },
+  ],
+  5: [{ group: 'g-55c0e19ad3', result: 'dry_run', cause: null, members: [member('Quiet.Signal.2022.1080p.BluRay.x264-XSEED', 'dry_run', 5), member('Quiet.Signal.2022.1080p.BluRay.x264-GRP', 'dry_run', 6)] }],
+}
 
 export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
   const id = 120 - i
@@ -312,7 +347,7 @@ export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
     finished_at: iso(started - 42_000),
     error: status === 'failed' ? 'Database is locked' : null,
     failures: status === 'partial' ? [PARTIAL_FAILURES[partialAt]] : [],
-    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 3, waiting_for_indexing: 7 },
+    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
   }
 })
 
@@ -343,6 +378,19 @@ export function pushAudit(a: Omit<Audit, 'id'>) {
   for (const c of candidates.filter((c) => c.name.startsWith('Stone.Ferry'))) {
     list.push({ ...base, ts: iso(30 * H), run_id: null, actor: 'user:admin', event: 'user_decision', result: 'ok', action: 'remove_keep_data', client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, size_bytes: c.size_bytes, message: `approve: ${c.name} (pending_approval -> approved)`, details: { verb: 'approve', from: 'pending_approval', to: 'approved' } })
     list.push({ ...base, ts: iso(0.4 * H), run_id: runs[0]?.id ?? null, actor: 'system', event: 'candidate_status', result: 'ok', client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, size_bytes: c.size_bytes, message: `${c.name}: approved -> pending_approval (approval revoked: the action is now remove with data, more destructive than approved)` })
+  }
+  // Run #118 (i=2): one group done, one stopped because its cross-seed failed (SPEC 5.6 X11).
+  {
+    const r = runs[2]
+    const ts = r.finished_at!
+    for (const g of r.stats.groups) {
+      for (const m of g.members)
+        list.push({ ...base, ts, run_id: r.id, actor: 'system', event: 'action', result: m.result, action: m.action, client_id: m.client_id, client_name: 'Deluge', hash: m.hash, torrent_name: m.name, size_bytes: 3 * GB, bytes_freed: m.result === 'ok' ? 3 * GB : 0, group: g.group, details: { delete_data: true, group: g.group }, message: m.result === 'ok' ? `did remove with data: ${m.name}` : m.result === 'failed' ? `failed: remove with data: ${m.name} (${m.error})` : `aborted: ${m.name} (group stopped)` })
+      if (g.result === 'aborted') {
+        const cause = g.members.find((m) => m.result === 'failed')!
+        list.push({ ...base, ts, run_id: r.id, actor: 'system', event: 'group_aborted', result: 'aborted', client_id: cause.client_id, client_name: 'Deluge', hash: cause.hash, torrent_name: cause.name, group: g.group, message: `group stopped: ${cause.name} failed; ${g.members.length - 1} other torrent(s) not attempted`, details: { group: g.group, cause: { client_id: cause.client_id, hash: cause.hash, name: cause.name, result: cause.result, error: cause.error }, members: g.members } })
+      }
+    }
   }
   list.push({ ...base, ts: iso(48 * H), run_id: null, actor: 'user:admin', event: 'config_changed', result: 'ok', message: 'Rule "Private HD tracker" changed: grace_hours, min_seed_time_hours', details: { fields: ['grace_hours', 'min_seed_time_hours'] } })
   list.push({ ...base, ts: iso(30 * H), run_id: null, actor: 'user:admin', event: 'config_changed', result: 'ok', message: 'Instance "Sonarr Anime" changed: api_key', details: { fields: ['api_key'] } })

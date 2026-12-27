@@ -5,7 +5,8 @@ import { Icon } from '../components/Icon'
 import { RunStatusBadge } from '../components/RunProgress'
 import { Badge, Empty, PageHead, Pager, Panel, QueryView } from '../components/ui'
 import { formatBytes, formatDate, formatRelative, shortHash } from '../lib/format'
-import { ACTION_LABEL, ALL_EVENTS, EVENT_LABEL, MODE_LABEL, REASON_LABEL, reasonTone, humanizeMessage, PARTIAL_RUN_HELP, failureHint, resultTone, runSummary } from '../lib/labels'
+import { ACTION_LABEL, ALL_EVENTS, EVENT_LABEL, MODE_LABEL, REASON_LABEL, reasonTone, humanizeMessage, PARTIAL_RUN_HELP, failureHint, resultLabel, resultTone, runSummary, shortGroup } from '../lib/labels'
+import { GroupAbortedDetail, RunGroups } from '../components/groups'
 import { useRouter, useSearchParam } from '../lib/ctx'
 import { useApi } from '../lib/useApi'
 
@@ -46,8 +47,9 @@ function AuditView() {
   const [since, setSince] = useSearchParam('since')
   const [until, setUntil] = useSearchParam('until')
   const [dryParam, setDryParam] = useSearchParam('dry')
+  const [groupParam, setGroupParam] = useSearchParam('group')
   const { navigate } = useRouter()
-  const filterKey = `${eventParam}|${runParam}|${hashParam}|${since}|${until}|${dryParam}`
+  const filterKey = `${eventParam}|${runParam}|${hashParam}|${since}|${until}|${dryParam}|${groupParam}`
   const [pageState, setPageState] = useState({ key: filterKey, page: 1 })
   const page = pageState.key === filterKey ? pageState.page : 1
   const setPage = (p: number) => setPageState({ key: filterKey, page: p })
@@ -75,8 +77,9 @@ function AuditView() {
         since: since ? toIso(since) : undefined,
         until: until ? toIso(until) : undefined,
         include_dry_run: includeDry,
+        group: groupParam ?? undefined,
       }),
-    [page, eventParam, runParam, hashParam, since, until, dryParam],
+    [page, eventParam, runParam, hashParam, since, until, dryParam, groupParam],
   )
 
   const toggleEvent = (e: AuditEvent) => {
@@ -86,7 +89,7 @@ function AuditView() {
     const arr = ALL_EVENTS.filter((x) => s.has(x))
     setEventParam(arr.length ? arr.join(',') : null)
   }
-  const anyFilter = !!(eventParam || runParam || hashParam || since || until || dryParam)
+  const anyFilter = !!(eventParam || runParam || hashParam || since || until || dryParam || groupParam)
 
   return (
     <>
@@ -121,6 +124,14 @@ function AuditView() {
           <input type="checkbox" checked={includeDry} onChange={(e) => setDryParam(e.target.checked ? null : '0')} />
           <span>Include dry runs</span>
         </label>
+        {groupParam && (
+          <span className="chip" aria-pressed="true">
+            Group {shortGroup(groupParam)}{' '}
+            <button type="button" className="linklike" onClick={() => setGroupParam(null)} aria-label="Remove group filter">
+              ×
+            </button>
+          </span>
+        )}
         {anyFilter && (
           <button
             type="button"
@@ -167,7 +178,7 @@ function AuditView() {
                             </td>
                             <td data-label="Event">
                               <span className="row" style={{ gap: 4 }}>
-                                <Badge tone={a.event === 'action' ? 'accent' : 'muted'}>{EVENT_LABEL[a.event]}</Badge>
+                                <Badge tone={a.event === 'action' ? 'accent' : a.event === 'group_aborted' ? 'danger' : 'muted'}>{EVENT_LABEL[a.event]}</Badge>
                                 {a.dry_run && <Badge tone="info">dry run</Badge>}
                               </span>
                             </td>
@@ -180,8 +191,16 @@ function AuditView() {
                                   {a.client_name ? ` · ${a.client_name}` : ''}
                                 </span>
                               )}
+                              {a.group && (
+                                <span className="secondary small" style={{ display: 'block' }}>
+                                  <button type="button" className="linklike" onClick={() => setGroupParam(a.group!)}>
+                                    Group {shortGroup(a.group)}
+                                  </button>
+                                  <span className="muted"> · removed together with torrents that share its data</span>
+                                </span>
+                              )}
                             </td>
-                            <td data-label="Result" className={a.result ? undefined : 'empty-sm'}>{a.result ? <Badge tone={resultTone(a.result)}>{a.result}</Badge> : '-'}</td>
+                            <td data-label="Result" className={a.result ? undefined : 'empty-sm'}>{a.result ? <Badge tone={resultTone(a.result)}>{resultLabel(a.result)}</Badge> : '-'}</td>
                             <td data-label="Size" className={`num${a.bytes_freed || a.size_bytes ? '' : ' empty-sm'}`}>
                               {a.bytes_freed ? `${formatBytes(a.bytes_freed)} freed` : formatBytes(a.size_bytes)}
                             </td>
@@ -217,9 +236,17 @@ function AuditView() {
 }
 
 function AuditDetail({ a, onRun }: { a: Audit; onRun: (id: number) => void }) {
-  const details = Object.keys(a.details ?? {}).length ? JSON.stringify(a.details, null, 2) : null
+  const details = a.event !== 'group_aborted' && Object.keys(a.details ?? {}).length ? JSON.stringify(a.details, null, 2) : null
   return (
     <dl className="kv small" style={{ padding: '6px 0' }}>
+      {a.event === 'group_aborted' && (
+        <>
+          <dt>Group</dt>
+          <dd>
+            <GroupAbortedDetail details={a.details} />
+          </dd>
+        </>
+      )}
       {a.run_id !== null && (
         <>
           <dt>Run</dt>
@@ -329,6 +356,7 @@ function RunsView() {
                         <td data-label="Result" className="small stacked">
                           <div className="run-result">
                             <div>{r.status === 'running' ? 'In progress…' : runSummary(r)}</div>
+                            <RunGroups groups={r.stats.groups} aborted={r.stats.groups_aborted} onGroup={(g) => navigate(`/activity?group=${encodeURIComponent(g)}`)} />
                             {r.error && <div className="text-danger">{r.error}</div>}
                             {r.status === 'partial' && <div className="muted">{PARTIAL_RUN_HELP}</div>}
                             {r.failures.map((f) => (

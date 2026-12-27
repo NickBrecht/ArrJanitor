@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { friendlyMessage, invalidHostHelp } from '../api/client'
-import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone, humanizeMessage } from './labels'
+import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone, humanizeMessage, resultLabel, shortGroup, EVENT_LABEL } from './labels'
 import type { Run } from '../api/types'
 
 describe('friendlyMessage', () => {
@@ -95,5 +95,16 @@ describe('cross-seed cleanup (SPEC 5.6)', () => {
     )
     expect(humanizeMessage('original X is not superseded: still_current')).toBe('original X is not superseded: still in use by the library')
     expect(humanizeMessage('action: pause; tag the torrent; my_unknown_word stays')).toBe('action: Pause; tag the torrent; my_unknown_word stays')
+  })
+})
+
+describe('group labels', () => {
+  it('words results and the new event', () => {
+    expect(resultLabel('dry_run')).toBe('Dry run')
+    expect(resultLabel('aborted')).toBe('Stopped')
+    expect(resultLabel('something_new')).toBe('something_new')
+    expect(EVENT_LABEL.group_aborted).toBe('Group stopped')
+    expect(shortGroup('g-7f3a91c2e4')).toBe('g-7f3a91…')
+    expect(shortGroup('g-1')).toBe('g-1')
   })
 })
