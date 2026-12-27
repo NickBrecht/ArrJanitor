@@ -12,6 +12,7 @@ from arrjanitor.contracts.models import (
     ArrSnapshot,
     ClientKind,
     ClientSnapshot,
+    CrossSeedInput,
     CrossSeedPolicy,
     Exclusion,
     HistoryEventType,
@@ -270,3 +271,13 @@ def policy(
 def hardlinks(p: Policy, declared: object = True) -> Policy:
     """Copy of ``p`` with Policy.cross_seeds_use_hardlinks set (any value, to test "only literal True")."""
     return dataclasses.replace(p, cross_seeds_use_hardlinks=declared)
+
+
+def with_cross_seeds(snap: ScanSnapshot, *, complete: bool = True, absent: tuple = ()) -> ScanSnapshot:
+    """Snapshot as the runner builds it with the clean_cross_seeds setting on (SPEC 5.6)."""
+    return dataclasses.replace(snap, cross_seeds=CrossSeedInput(file_lists_complete=complete, absent_parents=absent))
+
+
+def cleaning(p: Policy, *, hardlinks: bool = False) -> Policy:
+    """Policy with clean_cross_seeds on (and optionally cross_seeds_use_hardlinks)."""
+    return dataclasses.replace(p, clean_cross_seeds=True, cross_seeds_use_hardlinks=hardlinks)

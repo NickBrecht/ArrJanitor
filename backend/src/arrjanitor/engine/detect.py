@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import posixpath
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -22,6 +23,7 @@ from arrjanitor.contracts.engine import (
 from arrjanitor.contracts.models import (
     ArrHistoryEvent,
     ArrSnapshot,
+    CrossSeedInput,
     HistoryEventType,
     LibraryItem,
     MediaRef,
@@ -36,6 +38,7 @@ from arrjanitor.contracts.models import (
     normalize_path,
 )
 
+from . import cross_seed as xs
 from ._common import as_utc, fmt_dt, fold_name, noun, require_aware, title_list, torrent_files
 
 IMPORT_MATCH_TOLERANCE = timedelta(seconds=120)
@@ -380,12 +383,7 @@ def _assess_torrent(
     all_replaced = bool(media) and all(a.status is MediaStatus.REPLACED for a in media)
     if not pre and all_replaced and (servers or failed_servers):
         # SPEC 5.5: only torrents that the arr apps alone would call superseded reach the media-server check.
-        paths: set[str] = set()
-        for ix in involved:
-            for e in ix.imports_from.get(h, ()):
-                paths |= ix.server_paths(e)
-                if e.dropped_path:  # protective: a library pointed at the download folder
-                    paths.add(e.dropped_path)
+        paths, _ = _server_inputs([h], involved, [])  # dropped paths too: a library pointed at the download folder
         files = _media_server_files(t)
         results = [srv.check(paths, files, replaced_current) for srv in servers]
         checks = [c for c, _ in results]
@@ -428,12 +426,161 @@ def detect(snapshot: ScanSnapshot, now: datetime) -> list[TorrentAssessment]:
     # library, never "nothing is listed".
     failed_servers += [s.snap.name for s in servers if not s.snap.files]
     servers = [s for s in servers if s.snap.files]
-    out: dict[tuple[int, str], TorrentAssessment] = {}
+    assess = _make_assess(indexes, queued, failed_arr, servers, failed_servers)
+    entries: list[tuple[TorrentInfo, TorrentAssessment]] = []
     for cs in snapshot.clients:
         for t in cs.torrents:
-            a = _assess_torrent(t, indexes, queued, failed_arr, servers, failed_servers)
-            prev = out.get(a.key)
-            # A client listing the same hash twice: the non-superseded view wins (protective).
-            if prev is None or (prev.superseded and not a.superseded):
-                out[a.key] = a
+            entries.append((t, assess(t)))
+    if snapshot.cross_seeds is not None:  # SPEC 5.6; None = off, output identical to rc.1
+        entries = _cross_seeds(entries, snapshot.cross_seeds, indexes, queued, failed_arr, servers, failed_servers)
+    out: dict[tuple[int, str], TorrentAssessment] = {}
+    for _t, a in entries:
+        prev = out.get(a.key)
+        # A client listing the same hash twice: the non-superseded view wins (protective).
+        if prev is None or (prev.superseded and not a.superseded):
+            out[a.key] = a
     return [out[k] for k in sorted(out)]
+
+
+def _make_assess(
+    indexes: list[_InstanceIndex],
+    queued: frozenset[str],
+    failed_arr: list[str],
+    servers: list[_ServerIndex],
+    failed_servers: list[str],
+) -> Callable[[TorrentInfo], TorrentAssessment]:
+    def assess(t: TorrentInfo) -> TorrentAssessment:
+        return _assess_torrent(t, indexes, queued, failed_arr, servers, failed_servers)
+
+    return assess
+
+
+def _server_inputs(
+    hashes: list[str], indexes: list[_InstanceIndex], media: list[MediaAssessment]
+) -> tuple[set[str], dict[str, set[int | None]]]:
+    """Library paths imported from ``hashes`` (rename chains, orphan renames, dropped paths) and, for R12, the
+    current-file path -> arr sizes of the REPLACED items in ``media``."""
+    paths: set[str] = set()
+    for h in hashes:
+        for ix in indexes:
+            for e in ix.imports_from.get(h, ()):
+                paths |= ix.server_paths(e)
+                if e.dropped_path:
+                    paths.add(e.dropped_path)
+    by_inst = {ix.snap.instance_id: ix for ix in indexes}
+    current: dict[str, set[int | None]] = {}
+    for ma in media:
+        if ma.status is not MediaStatus.REPLACED:
+            continue
+        ix = by_inst.get(ma.media.instance_id)
+        item = ix.snap.library.get(ma.media) if ix else None
+        cf = item.current_file if item else None
+        cp = normalize_path(cf.path) if cf else None
+        if cp:
+            current.setdefault(cp, set()).add(cf.size_bytes)
+    return paths, current
+
+
+def _cross_seeds(
+    entries: list[tuple[TorrentInfo, TorrentAssessment]],
+    inputs: CrossSeedInput,
+    indexes: list[_InstanceIndex],
+    queued: frozenset[str],
+    failed_arr: list[str],
+    servers: list[_ServerIndex],
+    failed_servers: list[str],
+) -> list[tuple[TorrentInfo, TorrentAssessment]]:
+    """SPEC 5.6 X1-X8: replace the assessment of every not-grabbed torrent that has a parent."""
+    by_inst = {ix.snap.instance_id: ix for ix in indexes}
+
+    def grabbed(h: str) -> bool:
+        return any(ix.grabs.get(h) for ix in indexes)
+
+    def imported(h: str) -> bool:
+        return any(ix.imports_from.get(h) for ix in indexes)
+
+    def library_status(m: MediaRef) -> tuple[MediaStatus | None, str]:
+        ix = by_inst.get(m.instance_id)
+        fallback = f"{m.media_type.value} #{m.media_id}"
+        item = ix.snap.library.get(m) if ix else None
+        if ix is None:
+            return None, fallback
+        if item is None:
+            return MediaStatus.REMOVED, fallback
+        if item.current_file is None:
+            return MediaStatus.MISSING, item.title or fallback
+        return None, item.title or fallback
+
+    sizes_memo: dict[tuple[int, str], set[int]] = {}
+
+    def current_sizes(p) -> set[int]:
+        got = sizes_memo.get(p.key)
+        if got is None:
+            got = sizes_memo[p.key] = _current_sizes(p)
+        return got
+
+    def _current_sizes(p) -> set[int]:
+        out: set[int] = set()
+        for ma in p.media:
+            ix = by_inst.get(ma.media.instance_id)
+            item = ix.snap.library.get(ma.media) if ix else None
+            cf = item.current_file if item else None
+            if cf is not None and isinstance(cf.size_bytes, int):
+                out.add(cf.size_bytes)
+        return out
+
+    keys = {a.key for _, a in entries}
+    merged: dict[tuple[int, str], TorrentAssessment] = {}
+    for _t, a in entries:  # parents use the protective merged view (R3)
+        prev = merged.get(a.key)
+        if prev is None or (prev.superseded and not a.superseded):
+            merged[a.key] = a
+    parents = [(t, merged[a.key]) for t, a in entries if grabbed(a.key[1])]
+    assess = _make_assess(indexes, queued, failed_arr, servers, failed_servers)
+    idx = xs.build_index(
+        parents, inputs, keys, assess, library_status, set(by_inst), bool(failed_arr),
+        lambda h: grabbed(h) or imported(h),
+    )  # fmt: skip
+    if not idx.by_key:
+        return entries
+    out: list[tuple[TorrentInfo, TorrentAssessment]] = []
+    for t, a in entries:
+        h = a.key[1]
+        # Not grabbed only; an arr that imported straight from this hash (Q2) may still use it: never a cross-seed.
+        res = None if grabbed(h) or imported(h) else xs.examine(
+            t, a.key, idx, inputs, current_sizes, h in queued, bool(failed_arr)
+        )  # fmt: skip
+        if res is None:
+            out.append((t, a))
+            continue
+        records = xs.parent_records(res)
+        if res.reasons:
+            out.append(
+                (
+                    t,
+                    TorrentAssessment(
+                        a.key, t.name, t.size_bytes, False, None, (), (), tuple(res.reasons), (), records
+                    ),
+                )
+            )
+            continue
+        at, ids, media, reason = xs.proven_assessment(t, a.key, res)
+        checks_out: tuple[MediaServerCheck, ...] = ()
+        if servers or failed_servers:  # X8: the parents' import paths + the cross-seed's own name + size
+            hashes = [p.server_hash for p in res.parents if p.server_hash]
+            paths, current = _server_inputs(hashes, indexes, list(media))
+            results = [srv.check(paths, _media_server_files(t), current) for srv in servers]
+            labels = {s.snap.server_id: s.label for s in servers}
+            ms_reasons = _media_server_reasons(results, labels, failed_servers)
+            checks_out = tuple(c for c, _ in results)
+            if ms_reasons:
+                out.append(
+                    (t, TorrentAssessment(
+                        a.key, t.name, t.size_bytes, False, None, ids, media, tuple(ms_reasons), checks_out, records
+                    ))
+                )  # fmt: skip
+                continue
+        out.append(
+            (t, TorrentAssessment(a.key, t.name, t.size_bytes, True, at, ids, media, (reason,), checks_out, records))
+        )
+    return out

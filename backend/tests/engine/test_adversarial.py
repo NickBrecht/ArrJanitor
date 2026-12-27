@@ -13,6 +13,7 @@ from datetime import UTC, timedelta, timezone
 
 import pytest
 
+from arrjanitor import engine
 from arrjanitor.contracts.models import (
     ArrKind,
     ClientKind,
@@ -29,7 +30,7 @@ from arrjanitor.contracts.models import (
 from arrjanitor.contracts.testing import FakeDownloadClient
 from arrjanitor.engine import detect, evaluate, execute, plan
 
-from ._world import T0, World, at, h, hardlinks, policy, rule
+from ._world import T0, World, at, cleaning, h, hardlinks, policy, rule, with_cross_seeds
 
 Random = random.Random  # seeded, deterministic test data (not crypto)
 MANUAL, MISSING, REMOVED, FOREIGN = "<manual>", "<missing>", "<removed>", "<foreign>"
@@ -45,6 +46,7 @@ class Sim:
     plex_listed: set  # hashes that some media server lists (by produced path or file name + size)
     plex_unknowable: set = dataclasses.field(default_factory=set)  # listed, but no history ties the path to it
     linked: set = dataclasses.field(default_factory=set)  # (client, hash) of torrents with a same-client link copy
+    owns: dict = dataclasses.field(default_factory=dict)  # files a data delete removes, when not phys (symlinks)
 
 
 def simulate(seed: int, *, n_media: int = 8, n_ops: int = 40, links: str | None = None) -> Sim:
@@ -162,6 +164,7 @@ def simulate(seed: int, *, n_media: int = 8, n_ops: int = 40, links: str | None 
     phys: dict = {}
     tfiles: dict = {}
     linked: set = set()
+    owns: dict = {}
     for dl in hashes:
         kw = {}
         if rng.random() < 0.1:
@@ -213,6 +216,8 @@ def simulate(seed: int, *, n_media: int = 8, n_ops: int = 40, links: str | None 
                 idx = range(i, i + 1)
             w.torrent(x, client=client, save_path=f"/links/{rng.choice(['t1', 't2'])}", category="xseed", **xdata)
             phys[(client, x)] = {(dl, i) for i in idx} if links == "symlink" else {(x, i) for i in idx}
+            if links == "symlink":  # deleting a symlink copy's data removes its links, never the target
+                owns[(client, x)] = {(x, "link", i) for i in idx}
             linked.add((client, dl))
     for _ in range(rng.randint(0, 3)):
         x = h(rng.getrandbits(64))
@@ -263,7 +268,7 @@ def simulate(seed: int, *, n_media: int = 8, n_ops: int = 40, links: str | None 
                         plex_listed.add(dl)
             if not entries:
                 w.plex_file("/tv/placeholder.mkv", 1, "placeholder", sid=sid)
-    return Sim(w, truth, hashes, produced, phys, plex_listed, plex_unknowable, linked)
+    return Sim(w, truth, hashes, produced, phys, plex_listed, plex_unknowable, linked, owns)
 
 
 def noisy(rng: random.Random):
@@ -556,6 +561,13 @@ def test_scale_5000_torrents_200k_events() -> None:
     print(timing)
     assert len(decisions[0].possible_linked_copies) == 4_998  # pathological all-match world: output-bound, not O(n^2)
     assert t3 - t0 < 12, timing
+    # the same world with cross-seed cleanup on: one data component of 5,000 torrents, none removable as a whole
+    on = with_cross_seeds(snap)
+    t4 = time.perf_counter()
+    d_on = evaluate(detect(on, now), on, cleaning(policy()), now)
+    t5 = time.perf_counter()
+    print(f"setting on: {t5 - t4:.2f}s")
+    assert all(not d.delete_data for d in d_on) and t5 - t4 < 12, f"setting on {t5 - t4:.2f}s"
 
 
 def linked_world(groups: int = 1000, eps: int = 5) -> World:
@@ -615,3 +627,94 @@ def test_scale_5000_torrents_in_linked_copy_groups() -> None:
     )
     assert all(len(d.shares_data_with_other_clients) == 1 for d in declared if not d.delete_data)
     assert t3 - t0 < 12, timing
+
+
+def owner_world(grabbed_pairs: int = 700, current: int = 35, eps: int = 10) -> World:
+    """Owner-scale shape: 3,633 torrents, 2,198 of them not grabbed by any arr (cross-seeds in link folders and in a
+    second client, plus manual adds). 1,435 grabbed: 700 superseded/replacement pairs and 35 current singles."""
+    w = World()
+    n = 0
+    grabbed: list[tuple[str, str, tuple[str, ...], tuple[int, ...], int]] = []
+    for p in range(grabbed_pairs + current):
+        old, new = h(f"{p:08x}a".rjust(40, "e")), h(f"{p:08x}b".rjust(40, "e"))
+        media = [w.ep(p * eps + e) for e in range(eps)]
+        base = at(p * 0.01)
+        for m in media:
+            w.grab(old, m, base)
+            w.imp(old, m, base + timedelta(minutes=5), f"/tv/{p}/{m.media_id}.a.mkv", size=(1 << 30) + m.media_id)
+        name = f"Show{p}.S01.720p"
+        files = tuple(f"{name}/Show{p}.S01E{e:02}.720p.mkv" for e in range(eps)) + (f"{name}/RARBG.txt",)
+        sizes = tuple((1 << 30) + p * eps + e for e in range(eps)) + (30,)
+        w.torrent(old, name=name, files=files, file_sizes=sizes, size_bytes=sum(sizes))
+        n += 1
+        grabbed.append((old, name, files, sizes, p))
+        if p < grabbed_pairs:
+            for m in media:
+                w.grab(new, m, base + timedelta(days=1))
+                w.imp(
+                    new,
+                    m,
+                    base + timedelta(days=1, minutes=5),
+                    f"/tv/{p}/{m.media_id}.b.mkv",
+                    size=(2 << 30) + m.media_id,
+                )
+            nname = f"Show{p}.S01.1080p"
+            nfiles = tuple(f"{nname}/Show{p}.S01E{e:02}.1080p.mkv" for e in range(eps))
+            nsizes = tuple((2 << 30) + p * eps + e for e in range(eps))
+            w.torrent(new, name=nname, files=nfiles, file_sizes=nsizes, size_bytes=sum(nsizes))
+            n += 1
+    not_grabbed = 0
+    for i in range(2_198):
+        old, name, files, sizes, p = grabbed[i % len(grabbed)]
+        x = h(f"{i:08x}c".rjust(40, "d"))
+        if i < 1_400:  # link-folder cross-seed in the same client
+            w.torrent(x, name=name, save_path=f"/links/t{i % 7}", files=files, file_sizes=sizes, size_bytes=sum(sizes),
+                      trackers=(f"https://t{i % 7}.example.net",))  # fmt: skip
+        elif i < 1_900:  # cross-seed in a second client
+            w.torrent(x, client=2, name=name, save_path="/data/torrents", files=files, file_sizes=sizes,
+                      size_bytes=sum(sizes), trackers=(f"https://t{i % 5}.example.org",))  # fmt: skip
+        else:  # manual add, unrelated
+            w.torrent(x, name=f"Manual.{i}", files=(f"Manual.{i}/m.mkv",), file_sizes=((3 << 30) + i,),
+                      size_bytes=(3 << 30) + i)  # fmt: skip
+        not_grabbed += 1
+    assert n + not_grabbed == 3_633 and not_grabbed == 2_198
+    return w
+
+
+def _pipeline(eng, snap, pol, now) -> tuple[float, float, float, list, list]:
+    t0 = time.perf_counter()
+    a = eng.detect(snap, now)
+    t1 = time.perf_counter()
+    d = eng.evaluate(a, snap, pol, now)
+    t2 = time.perf_counter()
+    eng.plan(d, mode=Mode.AUTO, approved=(), max_actions=10_000)
+    t3 = time.perf_counter()
+    return t1 - t0, t2 - t1, t3 - t2, a, d
+
+
+def test_scale_owner_shape_cross_seeds() -> None:
+    """3,633 torrents (2,198 not grabbed): setting off costs the same as rc.1; setting on stays within budget and
+    proves the cross-seeds of the 700 superseded torrents."""
+    from . import _rc1_engine as rc1
+
+    snap = owner_world().snapshot()
+    now = at(10_000)
+    pol = policy(max_actions=10_000)
+    best: dict[str, float] = {}
+    out = {}
+    for label, eng, s, p in (
+        ("rc1", rc1, snap, pol),
+        ("off", engine, snap, pol),
+        ("on", engine, with_cross_seeds(snap), cleaning(pol)),
+    ):
+        runs = [_pipeline(eng, s, p, now) for _ in range(3)]
+        best[label] = min(sum(r[:3]) for r in runs)
+        out[label] = runs[0]
+    timing = " ".join(f"{k} {v:.2f}s" for k, v in best.items())
+    print(timing)
+    a_on = out["on"][3]
+    proven = [x for x in a_on if x.superseded and x.cross_seed_parents]
+    assert len(proven) == 1_900 * 700 // 735 or len(proven) > 1_700, len(proven)
+    assert out["off"][3] == out["rc1"][3]
+    assert best["off"] < best["rc1"] * 1.10 + 0.05, timing
+    assert best["on"] < 12, timing

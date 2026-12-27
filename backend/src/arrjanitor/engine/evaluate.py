@@ -6,7 +6,7 @@ import bisect
 import math
 import posixpath
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -89,18 +89,6 @@ def _data_paths(t: TorrentInfo) -> set[str]:
     return paths
 
 
-def _ancestors(path: str) -> list[str]:
-    out = []
-    cur = path
-    while True:
-        parent = posixpath.dirname(cur)
-        if not parent or parent == cur:
-            break
-        out.append(parent)
-        cur = parent
-    return out
-
-
 # F3: other clients usually see the same files under other mount points, so paths cannot be compared there.
 # Torrents in different clients are also treated as sharing data when their torrent name + total size match, or
 # when any file has the same base name and size (unknown size on either side counts as a match: protective).
@@ -143,6 +131,8 @@ class _SharedDataIndex:
         self.by_name_size: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)
         self._memo: dict[tuple, frozenset[TorrentKey]] = {}
         self._client_memo: dict[tuple, list[str]] = {}
+        self.sigs: dict[TorrentKey, frozenset[tuple[str, int | None]]] = {}
+        self._anc: dict[str, tuple[str, ...]] = {}
         self.multi_client = len({cs.client_id for cs in snapshot.clients}) > 1
         for cs in snapshot.clients:
             for t in cs.torrents:
@@ -153,19 +143,30 @@ class _SharedDataIndex:
                 self.paths.setdefault(key, set()).update(ps)
                 for p in ps:
                     self.exact[(t.client_id, p)].add(h)
-                    for a in _ancestors(p):
+                    for a in self._ancestors(p):
                         self.under[(t.client_id, a)].add(h)
                 cp = normalize_path(t.content_path)
                 if cp:
                     self.content[cp].add(key)
                 # name/size index for every torrent: other clients (F3) and same-client linked copies (6.4)
                 self.by_torrent[(fold_name(t.name), t.size_bytes)].add(key)
-                for name, size in _signatures(t):
+                sigs = frozenset(_signatures(t))
+                self.sigs.setdefault(key, sigs)  # the first listing wins, as for self.torrents
+                for name, size in sigs:
                     self.by_name[name].add(key)
                     if size is None:
                         self.by_name_unsized[name].add(key)
                     else:
                         self.by_name_size[(name, size)].add(key)
+
+    def _ancestors(self, path: str) -> tuple[str, ...]:
+        """Ancestors of ``path``, nearest first; memoised per run (files of one torrent share directories)."""
+        got = self._anc.get(path)
+        if got is None:
+            parent = posixpath.dirname(path)
+            got = () if not parent or parent == path else (parent, *self._ancestors(parent))
+            self._anc[path] = got
+        return got
 
     def same_client(self, key: TorrentKey) -> set[str]:
         client, h = key
@@ -173,7 +174,7 @@ class _SharedDataIndex:
         for p in self.paths.get(key, ()):
             found |= self.exact.get((client, p), set())
             found |= self.under.get((client, p), set())
-            for a in _ancestors(p):
+            for a in self._ancestors(p):
                 found |= self.exact.get((client, a), set())
         found.discard(h)
         return found
@@ -200,7 +201,7 @@ class _SharedDataIndex:
         if t is None:
             return set()
         found = set(self.by_torrent.get((fold_name(t.name), t.size_bytes), ()))
-        found |= self._file_matches(frozenset(_signatures(t)))
+        found |= self._file_matches(self.sigs[key])
         found.discard(key)
         return found
 
@@ -223,7 +224,7 @@ class _SharedDataIndex:
         if t is None:
             return ()
         client, me = key
-        sigs = frozenset(_signatures(t))
+        sigs = self.sigs[key]
         ck = (client, sigs)
         memo = self._client_memo.get(ck)
         if memo is None:
@@ -321,20 +322,55 @@ def _label_excluded(t: TorrentInfo, labels: set[str]) -> str | None:
     return None
 
 
-def _decide(
+@dataclass(slots=True)
+class _Own:
+    """Everything a decision needs except the shared-data outcome (SPEC 6.1-6.3 plus the sharing facts)."""
+
+    a: TorrentAssessment
+    t: TorrentInfo
+    rule: Rule
+    tracker: str | None
+    keep: list[Reason]
+    wait: list[Reason]
+    info: list[Reason]
+    seed: _Seed
+    grace_end: datetime | None
+    same: list[str]
+    other: list[TorrentKey]
+    linked: tuple[str, ...]
+    has_path: bool
+    now: datetime
+
+    @property
+    def eligible_at(self) -> datetime | None:
+        if not self.wait:
+            return self.grace_end
+        at: datetime | None = self.grace_end
+        if self.seed.reasons:
+            seed_end = None if self.seed.remaining_time is None else self.now + self.seed.remaining_time
+            at = None if seed_end is None else max(d for d in (self.grace_end, seed_end) if d is not None)
+        return at
+
+
+@dataclass(frozen=True, slots=True)
+class _Group:
+    """SPEC 5.6 X9 outcome for one candidate. ``whole``: every member qualifies, data deleted together."""
+
+    members: tuple[TorrentKey, ...]
+    whole: bool
+    waiting_for: tuple[TorrentKey, ...] = ()  # members not yet eligible by their own rules (whole groups only)
+    eligible_at: datetime | None = None
+
+
+def _own(
     a: TorrentAssessment,
-    t: TorrentInfo | None,
+    t: TorrentInfo,
     policy: Policy,
     rules: list[Rule],
     default: Rule,
     shared: _SharedDataIndex,
     now: datetime,
-) -> CandidateDecision:
-    if t is None:  # superseded assessment without a torrent in the snapshot: nothing to judge, keep
-        return CandidateDecision(
-            a, DecisionStatus.KEEP, default.id, default.name, None, None, False, (), 0, None,
-            (Reason(ReasonCode.SEED_DATA_UNKNOWN, "Torrent is not in the client snapshot"),),
-        )  # fmt: skip
+) -> _Own:
     hosts: list[str] = []
     for url in t.trackers:
         hh = host_of(url)
@@ -345,7 +381,6 @@ def _decide(
 
     keep: list[Reason] = []
     wait: list[Reason] = []
-    info: list[Reason] = []
 
     # 1. exclusions
     labels = {e.value.strip().lower() for e in policy.exclusions if e.kind is ExclusionKind.LABEL and e.value.strip()}
@@ -367,76 +402,206 @@ def _decide(
     seed = _check_seed(rule, t, now)
     wait.extend(seed.reasons)
 
-    # 4. shared data
-    action = rule.action
     same = sorted(shared.same_client(a.key))
     other = sorted(shared.other_clients(a.key))
-    has_path = bool(normalize_path(t.content_path))
-    if same or other or not has_path:
-        parts = []
-        if same:
-            parts.append(f"{len(same)} other torrent(s) in this client")
-        if other:
-            parts.append(f"{len(other)} torrent(s) in other clients (same path, or same name and size)")
-        what = " and ".join(parts) if parts else "an unknown data path"
-        if policy.cross_seed_policy is CrossSeedPolicy.SKIP and (same or other):
-            keep.append(Reason(ReasonCode.CROSS_SEED_SKIPPED, f"Shares data with {what}; cross-seed policy is skip"))
-        elif action is RuleAction.REMOVE_WITH_DATA:
-            action = RuleAction.REMOVE_KEEP_DATA
-            info.append(
-                Reason(ReasonCode.CROSS_SEED_DATA_KEPT, f"Shares data with {what}: the torrent is removed, data kept")
-            )
-
-    # 4b. possible link-based copies in the same client (another directory, same files by name + size). Symlink
-    # cross-seeds point into this torrent's data, so deleting it breaks them; hardlinks/copies are independent.
-    # We cannot see link types, so the default is protective; the owner may declare "hardlinks or copies"
-    # (Policy.cross_seeds_use_hardlinks; only literal True counts).
     linked = shared.same_client_copies(a.key, exclude=same)
+    has_path = bool(normalize_path(t.content_path))
+    return _Own(a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now)
+
+
+def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
+    """Shared data (6.4, or the X9 group outcome) and the final status."""
+    a, t, rule, same, other, linked = o.a, o.t, o.rule, o.same, o.other, o.linked
+    keep, wait, info = list(o.keep), list(o.wait), list(o.info)
+    rule_note = f"rule '{rule.name}'"
+    action = rule.action
     hardlinks = policy.cross_seeds_use_hardlinks is True
-    if linked and not hardlinks:
-        msg = (
-            f"{len(linked)} other torrent(s) in this client have the same files in another directory; if they were "
-            "linked with symlinks, deleting this data would break them"
-        )
-        if policy.cross_seed_policy is CrossSeedPolicy.SKIP:
-            keep.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}; cross-seed policy is skip"))
-        elif action is RuleAction.REMOVE_WITH_DATA:
-            action = RuleAction.REMOVE_KEEP_DATA
-            info.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}: the torrent is removed, data kept"))
+    whole = group is not None and group.whole
+
+    if not whole:
+        # 4. shared data
+        if same or other or not o.has_path:
+            parts = []
+            if same:
+                parts.append(f"{len(same)} other torrent(s) in this client")
+            if other:
+                parts.append(f"{len(other)} torrent(s) in other clients (same path, or same name and size)")
+            what = " and ".join(parts) if parts else "an unknown data path"
+            if policy.cross_seed_policy is CrossSeedPolicy.SKIP and (same or other):
+                keep.append(
+                    Reason(ReasonCode.CROSS_SEED_SKIPPED, f"Shares data with {what}; cross-seed policy is skip")
+                )
+            elif action is RuleAction.REMOVE_WITH_DATA:
+                action = RuleAction.REMOVE_KEEP_DATA
+                info.append(
+                    Reason(
+                        ReasonCode.CROSS_SEED_DATA_KEPT, f"Shares data with {what}: the torrent is removed, data kept"
+                    )
+                )
+
+        # 4b. possible link-based copies in the same client (another directory, same files by name + size).
+        # Symlink cross-seeds point into this torrent's data, so deleting it breaks them; hardlinks/copies are
+        # independent. We cannot see link types, so the default is protective; the owner may declare "hardlinks
+        # or copies" (Policy.cross_seeds_use_hardlinks; only literal True counts).
+        if linked and not hardlinks:
+            msg = (
+                f"{len(linked)} other torrent(s) in this client have the same files in another directory; if they "
+                "were linked with symlinks, deleting this data would break them"
+            )
+            if policy.cross_seed_policy is CrossSeedPolicy.SKIP:
+                keep.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}; cross-seed policy is skip"))
+            elif action is RuleAction.REMOVE_WITH_DATA:
+                action = RuleAction.REMOVE_KEEP_DATA
+                info.append(Reason(ReasonCode.POSSIBLE_LINKED_COPY, f"{msg}: the torrent is removed, data kept"))
 
     delete_data = action is RuleAction.REMOVE_WITH_DATA
     reclaimable = t.size_bytes if delete_data else 0
     space_note = ""
-    if delete_data and linked:  # declared hardlinks: deleting is safe, but the other copy keeps the blocks in use
+    if delete_data and linked and (hardlinks or not whole):
+        # declared hardlinks: deleting is safe, but the other copy keeps the blocks in use
         space_note = (
             f"; may not free space: {len(linked)} other torrent(s) in this client have the same files (hardlinks "
             "keep the data on disk)"
         )
-    extra = {"possible_linked_copies": linked, "reclaimable_uncertain": bool(space_note)}
+    if whole and group is not None:
+        n = len(group.members)
+        if not keep and not wait and group.waiting_for:
+            wait.append(
+                Reason(
+                    ReasonCode.GROUP_WAITING,
+                    f"Waiting for {len(group.waiting_for)} torrent(s) with the same data to meet their own rules, "
+                    "so the data can be deleted together",
+                )
+            )
+        space_note += f"; removed together with {n} torrent(s) that share its data"
+    extra = {
+        "possible_linked_copies": linked,
+        "reclaimable_uncertain": bool(delete_data and linked and (hardlinks or not whole)),
+        "data_group": group.members if group is not None else (),
+        "group_waiting_for": group.waiting_for if whole and group is not None else (),
+    }
 
     tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None
     others = tuple(other)
     if keep:
         return CandidateDecision(
-            a, DecisionStatus.KEEP, rule.id, rule.name, tracker, None, False, tuple(same), 0, None,
+            a, DecisionStatus.KEEP, rule.id, rule.name, o.tracker, None, False, tuple(same), 0, None,
             tuple(keep + wait + info), None, others, **{**extra, "reclaimable_uncertain": False},
         )  # fmt: skip
     if wait:
-        eligible_at: datetime | None = grace_end
-        if seed.reasons:
-            seed_end = None if seed.remaining_time is None else now + seed.remaining_time
-            eligible_at = None if seed_end is None else max(d for d in (grace_end, seed_end) if d is not None)
+        eligible_at = o.eligible_at
+        if whole and group is not None and group.waiting_for:
+            eligible_at = group.eligible_at
         return CandidateDecision(
-            a, DecisionStatus.WAITING, rule.id, rule.name, tracker, action, delete_data, tuple(same), reclaimable,
+            a, DecisionStatus.WAITING, rule.id, rule.name, o.tracker, action, delete_data, tuple(same), reclaimable,
             eligible_at, tuple(wait + info), tag, others, **extra,
         )  # fmt: skip
     eligible = Reason(
         ReasonCode.ELIGIBLE, f"All safety checks of {rule_note} passed; action: {action.value}{space_note}"
     )
     return CandidateDecision(
-        a, DecisionStatus.ELIGIBLE, rule.id, rule.name, tracker, action, delete_data, tuple(same), reclaimable,
-        grace_end, (eligible, *info), tag, others, **extra,
+        a, DecisionStatus.ELIGIBLE, rule.id, rule.name, o.tracker, action, delete_data, tuple(same), reclaimable,
+        o.grace_end, (eligible, *info), tag, others, **extra,
     )  # fmt: skip
+
+
+def _missing(a: TorrentAssessment, default: Rule) -> CandidateDecision:
+    """Superseded assessment without a torrent in the snapshot: nothing to judge, keep."""
+    return CandidateDecision(
+        a, DecisionStatus.KEEP, default.id, default.name, None, None, False, (), 0, None,
+        (Reason(ReasonCode.SEED_DATA_UNKNOWN, "Torrent is not in the client snapshot"),),
+    )  # fmt: skip
+
+
+def _decide(
+    a: TorrentAssessment,
+    t: TorrentInfo | None,
+    policy: Policy,
+    rules: list[Rule],
+    default: Rule,
+    shared: _SharedDataIndex,
+    now: datetime,
+) -> CandidateDecision:
+    if t is None:
+        return _missing(a, default)
+    return _finish(_own(a, t, policy, rules, default, shared, now), policy, None)
+
+
+def _neighbours(
+    shared: _SharedDataIndex, key: TorrentKey, hardlinks: bool, own: _Own | None = None
+) -> Iterator[TorrentKey]:
+    """Torrents whose data overlaps ``key``'s (6.4 path or F3) or may be linked to it (unless hardlinks), lazily.
+    Candidates reuse the facts computed for their own decision."""
+    if own is not None:
+        same, other, linked = own.same, own.other, own.linked
+    else:
+        same = sorted(shared.same_client(key))
+        other = sorted(shared.other_clients(key))
+        linked = shared.same_client_copies(key, exclude=same)
+    for x in same:
+        yield (key[0], x)
+    yield from other
+    if not hardlinks:
+        for x in linked:
+            yield (key[0], x)
+
+
+def _groups(owns: dict[TorrentKey, _Own], shared: _SharedDataIndex, policy: Policy) -> dict[TorrentKey, _Group]:
+    """SPEC 5.6 X9: data groups. A group is the connected set of torrents linked by shared or possibly linked data;
+    it is removed with data as a whole only if every member is a candidate (superseded, not excluded) whose own
+    rule deletes data and whose data path is known. Otherwise every candidate in it falls back to 6.4; its group
+    then lists its direct sharers (the members that block the data delete).
+
+    Cost: each torrent's neighbours are walked at most once, and the walk stops at the first torrent that does not
+    qualify, so a component that cannot be removed as a whole costs little more than finding one blocker."""
+    hardlinks = policy.cross_seeds_use_hardlinks is True
+
+    def qualifies(k: TorrentKey) -> bool:
+        o = owns.get(k)
+        return o is not None and not o.keep and o.rule.action is RuleAction.REMOVE_WITH_DATA and o.has_path
+
+    out: dict[TorrentKey, _Group] = {}
+    done: set[TorrentKey] = set()
+    for start in sorted(owns):
+        if start in done or not qualifies(start):
+            continue
+        seen = {start}
+        queue = [start]
+        whole = True
+        edges = False
+        while queue and whole:
+            k = queue.pop()
+            for n in _neighbours(shared, k, hardlinks, owns.get(k)):
+                if n == k:
+                    continue
+                edges = True
+                if n in seen:
+                    continue
+                if not qualifies(n):
+                    whole = False
+                    break
+                seen.add(n)
+                queue.append(n)
+        done |= seen  # one component: if it is not whole, none of its members can delete data together
+        if not whole or not edges:
+            continue
+        ordered = sorted(seen)
+        waiting = [k for k in ordered if owns[k].wait]
+        ats = [owns[k].eligible_at for k in seen]
+        at = None if any(x is None for x in ats) else max(x for x in ats if x is not None)
+        for i, k in enumerate(ordered):
+            members = (*ordered[:i], *ordered[i + 1 :])
+            out[k] = _Group(members, True, tuple(x for x in waiting if x != k), at)
+    for k, o in owns.items():  # not removable as a whole: the direct sharers block the data delete
+        if k not in out:
+            members = [(k[0], x) for x in o.same]
+            members += o.other
+            if not hardlinks:
+                members += [(k[0], x) for x in o.linked]
+            if members:
+                # disjoint sorted runs (same, other clients, linked): sorting is near-linear
+                out[k] = _Group(tuple(sorted(members)), False)
+    return out
 
 
 def evaluate(
@@ -450,10 +615,24 @@ def evaluate(
     rules, default = _ordered_rules(policy)
     shared = _SharedDataIndex(snapshot)
     out: dict[TorrentKey, CandidateDecision] = {}
+    if policy.clean_cross_seeds is not True:  # rc.1 path, unchanged
+        for a in assessments:
+            if not a.superseded or a.key in out:
+                continue
+            out[a.key] = _decide(a, shared.torrents.get(a.key), policy, rules, default, shared, now)
+        return [out[k] for k in sorted(out)]
+    owns: dict[TorrentKey, _Own] = {}
     for a in assessments:
-        if not a.superseded or a.key in out:
+        if not a.superseded or a.key in out or a.key in owns:
             continue
-        out[a.key] = _decide(a, shared.torrents.get(a.key), policy, rules, default, shared, now)
+        t = shared.torrents.get(a.key)
+        if t is None:
+            out[a.key] = _missing(a, default)
+        else:
+            owns[a.key] = _own(a, t, policy, rules, default, shared, now)
+    groups = _groups(owns, shared, policy)
+    for k, o in owns.items():
+        out[k] = _finish(o, policy, groups.get(k))
     return [out[k] for k in sorted(out)]
 
 

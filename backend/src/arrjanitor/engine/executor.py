@@ -49,7 +49,8 @@ def execute(
 
     dry_run=True calls nothing on any adapter. TorrentNotFoundError -> GONE. Unreachable/auth errors (and any
     unexpected exception) -> FAILED and every later action for that client ABORTED. Other IntegrationError ->
-    FAILED, continue.
+    FAILED, continue. SPEC 5.6 X11: a FAILED/ABORTED member of a data group makes the group's remaining members
+    ABORTED (not attempted).
     """
     results: list[ActionResult] = []
     if dry_run is not False:  # anything but an explicit False is treated as a dry run
@@ -58,36 +59,50 @@ def execute(
         return results
 
     aborted: dict[int, str] = {}
+    failed_groups: set[str] = set()
     done: set[tuple[int, str]] = set()
     for p in plan.actions:
-        client_id = p.key[0]
-        if client_id in aborted:
-            results.append(ActionResult(p, ActionStatus.ABORTED, None, 0, f"Not attempted: {aborted[client_id]}"))
+        if p.group is not None and p.group in failed_groups:  # SPEC 5.6 X11
+            results.append(
+                ActionResult(p, ActionStatus.ABORTED, None, 0, "Not attempted: a torrent with the same data failed")
+            )
             continue
-        if p.key in done:
-            results.append(ActionResult(p, ActionStatus.ABORTED, None, 0, "Duplicate action in plan; not repeated"))
-            continue
-        done.add(p.key)
-        adapter = adapters.get(client_id)
-        if adapter is None:
-            results.append(ActionResult(p, ActionStatus.FAILED, clock(), 0, "No adapter for this download client"))
-            continue
-        if p.action is RuleAction.TAG and not (p.tag or "").strip():
-            results.append(ActionResult(p, ActionStatus.FAILED, clock(), 0, "Tag action has no tag configured"))
-            continue
-        try:
-            _call(adapter, p)
-        except TorrentNotFoundError as exc:
-            results.append(ActionResult(p, ActionStatus.GONE, clock(), 0, _err(exc)))
-        except (ServiceUnreachableError, AuthenticationError) as exc:
-            results.append(ActionResult(p, ActionStatus.FAILED, clock(), 0, _err(exc)))
-            aborted[client_id] = f"client failed earlier in this run ({type(exc).__name__})"
-        except IntegrationError as exc:
-            results.append(ActionResult(p, ActionStatus.FAILED, clock(), 0, _err(exc)))
-        except Exception as exc:  # adapter bug: state unknown, stop touching this client
-            results.append(ActionResult(p, ActionStatus.FAILED, clock(), 0, f"Unexpected error: {_err(exc)}"))
-            aborted[client_id] = "unexpected adapter error earlier in this run"
-        else:
-            freed = p.reclaimable_bytes if (p.action is RuleAction.REMOVE_WITH_DATA and p.delete_data) else 0
-            results.append(ActionResult(p, ActionStatus.OK, clock(), freed))
+        res = _one(p, adapters, aborted, done, clock)
+        results.append(res)
+        if p.group is not None and res.status in (ActionStatus.FAILED, ActionStatus.ABORTED):
+            failed_groups.add(p.group)
     return results
+
+
+def _one(
+    p: PlannedAction,
+    adapters: Mapping[int, DownloadClientAdapter],
+    aborted: dict[int, str],
+    done: set[tuple[int, str]],
+    clock: Callable[[], datetime],
+) -> ActionResult:
+    client_id = p.key[0]
+    if client_id in aborted:
+        return ActionResult(p, ActionStatus.ABORTED, None, 0, f"Not attempted: {aborted[client_id]}")
+    if p.key in done:
+        return ActionResult(p, ActionStatus.ABORTED, None, 0, "Duplicate action in plan; not repeated")
+    done.add(p.key)
+    adapter = adapters.get(client_id)
+    if adapter is None:
+        return ActionResult(p, ActionStatus.FAILED, clock(), 0, "No adapter for this download client")
+    if p.action is RuleAction.TAG and not (p.tag or "").strip():
+        return ActionResult(p, ActionStatus.FAILED, clock(), 0, "Tag action has no tag configured")
+    try:
+        _call(adapter, p)
+    except TorrentNotFoundError as exc:
+        return ActionResult(p, ActionStatus.GONE, clock(), 0, _err(exc))
+    except (ServiceUnreachableError, AuthenticationError) as exc:
+        aborted[client_id] = f"client failed earlier in this run ({type(exc).__name__})"
+        return ActionResult(p, ActionStatus.FAILED, clock(), 0, _err(exc))
+    except IntegrationError as exc:
+        return ActionResult(p, ActionStatus.FAILED, clock(), 0, _err(exc))
+    except Exception as exc:  # adapter bug: state unknown, stop touching this client
+        aborted[client_id] = "unexpected adapter error earlier in this run"
+        return ActionResult(p, ActionStatus.FAILED, clock(), 0, f"Unexpected error: {_err(exc)}")
+    freed = p.reclaimable_bytes if (p.action is RuleAction.REMOVE_WITH_DATA and p.delete_data) else 0
+    return ActionResult(p, ActionStatus.OK, clock(), freed)
