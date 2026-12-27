@@ -252,9 +252,10 @@ class DelugeAdapter(AdapterBase):
                 raise ProtocolError(f"{self.service}: unexpected file list response", service=self.service)
             for h, st in result.items():
                 h = str(h).lower()
-                if h not in chunk or not isinstance(st, dict):
+                if h not in chunk:
                     continue
-                out[h] = file_list(st.get("files"), "path", "size", service=self.service, h=h)
+                files = st.get("files") if isinstance(st, dict) else None
+                out[h] = file_list(files, "path", "size", service=self.service, h=h)
         return out
 
     def _parse(self, torrent_hash: str, st: dict[str, Any]) -> TorrentInfo:

@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from .clients_common import content_root, epoch, new_session
+from .clients_common import content_root, epoch, faulty_files, new_session
 from .hub import MockHub, generic_fault_response, install_control, late_response, strip_url_base
 from .world import ClientState, Torrent
 
@@ -241,21 +241,20 @@ def route(hub: MockHub, name: str, c: ClientState, path: str, request: Request, 
             ]
             return JSONResponse(pseudo + real)
         if path.endswith("/files"):
-            return JSONResponse(
-                [
-                    {
-                        "index": i,
-                        "name": f.path,
-                        "size": f.size,
-                        "progress": t.progress,
-                        "priority": 1,
-                        "is_seed": t.progress >= 1,
-                        "piece_range": [0, 1],
-                        "availability": 1,
-                    }
-                    for i, f in enumerate(t.files)
-                ]
-            )
+            entries = [
+                {
+                    "index": i,
+                    "name": f.path,
+                    "size": f.size,
+                    "progress": t.progress,
+                    "priority": 1,
+                    "is_seed": t.progress >= 1,
+                    "piece_range": [0, 1],
+                    "availability": 1,
+                }
+                for i, f in enumerate(t.files)
+            ]
+            return JSONResponse(faulty_files(t, entries, "name", "size", not_a_list={}))
         return JSONResponse({"save_path": t.save_path, "seeding_time": t.seeding_time_s})
     if path == "/api/v2/torrents/delete":
         hashes = str(form.get("hashes", ""))

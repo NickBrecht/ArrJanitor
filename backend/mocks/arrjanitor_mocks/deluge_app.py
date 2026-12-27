@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from .clients_common import DELUGE_LABEL_RE, epoch, host_of, new_session
+from .clients_common import DELUGE_LABEL_RE, epoch, faulty_files, host_of, new_session
 from .hub import MockHub, generic_fault_response, install_control, late_response, strip_url_base
 from .world import ClientState, Torrent
 
@@ -87,7 +87,7 @@ def torrent_status(t: Torrent, keys: list[str], label_plugin: bool) -> dict[str,
         "tracker_status": "Announce OK",
         "paused": t.state == "paused",
         "total_seeds": 12,
-        "files": files,
+        "files": faulty_files(t, files, "path", "size"),
         "num_files": len(t.files),
         "move_completed_path": t.save_path,
         "message": "OK",

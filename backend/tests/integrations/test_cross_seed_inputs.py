@@ -12,7 +12,6 @@ from typing import Any
 import httpx
 import pytest
 
-from arrjanitor.contracts.errors import ProtocolError
 from arrjanitor.contracts.models import ClientKind, DownloadClientConfig
 from arrjanitor.integrations.clients import DelugeAdapter, QBittorrentAdapter, TransmissionAdapter
 from arrjanitor_mocks import MockWorld, scenario_path, start_mocks
@@ -162,17 +161,17 @@ def test_integral_float_and_numeric_string_sizes_are_exact(client: str) -> None:
 
 @pytest.mark.parametrize("client", CLIENTS)
 @pytest.mark.parametrize("bad", [MISSING, None, -1, 1.5, "big", True, [1]], ids=repr)
-def test_file_without_exact_size_fails_the_fetch(client: str, bad: Any) -> None:
-    """A missing size must not become 0 (that would hide a media file as ignorable boilerplate)."""
-    with pytest.raises(ProtocolError, match="exact size"):
-        BUILD[client](entries(client, [("ok.mkv", 10), ("bad.mkv", bad)])).fetch_files([H])
+def test_file_without_exact_size_has_unknown_size(client: str, bad: Any) -> None:
+    """A missing size must not become 0 (that would hide a media file as ignorable boilerplate): it is None."""
+    got = BUILD[client](entries(client, [("ok.mkv", 10), ("bad.mkv", bad)])).fetch_files([H])[H]
+    assert got.files == ("ok.mkv", "bad.mkv") and got.sizes == (10, None) and got.problem is None
 
 
 @pytest.mark.parametrize("client", CLIENTS)
 @pytest.mark.parametrize("bad", [MISSING, None, "", 5], ids=repr)
-def test_file_without_name_fails_the_fetch(client: str, bad: Any) -> None:
-    with pytest.raises(ProtocolError, match="usable name"):
-        BUILD[client](entries(client, [(bad, 10)])).fetch_files([H])
+def test_file_without_name_makes_the_list_unusable(client: str, bad: Any) -> None:
+    got = BUILD[client](entries(client, [("ok.mkv", 10), (bad, 10)])).fetch_files([H])[H]
+    assert got.files == () and got.sizes == () and got.problem and "file 2" in got.problem
 
 
 # ------------------------------------------------------------------ mock behaviour for the cross-seed cases

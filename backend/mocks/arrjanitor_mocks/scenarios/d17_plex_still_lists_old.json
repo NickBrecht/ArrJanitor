@@ -194,7 +194,9 @@
      ],
      "label": "radarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "b79b2213b3056fc9d37ad4def64c33fe95d836d8",
@@ -218,7 +220,9 @@
      ],
      "label": "radarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     }
    ],
    "daemon_connected": false,

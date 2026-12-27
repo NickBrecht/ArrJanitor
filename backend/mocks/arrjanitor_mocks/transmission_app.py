@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from .clients_common import epoch, host_of
+from .clients_common import epoch, faulty_files, host_of
 from .hub import MockHub, generic_fault_response, install_control, late_response, strip_url_base
 from .world import ClientState, Torrent
 
@@ -53,7 +53,12 @@ def tr_fields(t: Torrent, tid: int, rpc_version: int) -> dict[str, Any]:
             }
             for i, u in enumerate(t.trackers)
         ],
-        "files": [{"name": f.path, "length": f.size, "bytesCompleted": int(f.size * t.progress)} for f in t.files],
+        "files": faulty_files(
+            t,
+            [{"name": f.path, "length": f.size, "bytesCompleted": int(f.size * t.progress)} for f in t.files],
+            "name",
+            "length",
+        ),
     }
     if rpc_version >= 16:
         out["labels"] = list(t.tags)

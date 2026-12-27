@@ -369,7 +369,9 @@
      ],
      "label": null,
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "944e824b484be93dc6a72ac1271bb669c4d61620",
@@ -393,7 +395,9 @@
      ],
      "label": null,
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "7ebcd6c38a720df3f92cf6c23f8b744344d80d76",
@@ -417,7 +421,9 @@
      ],
      "label": null,
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "fb8b5e5ebe37a50c77a54144dc4912ae2c589e62",
@@ -441,7 +447,9 @@
      ],
      "label": null,
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     }
    ],
    "daemon_connected": false,

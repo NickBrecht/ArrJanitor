@@ -75,8 +75,11 @@ documentation and not yet seen in a real response.
 - File lists (all three clients): each file's path relative to the save path (top folder included for multi-file
   torrents, only the file name for single-file torrents, `\` turned into `/`) and its **exact size in bytes**, as
   the client reports it (Deluge `files[].size`, qBittorrent `/torrents/files` `size`, Transmission `files[].length`;
-  all are whole byte counts, also above 4 GB). Names are not Unicode-normalised by the adapters. A file without a
-  name or a whole, non-negative size fails the fetch rather than being read as size 0. Files the user chose not to
+  all are whole byte counts, also above 4 GB). Names are not Unicode-normalised by the adapters. Bad data stays on
+  its torrent and is never read as size 0: a file whose size is missing, negative or not a whole number keeps its
+  name with an unknown size (None); a file without a name, or no list at all, makes that torrent's list unusable
+  (`TorrentFiles.problem`, empty list). The rest of the client is read normally; one warning per torrent names the
+  hash and the file index, never a file name. Files the user chose not to
   download (priority "skip", common in partial cross-seeds) are still listed with their full size; the adapters do
   not report priorities. File-list shapes are checked against the mocks only (the real samples carry no file
   lists).

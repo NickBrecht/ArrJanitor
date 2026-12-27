@@ -1553,7 +1553,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "81a6158721a9b5748597e123bf3208352380cc86",
@@ -1577,7 +1579,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "fe43e32fdf836505f21bc785caaea73615c2956a",
@@ -1601,7 +1605,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "3c390aa53386613babf8dea078659901542c14df",
@@ -1625,7 +1631,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "ad4e73f7846432fcd258e9e766c066a1bc030c2c",
@@ -1649,7 +1657,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "9a2098a386a6b9d6fa63cd84bb9194c72c6581cd",
@@ -1673,7 +1683,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "57fb2843560b3a135f95708f5cd9b54cee4205eb",
@@ -1697,7 +1709,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "6007c2fbb4568d027360d87eac632104d2af5351",
@@ -1721,7 +1735,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "67eea52ac68a738e67b00e01087479db2336b35b",
@@ -1745,7 +1761,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     },
     {
      "hash": "79c6d7f406bb9f583381d2cbfa28fe0ab00f27f6",
@@ -1769,7 +1787,9 @@
      ],
      "label": "tv-sonarr",
      "tags": [],
-     "error": false
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0
     }
    ],
    "daemon_connected": false,

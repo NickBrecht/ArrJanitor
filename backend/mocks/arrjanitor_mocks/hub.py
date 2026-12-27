@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from .world import MockWorld
+from .world import FileFault, MockWorld
 
 FaultMode = Literal[
     "auth",
@@ -42,6 +42,14 @@ class Advance(BaseModel):
 
     def total_seconds(self) -> float:
         return self.days * 86400 + self.hours * 3600 + self.seconds_
+
+
+class BreakFiles(BaseModel):
+    """Body of POST /__mock__/break_files on a download-client mock (see MockWorld.break_file_list)."""
+
+    hash: str
+    fault: FileFault | None = None
+    index: int = 0
 
 
 @dataclass
@@ -162,6 +170,17 @@ def install_control(app: FastAPI, hub: MockHub, name: str) -> None:
     def advance(step: Advance) -> JSONResponse:
         hub.advance(step.total_seconds())
         return JSONResponse({"ok": True, "anchor": hub.world.anchor.isoformat()})
+
+    @app.post("/__mock__/break_files")
+    def break_files(req: BreakFiles) -> JSONResponse:
+        with hub.lock:
+            if name not in hub.world.clients:
+                return JSONResponse({"ok": False, "error": f"{name} is not a download client"}, status_code=404)
+            try:
+                hub.world.break_file_list(name, req.hash, req.fault, index=req.index)
+            except (KeyError, IndexError) as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=404)
+        return JSONResponse({"ok": True})
 
     @app.post("/__mock__/reset")
     def reset() -> JSONResponse:

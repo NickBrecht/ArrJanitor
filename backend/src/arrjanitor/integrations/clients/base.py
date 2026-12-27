@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from typing import Any
@@ -21,6 +22,7 @@ from ..diagnose import explain
 from ..http import BaseUrl, HttpSession, RetryPolicy, parse_base_url
 
 HASH_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+log = logging.getLogger(__name__)
 
 
 def file_list(raw: Any, name_key: str, size_key: str, *, service: str, h: str) -> TorrentFiles:
@@ -28,24 +30,37 @@ def file_list(raw: Any, name_key: str, size_key: str, *, service: str, h: str) -
     multi-file torrents, just the file name for single-file ones; separators unified to "/"), and each file's exact
     size in bytes. Names are passed on unchanged otherwise (no Unicode normalisation: matching does that).
 
-    Strict on purpose: matching and sharing compare (base name, exact size), and a missing size read as 0 would
-    make a large file look like ignorable boilerplate. A file without a name or a whole, non-negative size fails
-    the fetch (``ProtocolError``) instead of producing a list that is quietly wrong."""
+    Never raises for bad data, and never reads a bad size as 0 (that would make a large file look like ignorable
+    boilerplate). Problems stay on this torrent (SPEC 4.4):
+      * a file whose size is missing, negative or not a whole number keeps its name with size ``None`` (unknown);
+      * a file without a usable name, or no list at all, makes the whole list unusable: ``TorrentFiles((), (),
+        problem=...)``; a file that cannot be placed on disk makes every path check for it unknowable.
+    One warning per torrent and call names the hash and the file index, never a file name."""
     if not isinstance(raw, list):
-        raise ProtocolError(f"{service}: torrent {h} has no file list", service=service)
+        log.warning("%s: torrent %s: no file list in the answer; its file list is unusable", service, h)
+        return TorrentFiles((), (), problem=f"{service} reported no file list")
     names: list[str] = []
-    sizes: list[int] = []
+    sizes: list[int | None] = []
+    unsized: list[int] = []
     for i, entry in enumerate(raw):
         name = entry.get(name_key) if isinstance(entry, dict) else None
-        size = _exact_size(entry.get(size_key)) if isinstance(entry, dict) else None
         path = normalize_path(name) if isinstance(name, str) else None
-        if not path or path == "." or size is None:
-            raise ProtocolError(
-                f"{service}: torrent {h} reported file {i + 1} without a usable name or exact size",
-                service=service,
-            )
+        if not path or path == ".":
+            log.warning("%s: torrent %s: file %d has no usable name; its file list is unusable", service, h, i + 1)
+            return TorrentFiles((), (), problem=f"{service} reported file {i + 1} without a name")
+        size = _exact_size(entry.get(size_key))
+        if size is None:
+            unsized.append(i + 1)
         names.append(path)
         sizes.append(size)
+    if unsized:
+        log.warning(
+            "%s: torrent %s: %d file(s) without a usable size (first: file %d); those sizes are unknown",
+            service,
+            h,
+            len(unsized),
+            unsized[0],
+        )
     return TorrentFiles(tuple(names), tuple(sizes))
 
 

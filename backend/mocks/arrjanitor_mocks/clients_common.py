@@ -33,3 +33,22 @@ def content_root(t: Torrent) -> str:
 
 
 DELUGE_LABEL_RE = re.compile(r"^[a-z0-9_\-]+$")
+
+
+def faulty_files(t: Torrent, entries: list[dict], name_key: str, size_key: str, not_a_list: object = None) -> object:
+    """Apply ``t.file_fault`` to the client's rendered file entries (what a client with a broken file list sends)."""
+    fault = t.file_fault
+    if fault is None:
+        return entries
+    if fault == "not_a_list":
+        return not_a_list
+    e = entries[t.file_fault_index]
+    if fault == "missing_size":
+        e.pop(size_key, None)
+    elif fault == "negative_size":
+        e[size_key] = -1
+    elif fault == "text_size":
+        e[size_key] = "unknown"
+    elif fault == "missing_name":
+        e.pop(name_key, None)
+    return entries

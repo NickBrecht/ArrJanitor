@@ -3,7 +3,13 @@
 All five mocks share one world so hashes line up across them. Build it in code with the builder methods
 (``add_series``, ``add_episode``, ``add_movie``, ``add_torrent``, ``add_cross_seed``, ``remove_torrent``, ``grab``,
 ``import_``, ``rename``, ``move_file``, ``delete_file``, ``remove_media``, ``fail_download``, ``ignore_download``,
-``queue``, ``advance``) or load it from a scenario file with ``MockWorld.from_file``.
+``queue``, ``advance``, ``break_file_list``) or load it from a scenario file with ``MockWorld.from_file``.
+
+Broken file lists (SPEC 4.4 unknown sizes / unusable lists): ``world.break_file_list(client, hash, fault,
+index=0)`` or, while running, ``POST <client mock>/__mock__/break_files {"hash", "fault", "index"}`` (fault null
+restores). Faults: ``missing_size``, ``negative_size``, ``text_size`` (file ``index`` gets no usable size),
+``missing_name`` (file ``index`` has no name), ``not_a_list`` (no file list). Stored per torrent
+(``Torrent.file_fault``), so scenario files can carry them too.
 
 Names: ``instances`` and ``clients`` are keyed by name. The default names equal the kinds ("sonarr",
 "radarr", "deluge", "qbittorrent", "transmission"); add a second Sonarr with
@@ -26,6 +32,9 @@ from pydantic import BaseModel, Field
 ArrKindName = Literal["sonarr", "radarr"]
 ClientKindName = Literal["deluge", "qbittorrent", "transmission"]
 TorrentStateName = Literal["seeding", "downloading", "paused", "queued", "checking", "error"]
+# How a client may report a torrent's file list badly (rendered by every client mock, see clients_common):
+# one file without a size / with a negative or non-numeric size / without a name, or no list at all.
+FileFault = Literal["missing_size", "negative_size", "text_size", "missing_name", "not_a_list"]
 
 DEFAULT_ANCHOR = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 # Where a cross-seed tool in link mode puts the torrents it injects: <link dir>/<tracker name>/<torrent data>,
@@ -173,6 +182,8 @@ class Torrent(BaseModel):
     label: str | None = None  # Deluge label / qBittorrent category
     tags: list[str] = Field(default_factory=list)  # qBittorrent tags / Transmission labels
     error: bool = False
+    file_fault: FileFault | None = None  # None = the file list is reported correctly
+    file_fault_index: int = 0  # which file the per-file faults hit
 
     @property
     def size(self) -> int:
@@ -545,6 +556,14 @@ class MockWorld(BaseModel):
         if t is None:
             raise KeyError(f"torrent {h} not in client {client}")
         return t
+
+    def break_file_list(self, client: str, h: str, fault: FileFault | None, *, index: int = 0) -> None:
+        """Make the client report torrent ``h``'s file list badly (``fault``; None restores it). Per-file faults hit
+        file ``index``; ``not_a_list`` replaces the whole list. Only file-list answers change (listing does not)."""
+        t = self.torrent(client, h)
+        if fault is not None and fault != "not_a_list" and not 0 <= index < len(t.files):
+            raise IndexError(f"torrent {h} has {len(t.files)} file(s)")
+        t.file_fault, t.file_fault_index = fault, index
 
     def torrent(self, client: str, h: str) -> Torrent:
         t = self._client(client).torrent(h)
