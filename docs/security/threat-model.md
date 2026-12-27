@@ -107,6 +107,45 @@ R4-2 curl / -H 'Host: attacker.example' -H 'Accept: text/html' -> 400 text/html 
      curl /api/v1/auth/state -H 'Host: attacker.example'      -> 400 {"error":{"code":"invalid_host",...}}
 ```
 
+## 3f. 2.0.0-rc.2 second pass (2026-12-27): NOT signed off
+
+**Applies to** the image `arrjanitor:2.0.0-rc.2` built from a clean `git archive` of commit **`73a0005`** (image ID
+`sha256:3cb90ac3b9828a3b9dc2b7b9d6b7b95cc43cac566216dd08ecebe5be8353dbb0`, 249,778,987 bytes). Later commits
+(`a2e65b1` e2e tests, `9480ecd` docker/dev, `92b8769` docs) are not in the image (`.dockerignore` allow-list).
+
+**R2-1 is fixed.** The backup uses SQLite's online backup API and is verified; the migration engine is disposed;
+every start runs `integrity_check` and refuses a damaged database, naming the newest backup; `reset-password`
+refuses a damaged database. `reset-password` during the migration, a second reader while serving, kill -9 before
+or after the migration and a corrupted database at start all behave (R8-4).
+
+**Blocking finding.**
+
+### R2-2 (High) A migration that stops half way leaves a database that never starts. Area: backend (`db/migrations/env.py`)
+Python's sqlite3 runs DDL outside the open transaction, so a migration that fails or is killed part way keeps its
+`ALTER TABLE`/`CREATE TABLE` while `alembic_version` keeps the old revision. Every later start fails (`duplicate
+column name: data_group`, `table cross_seed_link already exists`); the database passes `integrity_check`, so the
+startup check does not point to the backup. Reproduced every time with a full `/config` during the migration (free
+space 101 % and 103 % of the database size) and once in 22 kill -9 runs. The verified backup made just before is
+complete, so no data is lost, but the user gets a crash loop and a traceback. rc.1 has the same migration code.
+Documented in install.md as a recovery step until fixed. Also Low: a failed backup leaves a 0-byte backup file
+that the "newest backup" hint can name (R2-3).
+
+Other rc.2 checks (no security finding): unread clients (disabled, removed within 30 days) keep data; a removed
+client older than 30 days no longer protects; a group member matching an unread torrent keeps every member's data;
+an unusable file list holds only that torrent (never deleted, never a proof, problem shown, clears with the fault);
+an unknown size is protective but stays cached until the torrent changes (D2b, Medium, availability).
+
+```
+R8-1 docker/smoke-test.sh arrjanitor:2.0.0-rc.2                      -> PASS
+R8-2 pytest -m e2e tests/e2e INSIDE the image (--network none, -u 65534) -> 117 passed, 18 xfailed (D2b)
+R8-3 upgrade-world-test.sh / upgrade-test.sh {rc1-6a5b552, 2.0.0-rc.1} -> 2.0.0-rc.2
+                                                                       -> PASS 4+4 / 1+1 (0006 -> 0009, same results)
+R8-4 upgrade-hostile-test.sh {rc1-6a5b552, 2.0.0-rc.1} -> 2.0.0-rc.2   -> reset during migration, readers, kill -9 x11,
+                                                                          corrupt, no backup, backups/ full: ok;
+                                                                          /config full: FAIL (R2-2, R2-3)
+R8-5 CI steps from a clean clone of a2e65b1, actionlint, hadolint, shellcheck, template -> all pass
+```
+
 ## 3e. 2.0.0-rc.2 sign-off (2026-12-27): NOT signed off
 
 **Applies to** the image `arrjanitor:2.0.0-rc.2` built from a clean `git archive` of commit **`c001890`** (image ID
