@@ -4,6 +4,9 @@
 # off, the documented reset-password while serving right after the migration, an intact database afterwards, and the
 # same results (torrents, candidates, statuses, reasons, actions) as the old version for the same world.
 #   docker/dev/upgrade-world-test.sh OLD_IMAGE NEW_IMAGE   (e.g. arrjanitor:2.0.0-rc.1 arrjanitor:2.0.0-rc.2)
+# No-migration mode: AJ_VIA=VIA_IMAGE first upgrades OLD -> VIA (with its migration and backup) and switches to report
+# mode, then VIA -> NEW must start without a backup, a migration or any recovery, with the same results and settings.
+#   AJ_VIA=arrjanitor:2.0.0-rc.2 docker/dev/upgrade-world-test.sh arrjanitor:rc1-6a5b552 arrjanitor:2.0.0-rc.3
 # Uses the demo network and ports (127.0.0.1 only) and DELETES the demo's owner-world state (volume aj-demo-config).
 # The mocks image is built from HEAD; the two app images are used as given.
 set -eu
@@ -44,13 +47,33 @@ token="$(docker logs aj-demo 2>&1 | sed -n 's/.*Setup token: \([^ ]*\).*/\1/p' |
 "$PY" "$repo/docker/dev/upgrade_world.py" snap "$W" "$W/old.json" --scan || fail "scan on $OLD"
 echo "ok   $OLD: owner world, 5 sources, rule, exclusion, manual cap 4, one approved (executed), skipped, excluded"
 
-docker stop aj-demo >/dev/null
-docker rm aj-demo >/dev/null
-docker run -d --name aj-demo --label aj.world=owner --network aj-demo -p 127.0.0.1:18484:8484 -v aj-demo-config:/config \
-	-e TZ=Etc/UTC --security-opt no-new-privileges "$NEW" >/dev/null
-wait_healthy "$NEW"
-docker logs aj-demo 2>&1 | grep -q 'database backed up to /config/backups/' || fail "no pre-migration backup"
-docker logs aj-demo 2>&1 | grep -E 'database migrated' | sed 's/^.*INFO /ok   /'
+swap_to() { # IMAGE: the app container on the same volume
+	docker stop aj-demo >/dev/null
+	docker rm aj-demo >/dev/null
+	docker run -d --name aj-demo --label aj.world=owner --network aj-demo -p 127.0.0.1:18484:8484 -v aj-demo-config:/config \
+		-e TZ=Etc/UTC --security-opt no-new-privileges "$1" >/dev/null
+	wait_healthy "$1"
+}
+backups() { docker exec aj-demo sh -c 'ls -l --time-style=+%s /config/backups 2>/dev/null | grep "\.db$"' | awk '{print $5, $6, $7}'; }
+if [ -n "${AJ_VIA:-}" ]; then
+	swap_to "$AJ_VIA"
+	docker logs aj-demo 2>&1 | grep -q 'database backed up to /config/backups/' || fail "no pre-migration backup on $AJ_VIA"
+	docker logs aj-demo 2>&1 | grep -E 'database migrated' | sed 's/^.*INFO /ok   /'
+	"$PY" "$repo/docker/dev/upgrade_world.py" mode "$W" report || fail "report mode on $AJ_VIA"
+	"$PY" "$repo/docker/dev/upgrade_world.py" snap "$W" "$W/old.json" --scan || fail "scan on $AJ_VIA"
+	bk_before="$(backups)"
+	echo "ok   $OLD -> $AJ_VIA (report mode), backups: $(echo "$bk_before" | tr '\n' ';')"
+	swap_to "$NEW"
+	lg="$(docker logs aj-demo 2>&1)"
+	! echo "$lg" | grep -E 'backed up|database migrated|restored|half-migrated|did not finish|marker' || fail "$NEW did more than start"
+	[ "$(backups)" = "$bk_before" ] || fail "backups changed: $(backups | tr '\n' ';')"
+	docker exec aj-demo sh -c 'ls /config' | grep -q -E 'migrating|failed-' && fail "marker or aside copy in /config"
+	echo "ok   $AJ_VIA -> $NEW: no backup, no migration, no recovery; backups unchanged"
+else
+	swap_to "$NEW"
+	docker logs aj-demo 2>&1 | grep -q 'database backed up to /config/backups/' || fail "no pre-migration backup"
+	docker logs aj-demo 2>&1 | grep -E 'database migrated' | sed 's/^.*INFO /ok   /'
+fi
 echo 'upgrade-world-pw' | docker exec -i -u 99:100 aj-demo arrjanitor reset-password --password-stdin >/dev/null ||
 	fail "reset-password while serving"
 "$PY" "$repo/docker/dev/upgrade_world.py" snap "$W" "$W/new.json" --scan || fail "first scan on $NEW after reset-password"
@@ -63,4 +86,4 @@ ic="$(docker run --rm -u 99:100 --entrypoint python -v aj-demo-config:/config "$
 [ "$ic" = ok ] || fail "database damaged: $ic"
 echo "ok   reset-password while serving the just-migrated database, two scans, integrity_check ok"
 "$PY" "$repo/docker/dev/upgrade_world.py" cmp "$W/old.json" "$W/new2.json" || fail "results differ from $OLD"
-echo "PASS upgrade with state $OLD -> $NEW"
+echo "PASS upgrade with state $OLD -> ${AJ_VIA:+$AJ_VIA -> }$NEW"

@@ -225,5 +225,7 @@ if __name__ == "__main__":
     KEYF = os.path.join(sys.argv[3] if sys.argv[1] == "seed" else sys.argv[2], "key")
     if sys.argv[1] == "seed":
         seed(sys.argv[2])
+    elif sys.argv[1] == "mode":  # mode DIR MODE: e.g. report, as the owner runs it
+        ok(client(open(KEYF).read().strip()).patch("/settings", json={"mode": sys.argv[3]}))
     else:
         snap(sys.argv[3], "--scan" in sys.argv)

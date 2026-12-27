@@ -30,6 +30,10 @@ docker/dev/upgrade-hostile-test.sh OLD NEW [CASE...]  # OLD's database while NEW
                                                # migration, readers while serving, kill -9 at several delays, corrupt
                                                # database (must refuse and name the backup), backups/ full, /config full
                                                # (AJ_FULL_FREE_PCT, AJ_KILL_DELAYS); port 18497, throwaway volumes
+docker/dev/recovery-test.sh OLD NEW [CASE...]  # rc.3+: stops the 0008 migration half way every time (injected exit),
+                                               # recovery, rc.2 half-migrated /config (AJ_RC2_IMAGE), exit-4 refusals,
+                                               # restart loop, restore-backup, false-positive hunt; port 18495
+AJ_VIA=VIA docker/dev/upgrade-world-test.sh OLD NEW  # OLD -> VIA (migrates, report mode) -> NEW without any migration
 AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/dev/scale_measure.py TOKEN [--clean-cross-seeds]
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```
