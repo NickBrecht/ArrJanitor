@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { formatDate } from './format'
 import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, unreadReasonText, type NoteInput } from './dataNotes'
 
 const X = 'ab'.repeat(20)
@@ -80,7 +81,7 @@ describe('sharing callout and the May not free space badge', () => {
 })
 
 describe('unread clients (SPEC 6.4b) and unusable file lists', () => {
-  const u = (client_id: number, client_name: string, reason: string, name: string) => ({ client_id, client_name, hash: name, name, reason })
+  const u = (client_id: number, client_name: string, reason: string, name: string, last_seen_at: string | null = null) => ({ client_id, client_name, hash: name, name, reason, last_seen_at })
   const c = (xs: ReturnType<typeof u>[], over: Partial<Parameters<typeof unreadNote>[0]> = {}) => ({ decision: 'eligible' as const, reasons: [], shares_data_with_unread_clients: xs, ...over })
   it('names the client, why it is unread and the torrents; data kept', () => {
     const n = unreadNote(c([u(3, 'Transmission', 'disabled', 'A-ALT'), u(3, 'Transmission', 'disabled', 'B-ALT')]))!
@@ -102,6 +103,11 @@ describe('unread clients (SPEC 6.4b) and unusable file lists', () => {
     const n = unreadNote(c([u(3, 'Transmission', 'disabled', 'A-ALT'), u(-4, 'Old Deluge', 'removed', 'A')]))!
     expect(n.text).toMatch(/did not read these clients/)
     expect(n.hint).toMatch(/Enable a disabled client again.*After 30 days/)
+  })
+  it('dates each client by its latest last-seen time, nothing when null', () => {
+    const a = '2026-12-18T10:00:00Z', b = '2026-12-20T10:00:00Z'
+    const n = unreadNote(c([u(3, 'Transmission', 'disabled', 'A', a), u(3, 'Transmission', 'disabled', 'B', b), u(-4, 'Old Deluge', 'removed', 'C')]))!
+    expect(n.lines).toEqual([`Transmission (disabled; last seen ${formatDate(b)}): A, B`, 'Old Deluge (removed; its torrents are remembered for 30 days): C'])
   })
   it('skipped per policy, and nothing without unread sharers', () => {
     expect(unreadNote(c([u(3, 'Transmission', 'disabled', 'A')], { decision: 'keep' }))!.text).toMatch(/This torrent is skipped, per the cross-seed policy\.$/)

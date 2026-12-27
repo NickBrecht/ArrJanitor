@@ -253,8 +253,8 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     data_group: [],
     shares_data_with_unread_clients: s.unread
       ? [
-          { client_id: 3, client_name: 'Transmission', hash: hash(9700 + id), name: s.name.replace('-GRP', '-ALT'), reason: 'disabled' },
-          { client_id: -4, client_name: 'Old Deluge', hash: hash(9750 + id), name: s.name, reason: 'removed' },
+          { client_id: 3, client_name: 'Transmission', hash: hash(9700 + id), name: s.name.replace('-GRP', '-ALT'), reason: 'disabled', last_seen_at: iso(7 * 24 * H) },
+          { client_id: -4, client_name: 'Old Deluge', hash: hash(9750 + id), name: s.name, reason: 'removed', last_seen_at: null },
         ]
       : [],
     reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,

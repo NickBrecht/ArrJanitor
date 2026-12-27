@@ -1,6 +1,7 @@
 // Callout wording about other torrents with the same data (SPEC 6.4 sharing and possible linked copies, 5.6 X9 data
 // groups). Every sentence follows from API fields or the hardlinks setting; nothing is assumed.
 import type { Candidate } from '../api/types'
+import { formatDate } from './format'
 import type { Tone } from './labels'
 
 export type NoteInput = Pick<Candidate, 'client_id' | 'delete_data' | 'reclaimable_uncertain' | 'possible_linked_copies' | 'shares_data_with' | 'shares_data_with_other_clients' | 'data_group' | 'reasons' | 'planned_action'>
@@ -90,14 +91,15 @@ export interface UnreadNote {
 export function unreadNote(c: Pick<Candidate, 'decision' | 'reasons' | 'shares_data_with_unread_clients'>): UnreadNote | null {
   const xs = c.shares_data_with_unread_clients
   if (!xs.length) return null
-  const byClient = new Map<number, { name: string; reason: string; torrents: string[] }>()
+  const byClient = new Map<number, { name: string; reason: string; seen: string | null; torrents: string[] }>()
   for (const x of xs) {
-    const e = byClient.get(x.client_id) ?? { name: x.client_name, reason: x.reason, torrents: [] }
+    const e = byClient.get(x.client_id) ?? { name: x.client_name, reason: x.reason, seen: null, torrents: [] }
     e.torrents.push(x.name)
+    if (x.last_seen_at && (!e.seen || x.last_seen_at > e.seen)) e.seen = x.last_seen_at
     byClient.set(x.client_id, e)
   }
   const groups = [...byClient.values()]
-  const lines = groups.map((g) => `${g.name} (${unreadReasonText(g.reason)}): ${g.torrents.join(', ')}`)
+  const lines = groups.map((g) => `${g.name} (${unreadReasonText(g.reason)}${g.seen ? `; last seen ${formatDate(g.seen)}` : ''}): ${g.torrents.join(', ')}`)
   const skipped = c.decision === 'keep' || c.reasons.some((r) => r.code === 'cross_seed_skipped')
   const one = xs.length === 1
   const why = `ArrJanitor did not read ${groups.length === 1 ? 'this client' : 'these clients'} in the latest run, so it cannot tell whether ${one ? 'that torrent still uses' : 'those torrents still use'} these files.`

@@ -2039,6 +2039,8 @@ export interface components {
             client_name: string;
             /** Hash */
             hash: string;
+            /** Last Seen At */
+            last_seen_at?: string | null;
             /** Name */
             name: string;
             /** Reason */
