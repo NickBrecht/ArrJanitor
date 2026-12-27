@@ -16,7 +16,7 @@ const base: EligibilityInput = {
 }
 
 describe('eligibility', () => {
-  it('QA case: seed time met, ratio 0.75 < 2.00, grace still running -> ratio + not before grace end', () => {
+  it('seed time met, ratio 0.75 < 2.00, grace still running -> ratio + not before grace end', () => {
     const e = eligibility(base)
     expect(e.value).toBe('When ratio reaches 2.00')
     expect(e.sub).toBe(`cannot be predicted; not before ${formatDate(iso(now + 2 * 24 * H))}`)
@@ -43,5 +43,11 @@ describe('eligibility', () => {
   it('never says Unknown for eligible or kept', () => {
     expect(eligibility({ ...base, decision: 'eligible' }).value).toBe('Now')
     expect(eligibility({ ...base, decision: 'keep' }).value).toBe('Not while kept')
+  })
+  it('a member waiting for its data group says so', () => {
+    expect(eligibility({ decision: 'waiting', eligibleAt: null, supersededAt: '2026-12-01T00:00:00Z', rule: null, seedH: 1000, ratio: 2, now: Date.parse('2026-12-28T00:00:00Z'), groupWaiting: true })).toEqual({
+      value: 'With its group',
+      sub: 'its own rule is met; waits for torrents with the same data',
+    })
   })
 })

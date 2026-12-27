@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { friendlyMessage, invalidHostHelp } from '../api/client'
-import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone } from './labels'
+import { failureHint, replanSummary, runSummary, staleNote, statusHelp, upTo, REASON_LABEL, reasonTone, humanizeMessage } from './labels'
 import type { Run } from '../api/types'
 
 describe('friendlyMessage', () => {
@@ -75,5 +75,25 @@ describe('possible linked copies (SPEC 6.4)', () => {
   it('labels the reason as a warning', () => {
     expect(REASON_LABEL.possible_linked_copy).toBe('Possible linked copy: data kept')
     expect(reasonTone('possible_linked_copy')).toBe('warn')
+  })
+})
+
+describe('cross-seed cleanup (SPEC 5.6)', () => {
+  it('labels the new reason codes', () => {
+    expect(REASON_LABEL.superseded_cross_seed).toBe('Superseded cross-seed')
+    expect(REASON_LABEL.group_waiting).toBe('Waiting for torrents with the same data')
+    expect(REASON_LABEL.cross_seed_unmatched).toBe('Cross-seed: not every file matched')
+    expect(REASON_LABEL.cross_seed_parent_not_superseded).toBe('Cross-seed: original not superseded')
+    expect(REASON_LABEL.group_incomplete).toBe('Group not complete this run')
+    expect(reasonTone('superseded_cross_seed')).toBe('accent')
+    expect(reasonTone('group_waiting')).toBe('warn')
+    expect(reasonTone('group_incomplete')).toBe('muted')
+  })
+  it('replaces raw enum values in server messages', () => {
+    expect(humanizeMessage("All safety checks of rule 'Default' passed; action: remove_with_data; may not free space")).toBe(
+      "All safety checks of rule 'Default' passed; action: Remove torrent and data; may not free space",
+    )
+    expect(humanizeMessage('original X is not superseded: still_current')).toBe('original X is not superseded: still in use by the library')
+    expect(humanizeMessage('action: pause; tag the torrent; my_unknown_word stays')).toBe('action: Pause; tag the torrent; my_unknown_word stays')
   })
 })

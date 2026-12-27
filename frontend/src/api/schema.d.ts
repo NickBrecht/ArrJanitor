@@ -779,6 +779,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Cross Seed Parents
+             * @default []
+             */
+            cross_seed_parents: components["schemas"]["CrossSeedParentOut"][];
             /** Decided At */
             decided_at: string | null;
             /** Decided By */
@@ -796,6 +801,11 @@ export interface components {
             id: number;
             /** Instance Ids */
             instance_ids: number[];
+            /**
+             * Is Cross Seed
+             * @default false
+             */
+            is_cross_seed: boolean;
             /** Media */
             media: components["schemas"]["MediaOut"][];
             /** Media Server Checks */
@@ -983,6 +993,24 @@ export interface components {
              * @default true
              */
             verify_tls: boolean;
+        };
+        /**
+         * CrossSeedParentOut
+         * @description SPEC 5.6: an arr-grabbed torrent whose media files a cross-seed matches.
+         */
+        CrossSeedParentOut: {
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            /** Hash */
+            hash: string;
+            /** Name */
+            name: string;
+            /** Present */
+            present: boolean;
+            /** Superseded */
+            superseded: boolean;
         };
         /**
          * CrossSeedPolicy
@@ -1479,7 +1507,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "group_waiting" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -1716,6 +1744,8 @@ export interface components {
         SettingsOut: {
             /** Api Key */
             api_key: string;
+            /** Clean Cross Seeds */
+            clean_cross_seeds: boolean;
             cross_seed_policy: components["schemas"]["CrossSeedPolicy"];
             /** Cross Seeds Use Hardlinks */
             cross_seeds_use_hardlinks: boolean;
@@ -1737,6 +1767,8 @@ export interface components {
         };
         /** SettingsPatch */
         SettingsPatch: {
+            /** Clean Cross Seeds */
+            clean_cross_seeds?: boolean | null;
             cross_seed_policy?: components["schemas"]["CrossSeedPolicy"] | null;
             /** Cross Seeds Use Hardlinks */
             cross_seeds_use_hardlinks?: boolean | null;
@@ -1863,9 +1895,19 @@ export interface components {
             completed_at: string | null;
             /** Content Path */
             content_path: string;
+            /**
+             * Cross Seed Parents
+             * @default []
+             */
+            cross_seed_parents: components["schemas"]["CrossSeedParentOut"][];
             /** Hash */
             hash: string;
             headline_reason: components["schemas"]["ReasonCode"];
+            /**
+             * Is Cross Seed
+             * @default false
+             */
+            is_cross_seed: boolean;
             /**
              * Last Seen At
              * Format: date-time
@@ -2386,6 +2428,8 @@ export interface operations {
                 q?: string | null;
                 sort?: components["schemas"]["CandidateSort"];
                 order?: components["schemas"]["SortOrder"];
+                /** @description true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed */
+                cross_seed?: boolean | null;
             };
             header?: never;
             path?: never;

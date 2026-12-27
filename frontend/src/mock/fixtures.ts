@@ -28,6 +28,7 @@ export const settings: Settings = {
   file_fetch_batch_size: 100,
   file_fetch_pause_ms: 250,
   file_fetch_max_batches: 10,
+  clean_cross_seeds: true, // the demo world has cross-seeds; the real default is off
 }
 
 export const instances: Instance[] = [
@@ -84,6 +85,10 @@ interface Seed {
   linked?: boolean
   /** approved while a cross-seed kept the data; that cross-seed is gone, so the action became more destructive and the approval was revoked (SPEC 6.6) */
   revoked?: boolean
+  /** SPEC 5.6: a cross-seed and the arr-grabbed torrents ("originals") that prove it */
+  parents?: { name: string; present: boolean; superseded: boolean; id?: number }[]
+  /** candidate id of a torrent with the same data (same client); removed together (X9) */
+  groupWith?: number
 }
 
 const seeds: Seed[] = [
@@ -124,12 +129,20 @@ for (let i = 0; i < 9; i++) {
   })
 }
 
-// QA round 4: seed time known and met, ratio short of the rule, grace still running -> no eligible_at.
+// Seed time known and met, ratio short of the rule, grace still running -> no eligible_at.
 seeds.push({ name: 'Night.Ferry.2019.1080p.BluRay.x264-HDGRP', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 2, size: 9.6 * GB, supersededH: 5 * 24, seedH: 59 * 24, ratio: 0.75, tracker: 'tracker.example-hd.org', media: [{ title: 'Night Ferry (2019)', type: 'movie' }], reasons: [{ code: 'grace_not_elapsed', message: 'Superseded 5 d ago; grace is 7 d' }, { code: 'ratio_not_met', message: 'Ratio 0.75 < 1.00' }], eligibleInH: null })
 // Possible linked copy (SPEC 6.4) and a revoked approval (SPEC 6.6): ids 27 and 28.
+// Cross-seeds (SPEC 5.6), ids 29-32: 29+30 one data group (the original waits for its cross-seed), 31 with a removed
+// original, 32 not proven (its original is still current).
 seeds.push(
   { name: 'Ember.Coast.2020.1080p.BluRay.x264-GRP', status: 'approved', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 12.6 * GB, supersededH: 340, seedH: 1300, ratio: 1.8, tracker: 'tracker.public.example', media: [{ title: 'Ember Coast (2020)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 54 d >= 14 d' }, { code: 'possible_linked_copy', message: '1 other torrent in this client has the same files in another directory; if it was linked with symlinks, deleting this data would break it' }], linked: true },
   { name: 'Stone.Ferry.2014.720p.BluRay.x264-GRP', status: 'pending_approval', decision: 'eligible', client: 1, instance: 3, rule: 1, size: 4.9 * GB, supersededH: 260, seedH: 1000, ratio: 1.2, tracker: 'tracker.public.example', media: [{ title: 'Stone Ferry (2014)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 41 d >= 14 d' }, { code: 'not_approved', message: 'Waiting for approval' }], revoked: true },
+)
+seeds.push(
+  { name: 'Quiet.Signal.2022.1080p.BluRay.x264-XSEED', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 2, size: 10.2 * GB, supersededH: 200, seedH: 500, ratio: 1.4, tracker: 'tracker.example-hd.org', media: [{ title: 'Quiet Signal (2022)', type: 'movie' }], reasons: [{ code: 'superseded_cross_seed', message: 'cross-seed of 1 superseded torrent(s): Quiet.Signal.2022.1080p.BluRay.x264-GRP' }, { code: 'seed_time_not_met', message: 'Seed time 20 d 20 h < 30 d' }], eligibleInH: 9 * 24 + 4, parents: [{ name: 'Quiet.Signal.2022.1080p.BluRay.x264-GRP', present: true, superseded: true, id: 30 }], groupWith: 30 },
+  { name: 'Quiet.Signal.2022.1080p.BluRay.x264-GRP', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 1, size: 10.2 * GB, supersededH: 200, seedH: 1300, ratio: 2.1, tracker: 'tracker.public.example', media: [{ title: 'Quiet Signal (2022)', type: 'movie' }], reasons: [{ code: 'group_waiting', message: 'waiting for 1 torrent(s) with the same data to meet their own rules, so the data can be deleted together' }], eligibleInH: null, groupWith: 29 },
+  { name: 'Long.Shore.S01E02.720p.HDTV.x264-XSEED', status: 'eligible', decision: 'eligible', client: 2, instance: 1, rule: 1, size: 1.2 * GB, supersededH: 600, seedH: 1500, ratio: 0.8, tracker: 'tracker.public.example', media: [{ title: ep('Long Shore', 1, 2, 'Tidewater'), type: 'episode' }], reasons: [{ code: 'superseded_cross_seed', message: 'cross-seed of 1 superseded torrent(s): Long.Shore.S01E02.720p.HDTV.x264-GRP' }, { code: 'eligible', message: "All safety checks of rule 'Default' passed; action: remove_with_data" }], parents: [{ name: 'Long.Shore.S01E02.720p.HDTV.x264-GRP', present: false, superseded: true }] },
+  { name: 'Dust.and.Copper.S01E01.1080p.WEB.h264-XSEED', status: 'not_superseded', decision: 'keep', client: 2, instance: 1, rule: 1, size: 1.9 * GB, supersededH: 260, seedH: 700, ratio: 1.0, tracker: 'tracker.public.example', media: [{ title: ep('Dust and Copper', 1, 1, 'Ore'), type: 'episode' }], reasons: [{ code: 'cross_seed_parent_not_superseded', message: 'original Dust.and.Copper.S01E01.1080p.WEB.h264-GRP is not superseded: still_current' }], parents: [{ name: 'Dust.and.Copper.S01E01.1080p.WEB.h264-GRP', present: true, superseded: false, id: 14 }] },
 )
 
 const inClient = (st: string) => st !== 'gone' && st !== 'done'
@@ -164,7 +177,13 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
   const client = clients.find((c) => c.id === s.client)!
   const rule = rules.find((r) => r.id === s.rule)!
   const decided = ['approved', 'skipped', 'excluded', 'done', 'failed'].includes(s.status)
+  const parents = (s.parents ?? []).map((p, j) => {
+    const pc = p.id ? clients.find((c) => c.id === seeds[p.id! - 1].client)! : client
+    return { client_id: pc.id, client_name: pc.name, hash: p.id ? hash(p.id) : hash(9300 + id * 10 + j), name: p.name, present: p.present, superseded: p.superseded }
+  })
   const torrent: Torrent = {
+    is_cross_seed: parents.length > 0,
+    cross_seed_parents: parents,
     hash: h,
     name: s.name,
     client_id: s.client,
@@ -216,9 +235,11 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
           { item_key: '48213', item_title: s.media[0].title, library: 'Movies', match: 'path', server_path: `/data/media/movies/${s.media[0].title}/${s.media[0].title}.mkv` },
         ] }]
       : s.status === 'not_superseded' || s.decision === 'keep' ? [] : ([{ server_id: 1, server_name: 'Plex', listed: false, matches: [] }] as MediaServerCheck[]),
-    shares_data_with: s.shares ? [hash(9000 + id)] : [],
+    shares_data_with: s.shares ? [hash(9000 + id)] : s.groupWith ? [hash(s.groupWith)] : [],
     shares_data_with_other_clients: s.shares ? [{ client_id: 1, client_name: 'Deluge', hash: hash(9100 + id) }] : [],
     possible_linked_copies: s.linked ? [hash(9200 + id)] : [],
+    is_cross_seed: parents.length > 0,
+    cross_seed_parents: parents,
     reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,
     approval_revoked: s.revoked ? { at: iso(0.4 * H), from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
     action_tag: action === 'tag' ? rule.action_tag : null,

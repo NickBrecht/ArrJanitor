@@ -18,6 +18,8 @@ export interface CandidateQuery {
   q?: string
   sort?: T.CandidateSort
   order?: T.SortOrder
+  /** true: only cross-seeds (SPEC 5.6); false: only torrents Sonarr/Radarr grabbed */
+  cross_seed?: boolean
 }
 export interface AuditQuery {
   page?: number

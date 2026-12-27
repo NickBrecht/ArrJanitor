@@ -480,6 +480,7 @@ const routes: Route[] = [
           (!q.get('client_id') || c.client_id === Number(q.get('client_id'))) &&
           (!q.get('rule_id') || c.rule_id === Number(q.get('rule_id'))) &&
           (!tracker || c.tracker_host === tracker) &&
+          (q.get('cross_seed') === null || c.is_cross_seed === (q.get('cross_seed') === 'true')) &&
           (!s || c.name.toLowerCase().includes(s) || c.media.some((m) => m.title.toLowerCase().includes(s)) || (isHash && c.hash.startsWith(s))))
         .sort((a, b) => {
           const x = val(a), y = val(b)

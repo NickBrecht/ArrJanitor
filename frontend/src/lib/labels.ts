@@ -118,6 +118,9 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   media_server_unavailable: 'Media server unavailable',
   not_complete: 'Download not complete',
   superseded: 'Superseded',
+  superseded_cross_seed: 'Superseded cross-seed',
+  cross_seed_unmatched: 'Cross-seed: not every file matched',
+  cross_seed_parent_not_superseded: 'Cross-seed: original not superseded',
   excluded_label: 'Excluded by label',
   excluded_hash: 'Excluded by hash',
   grace_not_elapsed: 'Grace period not elapsed',
@@ -127,6 +130,8 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   cross_seed_skipped: 'Cross-seed: skipped',
   cross_seed_data_kept: 'Cross-seed: data kept',
   possible_linked_copy: 'Possible linked copy: data kept',
+  group_waiting: 'Waiting for torrents with the same data',
+  group_incomplete: 'Group not complete this run',
   eligible: 'Eligible',
   cap_reached: 'Per-run cap reached',
   not_approved: 'Not approved yet',
@@ -146,9 +151,12 @@ const BLOCKING: ReasonCode[] = [
   'still_in_media_server',
   'media_server_unavailable',
   'file_lists_incomplete',
+  'cross_seed_unmatched',
+  'cross_seed_parent_not_superseded',
+  'group_waiting',
 ]
 export function reasonTone(code: ReasonCode): Tone {
-  if (code === 'eligible' || code === 'superseded') return 'accent'
+  if (code === 'eligible' || code === 'superseded' || code === 'superseded_cross_seed') return 'accent'
   if (code === 'cross_seed_data_kept' || code === 'possible_linked_copy') return 'warn'
   if (BLOCKING.includes(code)) return 'warn'
   return 'muted'
@@ -206,6 +214,7 @@ export function candidateHeadline(c: Candidate): string | null {
   const ms = mediaServerHeadline(c)
   if (ms) return ms
   if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
+  if (c.reasons.some((r) => r.code === 'group_waiting')) return REASON_LABEL.group_waiting
   return null
 }
 
@@ -324,3 +333,16 @@ export function upTo(total: number, uncertain: number): string {
 export const MAY_NOT_FREE_HELP = 'Data is deleted, but another torrent in the same client has the same files in another folder. If it is a hardlink, the space is freed only when that torrent is removed too.'
 export const HARDLINKS_LABEL = 'My cross-seeds use hardlinks or copies (not symlinks)'
 export const HARDLINKS_WARNING = "Turn this on only if your cross-seed tool links files with hardlinks or copies them. If it uses symlinks, leave it off: deleting the original's data would break the cross-seed."
+
+/** Server reason messages can carry raw enum values ("action: remove_with_data", "headline still_current"):
+ * show the human labels instead. Only underscore codes and "action: <value>" are replaced, so plain words stay. */
+export function humanizeMessage(msg: string): string {
+  return msg
+    .replace(/\baction: (pause|tag)\b/g, (_m, a: RuleAction) => `action: ${ACTION_LABEL[a]}`)
+    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (w) => (w in ACTION_LABEL ? ACTION_LABEL[w as RuleAction] : w in REASON_LABEL ? REASON_LABEL[w as ReasonCode].toLowerCase() : w))
+}
+
+export const CLEAN_CROSS_SEEDS_LABEL = 'Clean up cross-seeds'
+export const CLEAN_CROSS_SEEDS_HELP =
+  "A torrent Sonarr/Radarr did not grab (a cross-seed) is removed only when every file in it is proven to be an old version by superseded torrents they did grab. Each cross-seed follows its own tracker's rule (seed time, ratio, grace). Torrents that share the same data are removed together: an original that is ready may wait for its cross-seeds, so the data is deleted once, when all of them are ready."
+export const CROSS_SEED_BADGE_HELP = 'Not grabbed by Sonarr/Radarr: the same files as the torrents listed under "Cross-seed of".'

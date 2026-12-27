@@ -4,7 +4,7 @@ import type { Candidate, CandidateSort, CandidateStatus, CandidateVerb, Mode, So
 import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { RunProgress } from '../components/RunProgress'
-import { Badge, Callout, Empty, PageHead, Pager, Panel, PlexHelpLinks, QueryView, Spinner } from '../components/ui'
+import { Badge, Callout, CrossSeedBadge, Empty, PageHead, Pager, Panel, PlexHelpLinks, QueryView, Spinner } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
 import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, allowedVerbs, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP } from '../lib/labels'
@@ -37,8 +37,10 @@ export function CandidatesPage() {
   const [sortParam, setSortParam] = useSearchParam('sort')
   const [idParam, setIdParam] = useSearchParam('id')
   const [viewParam, setViewParam] = useSearchParam('view')
+  const [crossParam, setCrossParam] = useSearchParam('cross_seed')
+  const crossSeed = crossParam === 'true' ? true : crossParam === 'false' ? false : undefined
   const mediaKept = viewParam === 'media_kept'
-  const filterKey = `${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}`
+  const filterKey = `${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}|${crossParam}`
   const [pageState, setPageState] = useState({ key: filterKey, page: 1, selected: new Set<number>() })
   const page = pageState.key === filterKey ? pageState.page : 1
   const selected = pageState.key === filterKey ? pageState.selected : new Set<number>()
@@ -65,8 +67,8 @@ export function CandidatesPage() {
   const clients = useApi(() => api.clients.list(), [])
   const rules = useApi(() => api.rules.list(), [])
   const q = useApi(
-    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length ? statuses : undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order }),
-    [page, statusParam, qParam, clientParam, ruleParam, sortParam],
+    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length ? statuses : undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order, cross_seed: crossSeed }),
+    [page, statusParam, qParam, clientParam, ruleParam, sortParam, crossParam],
     { enabled: !mediaKept },
   )
   // A search that finds nothing in the queue may match a torrent kept by a media server (no candidate row, SPEC 5.5).
@@ -176,6 +178,16 @@ export function CandidatesPage() {
             ))}
           </select>
         </div>
+        {!mediaKept && (
+          <div className="field">
+            <label htmlFor="cand-kind">Grabbed by</label>
+            <select id="cand-kind" value={crossParam ?? ''} onChange={(e) => setCrossParam(e.target.value || null)}>
+              <option value="">All torrents</option>
+              <option value="false">Sonarr/Radarr</option>
+              <option value="true">Cross-seeds only</option>
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="cand-sort">Sort</label>
           <select id="cand-sort" value={sort.value} onChange={(e) => setSortParam(e.target.value === 'superseded' ? null : e.target.value)}>
@@ -270,6 +282,7 @@ export function CandidatesPage() {
                               <button type="button" className="link" onClick={() => setIdParam(String(c.id))}>
                                 {c.name}
                               </button>
+                              {c.is_cross_seed && <CrossSeedBadge />}
                               <span className="secondary">
                                 {c.media.length === 1 ? c.media[0].title : `${c.media.length} items · ${c.media[0]?.title.split(' - ')[0] ?? ''}`} · {c.client_name}
                               </span>
@@ -379,7 +392,11 @@ function MediaKeptList({ q, clientId }: { q: string | null; clientId: number | u
                       <tr key={`${t.client_id}-${t.hash}`}>
                         <td className="primary-cell name">
                           {t.name}
-                          <span className="secondary">{t.client_name}</span>
+                          {t.is_cross_seed && <CrossSeedBadge />}
+                          <span className="secondary">
+                            {t.client_name}
+                            {t.is_cross_seed && ` · cross-seed of ${t.cross_seed_parents.map((p) => p.name).join(', ')}`}
+                          </span>
                         </td>
                         <td data-label="Why kept" className="small">
                           <span className="text-warn">{t.reasons.find((x) => x.code === 'still_in_media_server')?.message ?? 'Still listed in a media server'}</span>

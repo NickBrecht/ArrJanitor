@@ -4,14 +4,15 @@ import type { Candidate, CandidateVerb, MediaServer, Mode, Rule } from '../api/t
 import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
-import { Badge, Breakable, Callout, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
+import { Badge, Breakable, Callout, CrossSeedBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
 import { formatBytes, formatDate, formatHours, formatRatio, formatRelative, formatSeconds, plural, shortHash } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, mediaServerHeadline, reasonTone } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
 import { pendingRevocation, revocationText } from '../lib/approvalScope'
 import { Link } from '../lib/router'
 import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { eligibility } from '../lib/eligibility'
+import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
 
 interface Extra {
   rule: Rule | null
@@ -88,6 +89,7 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
     <div className="stack" style={{ gap: 4 }}>
       <div className="row">
         <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>
+        {c.is_cross_seed && <CrossSeedBadge />}
         <span className="small muted">{statusHelp(c.status, mode)}</span>
       </div>
       {revocation && (
@@ -104,7 +106,7 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
       {c.reasons.some((r) => r.code === 'file_lists_incomplete') && (
         <Callout tone="info" title="Waiting for file-list indexing.">
           Data is deleted only after ArrJanitor knows every torrent's file list, so it can see torrents that share files. {INDEXING_MULTI_CLIENT_NOTE}
-          <div className="small muted mt">Server: {c.reasons.find((r) => r.code === 'file_lists_incomplete')?.message}</div>
+          <div className="small muted mt">Server: {humanizeMessage(c.reasons.find((r) => r.code === 'file_lists_incomplete')?.message ?? '')}</div>
         </Callout>
       )}
       {c.result_message && (
@@ -154,6 +156,8 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         )}
       </dl>
 
+      {c.cross_seed_parents.length > 0 && <CrossSeedParents c={c} />}
+
       <h3 className="section-title">{c.status === 'not_superseded' ? 'Sonarr/Radarr history' : 'Why it is superseded'}</h3>
       <p className="small">
         Superseded <strong title={formatDate(c.superseded_at)}>{formatRelative(c.superseded_at)}</strong> ({formatDate(c.superseded_at)}): {replaced} of {plural(c.media.length, 'library item')} now use a file from a later import.
@@ -163,7 +167,7 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
           <thead>
             <tr>
               <th scope="col">Item</th>
-              <th scope="col">Imported from this torrent</th>
+              <th scope="col">{c.is_cross_seed ? 'Imported from the original' : 'Imported from this torrent'}</th>
               <th scope="col">Status</th>
               <th scope="col">Replaced</th>
               <th scope="col">Replaced by</th>
@@ -217,7 +221,7 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         {c.reasons.map((r, i) => (
           <li key={i}>
             <Badge tone={reasonTone(r.code)}>{REASON_LABEL[r.code] ?? r.code}</Badge>
-            <span className="small">{r.message}</span>
+            <span className="small">{humanizeMessage(r.message)}</span>
           </li>
         ))}
       </ul>
@@ -230,10 +234,11 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
           ]
             .filter(Boolean)
             .join('; ')}
-          . The data is kept or the torrent is skipped, per the cross-seed policy.
+          {c.delete_data ? '. They are removed together in one run, so the data is deleted once.' : '. The data is kept or the torrent is skipped, per the cross-seed policy.'}
         </Callout>
       )}
       {c.possible_linked_copies.length > 0 && <LinkedCopies c={c} />}
+      <DataGroup c={c} />
     </div>
   )
 }
@@ -325,7 +330,7 @@ function Requirements({ c, extra }: { c: Candidate; extra: Extra | undefined }) 
   const mark = (ok: boolean | null) => (ok === null ? <span className="text-muted">unknown</span> : ok ? <span className="text-ok">met</span> : <span className="text-warn">not met</span>)
   const seedOk = rule?.min_seed_time_hours == null ? null : seedH === null ? false : seedH >= rule.min_seed_time_hours
   const ratioOk = rule?.min_ratio == null ? null : c.ratio == null ? false : c.ratio >= rule.min_ratio
-  const elig = eligibility({ decision: c.decision, eligibleAt: c.eligible_at, supersededAt: c.superseded_at, rule: rule ?? null, seedH, ratio: c.ratio, now })
+  const elig = eligibility({ decision: c.decision, eligibleAt: c.eligible_at, supersededAt: c.superseded_at, rule: rule ?? null, seedH, ratio: c.ratio, now, groupWaiting: c.reasons.some((r) => r.code === 'group_waiting') })
   return (
     <>
       <div className="req-grid">
@@ -403,5 +408,130 @@ function LinkedCopies({ c }: { c: Candidate }) {
         : 'This action does not delete data. '}
       If your cross-seed tool uses hardlinks or copies, change this in <Link to="/rules">Rules → Global safety</Link>.
     </Callout>
+  )
+}
+
+/** SPEC 5.6 X2/X5: the arr-grabbed torrents ("originals") whose files prove this cross-seed superseded. */
+export function CrossSeedParents({ c }: { c: Pick<Candidate, 'cross_seed_parents'> }) {
+  const ps = c.cross_seed_parents
+  const blocking = ps.filter((p) => !p.superseded)
+  return (
+    <>
+      <h3 className="section-title">Cross-seed of</h3>
+      <p className="small">
+        Sonarr/Radarr did not grab this torrent. Its files match {plural(ps.length, 'torrent')} they did grab;{' '}
+        {blocking.length
+          ? `it can become a candidate only when every one of them is superseded (${blocking.length} ${blocking.length === 1 ? 'is' : 'are'} not).`
+          : ps.length === 1
+            ? "it is superseded. This torrent follows its own tracker's rule; its grace started when that torrent was superseded."
+            : "all of them are superseded. This torrent follows its own tracker's rule; its grace started when the last of them was superseded."}
+      </p>
+      <ul className="parent-list">
+        {ps.map((p) => (
+          <li key={`${p.client_id}-${p.hash}`}>
+            <span className="name">{p.name}</span>
+            <span className="small muted"> · {p.client_name}</span>{' '}
+            <Badge tone={p.superseded ? 'accent' : 'warn'}>{p.superseded ? 'Superseded' : 'Not superseded'}</Badge>
+            {!p.present && (
+              <>
+                {' '}
+                <Badge tone="muted" title="No longer in the download client; ArrJanitor remembers it from earlier scans.">
+                  Removed
+                </Badge>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+interface Member {
+  hash: string
+  client_id: number
+  client_name: string
+}
+
+/** Torrents that share this torrent's data (same files by path, in another client, or a possible linked copy). */
+function groupMembers(c: Candidate): Member[] {
+  const all: Member[] = [
+    ...c.shares_data_with.map((hash) => ({ hash, client_id: c.client_id, client_name: c.client_name })),
+    ...c.shares_data_with_other_clients,
+    ...c.possible_linked_copies.map((hash) => ({ hash, client_id: c.client_id, client_name: c.client_name })),
+  ]
+  const seen = new Set<string>()
+  return all.filter((m) => !seen.has(`${m.client_id}:${m.hash}`) && !!seen.add(`${m.client_id}:${m.hash}`)).slice(0, 10)
+}
+
+/** SPEC 5.6 X9/X10: members of one data group are removed together in one run, so the data is deleted once. */
+function DataGroup({ c }: { c: Candidate }) {
+  const members = groupMembers(c)
+  const q = useApi(
+    () =>
+      Promise.all(
+        members.map((m) =>
+          api.candidates.list({ q: m.hash, client_id: m.client_id, page_size: 5 }).then((p) => ({ m, cand: p.items.find((x) => x.hash === m.hash) ?? null })),
+        ),
+      ),
+    [c.id, c.updated_at],
+    { enabled: members.length > 0 },
+  )
+  const own = c.reasons.find((r) => r.code === 'group_waiting' || r.code === 'group_incomplete')
+  const rows = q.data ?? []
+  const waitingOnMe = rows.filter((r) => r.cand?.reasons.some((x) => x.code === 'group_waiting'))
+  if (!own && waitingOnMe.length === 0) return null
+  const gate = groupGate(rows.map((r) => r.cand))
+  return (
+    <>
+      <h3 className="section-title">Removed together</h3>
+      <p className="small">
+        These torrents share the same data, so they are removed together in one run and the data is deleted once.{' '}
+        {own?.code === 'group_waiting'
+          ? waitSentence(gate)
+          : own?.code === 'group_incomplete'
+              ? 'Not every member could run this time (for example one still needs approval), so none of them ran.'
+              : `${plural(waitingOnMe.length, 'torrent')} with the same data ${waitingOnMe.length === 1 ? 'is' : 'are'} ready and ${waitingOnMe.length === 1 ? 'waits' : 'wait'} for this one.`}
+      </p>
+      {q.loading && !q.data ? (
+        <Loading label="Loading the group…" />
+      ) : (
+        <div className="table-wrap">
+          <table className="table cards">
+            <thead>
+              <tr>
+                <th scope="col">Torrent</th>
+                <th scope="col">Status</th>
+                <th scope="col">Eligible</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="primary-cell name">
+                  {c.name} <span className="small muted">(this torrent)</span>
+                  <span className="secondary">{c.client_name}</span>
+                </td>
+                <td data-label="Status">
+                  <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>
+                </td>
+                <td data-label="Eligible" className="small">{memberWhen(c)}</td>
+              </tr>
+              {rows.map(({ m, cand }) => (
+                <tr key={`${m.client_id}-${m.hash}`}>
+                  <td className="primary-cell name">
+                    {cand ? cand.name : <code title={m.hash}>{shortHash(m.hash)}</code>}
+                    {cand?.is_cross_seed && <CrossSeedBadge />}
+                    {gate && cand && cand.id === gate.id && <span className="small text-warn"> (everyone waits for this one)</span>}
+                    <span className="secondary">{m.client_name}</span>
+                  </td>
+                  <td data-label="Status">{cand ? <Badge tone={STATUS_TONE[cand.status]}>{STATUS_LABEL[cand.status]}</Badge> : <span className="small muted">Not a candidate</span>}</td>
+                  <td data-label="Eligible" className="small">{cand ? memberWhen(cand) : '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   )
 }

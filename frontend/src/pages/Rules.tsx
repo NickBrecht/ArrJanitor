@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { Badge, Callout, Empty, PageHead, Panel, QueryView, Spinner } from '../components/ui'
 import { formatHours } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, HARDLINKS_LABEL, HARDLINKS_WARNING, seedSummary } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, CLEAN_CROSS_SEEDS_HELP, CLEAN_CROSS_SEEDS_LABEL, HARDLINKS_LABEL, HARDLINKS_WARNING, seedSummary } from '../lib/labels'
 import { useApi } from '../lib/useApi'
 
 
@@ -289,9 +289,10 @@ function GlobalSafetyForm({ s, onSaved }: { s: Settings; onSaved: () => void }) 
   const [cap, setCap] = useState<number | null>(s.max_actions_per_run)
   const [policy, setPolicy] = useState<CrossSeedPolicy>(s.cross_seed_policy)
   const [hard, setHard] = useState(s.cross_seeds_use_hardlinks)
+  const [cleanX, setCleanX] = useState(s.clean_cross_seeds)
   const [err, setErr] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
-  const dirty = cap !== s.max_actions_per_run || policy !== s.cross_seed_policy || hard !== s.cross_seeds_use_hardlinks
+  const dirty = cap !== s.max_actions_per_run || policy !== s.cross_seed_policy || hard !== s.cross_seeds_use_hardlinks || cleanX !== s.clean_cross_seeds
   const toggleHard = async (v: boolean) => {
     if (v) {
       const ok = await confirm({
@@ -315,7 +316,7 @@ function GlobalSafetyForm({ s, onSaved }: { s: Settings; onSaved: () => void }) 
     setErr(undefined)
     setBusy(true)
     try {
-      await api.settings.update({ max_actions_per_run: cap, cross_seed_policy: policy, cross_seeds_use_hardlinks: hard })
+      await api.settings.update({ max_actions_per_run: cap, cross_seed_policy: policy, cross_seeds_use_hardlinks: hard, clean_cross_seeds: cleanX })
       toast(
         hard && !s.cross_seeds_use_hardlinks
           ? 'Saved. From the next scan, approved candidates whose data would now be deleted need approval again.'
@@ -352,6 +353,7 @@ function GlobalSafetyForm({ s, onSaved }: { s: Settings; onSaved: () => void }) 
         }
       />
       {hard && <Callout tone="warn">{HARDLINKS_WARNING}</Callout>}
+      <CheckField label={CLEAN_CROSS_SEEDS_LABEL} checked={cleanX} onChange={setCleanX} help={CLEAN_CROSS_SEEDS_HELP} />
       <div>
         <button type="submit" className="btn primary" disabled={!dirty || busy}>
           {busy && <Spinner small />} Save

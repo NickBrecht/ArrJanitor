@@ -303,6 +303,8 @@ dialog.modal::backdrop { background: #000a; }
 .reasons { display: flex; flex-wrap: wrap; gap: 4px; }
 .reason-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .reason-list li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.parent-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.parent-list .name { font-weight: 500; color: var(--text-strong); overflow-wrap: anywhere; }
 .req-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .req { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; background: #262626; }
 .req .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }

@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon'
 import { RunStatusBadge } from '../components/RunProgress'
 import { Badge, Empty, PageHead, Pager, Panel, QueryView } from '../components/ui'
 import { formatBytes, formatDate, formatRelative, shortHash } from '../lib/format'
-import { ACTION_LABEL, ALL_EVENTS, EVENT_LABEL, MODE_LABEL, REASON_LABEL, reasonTone, PARTIAL_RUN_HELP, failureHint, resultTone, runSummary } from '../lib/labels'
+import { ACTION_LABEL, ALL_EVENTS, EVENT_LABEL, MODE_LABEL, REASON_LABEL, reasonTone, humanizeMessage, PARTIAL_RUN_HELP, failureHint, resultTone, runSummary } from '../lib/labels'
 import { useRouter, useSearchParam } from '../lib/ctx'
 import { useApi } from '../lib/useApi'
 
@@ -249,7 +249,7 @@ function AuditDetail({ a, onRun }: { a: Audit; onRun: (id: number) => void }) {
             <ul className="reason-list">
               {a.reasons.map((r, i) => (
                 <li key={i}>
-                  <Badge tone={reasonTone(r.code)}>{REASON_LABEL[r.code] ?? r.code}</Badge> {r.message}
+                  <Badge tone={reasonTone(r.code)}>{REASON_LABEL[r.code] ?? r.code}</Badge> {humanizeMessage(r.message)}
                 </li>
               ))}
             </ul>

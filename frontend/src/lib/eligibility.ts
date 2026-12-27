@@ -1,4 +1,4 @@
-// "When will this candidate become eligible?" for the candidate detail (QA round 4).
+// "When will this candidate become eligible?" for the candidate detail.
 // The server's eligible_at is authoritative when present; it is null when a ratio is still missing (a ratio
 // cannot be predicted). Then we explain what is missing instead of saying "Unknown".
 import type { Rule } from '../api/types'
@@ -15,6 +15,8 @@ export interface EligibilityInput {
   seedH: number | null
   ratio: number | null
   now: number
+  /** SPEC 5.6 X9: meets its own rule but waits for torrents with the same data (GROUP_WAITING) */
+  groupWaiting?: boolean
 }
 
 export interface Eligibility {
@@ -25,6 +27,7 @@ export interface Eligibility {
 export function eligibility(i: EligibilityInput): Eligibility {
   if (i.decision === 'eligible') return { value: 'Now', sub: 'passes every safety rule' }
   if (i.decision === 'keep') return { value: 'Not while kept', sub: 'kept by policy or a media server' }
+  if (i.groupWaiting) return { value: 'With its group', sub: 'its own rule is met; waits for torrents with the same data' }
   if (i.eligibleAt) return { value: formatRelative(i.eligibleAt, i.now), sub: formatDate(i.eligibleAt) }
   const r = i.rule
   if (!r) return { value: 'Unknown', sub: 'rule not loaded' }

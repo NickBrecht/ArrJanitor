@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
 import type { ApiError } from '../api/client'
-import { PLEX_HELP, type Tone } from '../lib/labels'
+import { CROSS_SEED_BADGE_HELP, PLEX_HELP, type Tone } from '../lib/labels'
 import { Icon, type IconName } from './Icon'
 
 export function Badge({ tone = 'muted', children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
@@ -179,5 +179,17 @@ export function PlexHelpLinks() {
         Scanning vs. refreshing a library
       </a>
     </span>
+  )
+}
+
+/** SPEC 5.6: a torrent Sonarr/Radarr did not grab whose files match arr-grabbed torrents. */
+export function CrossSeedBadge() {
+  return (
+    <>
+      {' '}
+      <Badge tone="info" title={CROSS_SEED_BADGE_HELP}>
+        Cross-seed
+      </Badge>
+    </>
   )
 }
