@@ -41,7 +41,7 @@ def make_engine(db_path: Path) -> Engine:
     return engine
 
 
-def alembic_config(engine: Engine) -> Config:
+def alembic_config(engine: Engine | None) -> Config:
     cfg = Config()
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
     cfg.attributes["engine"] = engine
@@ -147,26 +147,68 @@ def backup_database(engine: Engine, target: Path) -> None:
 
 def migrate(engine: Engine, backup_dir: Path | None = None) -> str | None:
     """Integrity check, then upgrade to head. If the DB already has a revision older than head, back it up to
-    backup_dir first (verified). The engine's pool is disposed at the end: the caller serves from a fresh engine."""
+    backup_dir first (verified) and write the migration marker; every migration step commits with its version bump
+    (recovery.py). A marker left by an interrupted migration, or a database that earlier versions left
+    half-migrated, is recovered from the verified backup first (``recovery.recover``). The engine's pool is
+    disposed at the end: the caller serves from a fresh engine."""
+    from . import recovery
+
     try:
         cfg = alembic_config(engine)
-        head = ScriptDirectory.from_config(cfg).get_current_head()
+        script = ScriptDirectory.from_config(cfg)
+        head = script.get_current_head()
         db_file = engine.url.database
-        if db_file and Path(db_file).exists():
+        db_path = Path(db_file) if db_file and db_file != ":memory:" else None
+        if db_path is not None and db_path.exists():
             check_database(engine, backup_dir)
         with engine.connect() as conn:
             current = MigrationContext.configure(conn).get_current_revision()
+        engine.dispose()
+        if db_path is not None and recovery.needs_recovery(db_path, head):
+            return recovery.recover(db_path, current, head, backup_dir)
         if current != head:
+            marked = False
             if current is not None and backup_dir is not None:
                 stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
                 target = backup_dir / f"arrjanitor-{current}-{stamp}.db"
                 backup_database(engine, target)
                 log.info("database backed up to %s before migration (integrity_check ok)", target)
-            command.upgrade(cfg, "head")
+                if db_path is not None and _known(script, current):
+                    marker = recovery.Marker(current, str(head), str(target), 1, datetime.now(UTC).isoformat())
+                    recovery.write_marker(db_path, marker)
+                    marked = True
+            engine.dispose()
+            try:
+                if db_path is not None:
+                    recovery.upgrade(db_path)
+                else:
+                    command.upgrade(cfg, "head")
+            except Exception as exc:
+                if marked:
+                    log.error(
+                        "migration %s -> %s failed (%s: %s); every step is one transaction, so the database is at "
+                        "the last step that completed. The next start restores the verified backup %s and retries "
+                        "once",
+                        current,
+                        head,
+                        exc.__class__.__name__,
+                        exc,
+                        target,
+                    )
+                raise
+            if marked and db_path is not None:
+                recovery.clear_marker(db_path)
             log.info("database migrated %s -> %s", current, head)
         return head
     finally:
         engine.dispose()
+
+
+def _known(script: ScriptDirectory, revision: str) -> bool:
+    try:
+        return script.get_revision(revision) is not None
+    except Exception:  # noqa: BLE001 - alembic raises several types for unknown revisions
+        return False
 
 
 def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:

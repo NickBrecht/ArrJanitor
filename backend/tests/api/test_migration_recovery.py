@@ -1,0 +1,542 @@
+"""Interrupted migrations (db/recovery.py): transactional DDL, the migration marker, automatic restore of the
+verified pre-migration backup with one retry, refusals with EXIT_RESTORE_NEEDED, databases half-migrated by earlier
+builds, and ``arrjanitor restore-backup``. No Docker: failures are injected into Alembic's ``op`` calls, the disk is
+"full" through ``PRAGMA max_page_count``, and kill -9 runs in a child process."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import alembic.op
+import pytest
+from alembic import command
+
+from arrjanitor.db import recovery
+from arrjanitor.db.session import alembic_config, backup_database, make_engine, migrate
+
+HEAD = recovery.head_revision()
+
+
+@pytest.fixture(autouse=True)
+def _expected_schemas_first() -> None:
+    """Computed (and cached) before a test patches alembic.op: the in-memory reference run uses the same ops."""
+    recovery.expected_schemas()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path):
+    db = tmp_path / "arrjanitor.db"
+    yield db, tmp_path / "backups"
+    recovery.release_server_lock(db)
+
+
+def old_db(db: Path, rev: str = "0006", *, rows: int = 3) -> None:
+    """A database left by an earlier release at ``rev``, with a few settings and audit rows."""
+    eng = make_engine(db)
+    command.upgrade(alembic_config(eng), rev)
+    with eng.begin() as conn:
+        for i in range(rows):
+            conn.exec_driver_sql(
+                "insert into settings (key, value, updated_at) values (?, '\"x\"', '2026-01-01')", (f"k{i}",)
+            )
+            conn.exec_driver_sql(
+                "insert into audit_log (ts, actor, event, dry_run, reasons, message, details)"
+                " values ('2026-01-01', 'system', 'auth', 0, '[]', ?, '{}')",
+                (f"m{i}",),
+            )
+    eng.dispose()
+
+
+def state(db: Path) -> tuple[str | None, recovery.Signature, list[str]]:
+    con = sqlite3.connect(db)
+    try:
+        rev = con.execute("select version_num from alembic_version").fetchone()[0]
+        keys = [r[0] for r in con.execute("select key from settings order by key")]
+        return rev, recovery.sqlite_signature(con), keys
+    finally:
+        con.close()
+
+
+def expected(rev: str) -> recovery.Signature:
+    return recovery.expected_schemas()[1][rev]
+
+
+def fail_on(monkeypatch, name: str, *, after: bool = True, exc: BaseException | None = None) -> None:
+    """Make the next ``op.<name>`` call raise (after doing its work when ``after``)."""
+    real = getattr(alembic.op, name)
+
+    def boom(*a, **kw):
+        if after:
+            real(*a, **kw)
+        raise exc or RuntimeError(f"injected failure in op.{name}")
+
+    monkeypatch.setattr(alembic.op, name, boom)
+
+
+def backups(d: Path) -> list[Path]:
+    return sorted(d.glob("arrjanitor-*.db"))
+
+
+def asides(db: Path) -> list[Path]:
+    return sorted(p for p in db.parent.glob(db.name + ".failed-*") if not p.name.endswith(".part"))
+
+
+def marker(db: Path) -> dict | None:
+    p = recovery.marker_path(db)
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+# -------------------------------------------------------------------------------- 1. transactional DDL
+
+
+def test_failure_between_ddl_statements_leaves_the_schema_unchanged(cfg, monkeypatch) -> None:
+    """0007 creates a table, then an index: failing on the index keeps neither, and the revision stays 0006."""
+    db, bdir = cfg
+    old_db(db)
+    fail_on(monkeypatch, "create_index")
+    with pytest.raises(RuntimeError, match="injected"):
+        migrate(make_engine(db), backup_dir=bdir)
+    rev, sig, keys = state(db)
+    assert rev == "0006" and sig == expected("0006") and keys == ["k0", "k1", "k2"]
+
+
+def test_without_the_recipe_the_same_failure_leaves_a_half_migrated_database(cfg, monkeypatch) -> None:
+    """Control for the test above: the plain pysqlite engine keeps the table (the rc.1 / early rc.2 bug)."""
+    db, _ = cfg
+    old_db(db)
+    fail_on(monkeypatch, "create_index")
+    with pytest.raises(RuntimeError, match="injected"):
+        command.upgrade(alembic_config(make_engine(db)), "head")
+    rev, sig, _ = state(db)
+    assert rev == "0006" and ("table", "cross_seed_link") in sig
+    assert recovery.ahead_objects(sig, rev)  # detected as half-migrated
+
+
+def test_each_migration_commits_with_its_version(cfg, monkeypatch) -> None:
+    """A failure inside 0008 (after its columns were added) keeps 0007 complete and recorded, 0008 not at all."""
+    db, bdir = cfg
+    old_db(db)
+    real = alembic.op.create_index
+
+    def boom(name, *a, **kw):  # 0007's index passes, 0008's fails
+        real(name, *a, **kw)
+        if name == "ix_audit_group":
+            raise RuntimeError("injected failure in 0008")
+
+    monkeypatch.setattr(alembic.op, "create_index", boom)
+    with pytest.raises(RuntimeError, match="0008"):
+        migrate(make_engine(db), backup_dir=bdir)
+    rev, sig, _ = state(db)
+    assert rev == "0007" and sig == expected("0007")
+
+
+def test_disk_full_during_the_migration_rolls_back(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    old_db(db, rows=200)
+    real = recovery.make_engine
+
+    def tiny(path):  # the migration engine may grow the file by two pages only
+        eng = real(path)
+
+        @recovery.event.listens_for(eng, "connect")
+        def _cap(dbapi_conn, _rec):  # noqa: ANN001
+            n = dbapi_conn.execute("pragma page_count").fetchone()[0]
+            dbapi_conn.execute(f"pragma max_page_count = {n + 2}")
+
+        return eng
+
+    monkeypatch.setattr(recovery, "make_engine", tiny)
+    with pytest.raises(Exception, match="full"):
+        migrate(make_engine(db), backup_dir=bdir)
+    rev, sig, keys = state(db)
+    assert sig == expected(rev) and len(keys) == 200
+    assert marker(db)["attempt"] == 1
+
+
+KILL = r"""
+import os, signal, sys
+from pathlib import Path
+import alembic.op
+from arrjanitor.db import recovery
+from arrjanitor.db.session import make_engine, migrate
+recovery.expected_schemas()
+real = alembic.op.create_table if sys.argv[3] == "table" else alembic.op.create_index
+def die(name, *a, **kw):
+    real(name, *a, **kw)
+    if name == sys.argv[3] or sys.argv[3] == "table":
+        os.kill(os.getpid(), signal.SIGKILL)
+setattr(alembic.op, "create_table" if sys.argv[3] == "table" else "create_index", die)
+migrate(make_engine(Path(sys.argv[1])), backup_dir=Path(sys.argv[2]))
+"""
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "table",  # 0007: right after its first statement
+        "ix_cross_seed_link_parent",  # 0007: after its last statement, before the version bump commits
+        "ix_audit_group",  # 0008: after its columns were added (batch), at its last statement
+    ],
+)
+def test_kill_9_between_ddl_statements_then_restart(cfg, where) -> None:
+    db, bdir = cfg
+    old_db(db)
+    proc = subprocess.run([sys.executable, "-c", KILL, str(db), str(bdir), where], check=False)  # noqa: S603
+    assert proc.returncode == -signal.SIGKILL
+    rev, sig, _ = state(db)
+    assert rev == ("0007" if where == "ix_audit_group" else "0006")
+    assert sig == expected(rev) and not recovery.ahead_objects(sig, rev)  # consistent at a completed step
+    assert marker(db)["from_rev"] == "0006" and marker(db)["attempt"] == 1
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD  # restart: restore + retry
+    assert state(db)[0] == HEAD and marker(db) is None and len(asides(db)) == 1
+
+
+# ------------------------------------------------------------------------------------------ 2. marker
+
+
+def test_marker_exists_during_the_migration_and_is_removed_after(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    old_db(db)
+    seen = []
+    real = alembic.op.create_table
+
+    def spy(*a, **kw):
+        seen.append(marker(db))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(alembic.op, "create_table", spy)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    (b,) = backups(bdir)
+    m = seen[0]
+    assert m["from_rev"] == "0006" and m["to_rev"] == HEAD and m["backup"] == str(b) and m["attempt"] == 1
+    assert marker(db) is None and asides(db) == []
+
+
+def test_fresh_install_and_head_start_write_no_marker_and_no_backup(cfg) -> None:
+    db, bdir = cfg
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert marker(db) is None and backups(bdir) == [] and state(db)[1] == expected(HEAD)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert marker(db) is None and backups(bdir) == []
+
+
+def test_normal_upgrade_gives_the_same_schema_and_data_as_before(cfg, tmp_path) -> None:
+    """rc.1 at 0006 -> head with transactional DDL equals the non-transactional path (schema, every row)."""
+    db, bdir = cfg
+    old_db(db, rows=20)
+    other = tmp_path / "other.db"
+    old_db(other, rows=20)
+    command.upgrade(alembic_config(make_engine(other)), "head")
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+
+    def dump(p: Path) -> list:
+        con = sqlite3.connect(p)
+        try:
+            out = []
+            for (t,) in con.execute("select name from sqlite_master where type='table' order by name"):
+                out.append((t, sorted(con.execute(f'select * from "{t}"').fetchall(), key=repr)))  # noqa: S608
+            # batch table rebuilds emit FOREIGN KEY clauses in set order: compare the clauses, not their order
+            out.append(sorted((r[0], r[1], r[2], sorted(x.strip() for x in (r[3] or "").removesuffix("\n)").split(",")))
+                              for r in con.execute("select type, name, tbl_name, sql from sqlite_master")))  # fmt: skip
+            return out
+        finally:
+            con.close()
+
+    assert dump(db) == dump(other)
+
+
+def test_unknown_revision_writes_no_marker(cfg) -> None:
+    db, bdir = cfg
+    migrate(make_engine(db))
+    con = sqlite3.connect(db)
+    con.execute("update alembic_version set version_num = '9999_from_the_future'")
+    con.commit()
+    con.close()
+    with pytest.raises(Exception, match="9999_from_the_future"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert marker(db) is None
+
+
+# ------------------------------------------------------------------------------------ 3. auto restore
+
+
+def failed_once(db: Path, bdir: Path, monkeypatch) -> None:
+    """0006 database whose migration failed in 0008: at 0007, marker attempt 1, a 0006 backup."""
+    old_db(db)
+    real = alembic.op.create_index
+
+    def boom(name, *a, **kw):
+        real(name, *a, **kw)
+        if name == "ix_audit_group":
+            raise RuntimeError("injected failure in 0008")
+
+    with monkeypatch.context() as m:
+        m.setattr(alembic.op, "create_index", boom)
+        with pytest.raises(RuntimeError):
+            migrate(make_engine(db), backup_dir=bdir)
+    assert state(db)[0] == "0007" and marker(db)["attempt"] == 1
+
+
+def test_marker_restores_the_backup_and_retries_once(cfg, monkeypatch, caplog) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    caplog.set_level(logging.INFO)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    rev, sig, keys = state(db)
+    assert rev == HEAD and sig == expected(HEAD) and keys == ["k0", "k1", "k2"]
+    assert marker(db) is None and len(backups(bdir)) == 1  # no new backup of the half-way database
+    (aside,) = asides(db)
+    assert state(aside)[0] == "0007"  # the database as the failed migration left it
+    text = caplog.text
+    assert "restored the verified backup" in text and str(backups(bdir)[0]) in text and str(aside) in text
+    assert "retrying the migration once" in text and f"0006 -> {HEAD} after restoring" in text
+
+
+def test_second_failure_refuses_and_never_loops(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    fail_on(monkeypatch, "create_table")
+    with pytest.raises(recovery.RecoveryRefusedError, match="failed again after restoring"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert marker(db)["attempt"] == 2 and len(asides(db)) == 1
+    monkeypatch.undo()
+    before = state(db)
+    with pytest.raises(recovery.RecoveryRefusedError, match="not tried again") as exc:
+        migrate(make_engine(db), backup_dir=bdir)
+    assert "restore-backup" in str(exc.value)
+    assert state(db) == before and len(asides(db)) == 1  # nothing restored the second time
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt", "other_revision", "half_migrated_copy"])
+def test_bad_backup_refuses_and_changes_nothing(cfg, monkeypatch, damage) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    (b,) = backups(bdir)
+    if damage == "missing":
+        b.unlink()
+    elif damage == "corrupt":
+        with open(b, "r+b") as fh:
+            fh.seek(2 * 4096)
+            fh.write(os.urandom(3 * 4096))
+    elif damage == "other_revision":
+        con = sqlite3.connect(b)
+        con.execute("update alembic_version set version_num = '0005'")
+        con.commit()
+        con.close()
+    else:
+        con = sqlite3.connect(b)
+        con.execute("create table cross_seed_link (x)")
+        con.commit()
+        con.close()
+    before = state(db)
+    with pytest.raises(recovery.RecoveryRefusedError, match="not changed"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert state(db) == before and asides(db) == [] and marker(db)["attempt"] == 1
+
+
+def test_newer_activity_than_the_backup_refuses(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    con = sqlite3.connect(db)
+    con.execute(
+        "insert into audit_log (ts, actor, event, dry_run, reasons, message, details)"
+        " values ('2026-02-01', 'cli', 'auth', 0, '[]', 'password reset', '{}')"
+    )
+    con.commit()
+    con.close()
+    with pytest.raises(recovery.RecoveryRefusedError, match="would lose them"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert asides(db) == []
+
+
+def test_server_lock_held_by_another_process_refuses(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    holder = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", "import fcntl,os,sys,time; fd=os.open(sys.argv[1], os.O_RDWR|os.O_CREAT); "
+         "fcntl.flock(fd, fcntl.LOCK_EX); print('locked', flush=True); time.sleep(30)",
+         str(db) + ".lock"],
+        stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    try:
+        assert holder.stdout.readline().strip() == "locked"
+        with pytest.raises(recovery.RecoveryRefusedError, match="another ArrJanitor process"):
+            migrate(make_engine(db), backup_dir=bdir)
+        assert asides(db) == [] and state(db)[0] == "0007"
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+def test_aside_copy_failing_restores_nothing(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+
+    def no_space(_db):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(recovery, "keep_aside", no_space)
+    with pytest.raises(recovery.RecoveryRefusedError, match="Free disk space"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert state(db)[0] == "0007" and marker(db)["attempt"] == 1
+    monkeypatch.undo()
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD  # space back: the next start recovers
+
+
+def test_aside_keeps_uncheckpointed_wal_content(cfg, monkeypatch) -> None:
+    """Rows only in the live -wal are in the aside copy (SQLite reads them), and not in the restored database."""
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    writer = sqlite3.connect(db)
+    writer.execute("pragma wal_autocheckpoint=0")
+    writer.execute("insert into settings (key, value, updated_at) values ('wal_only', '1', '2026-01-01')")
+    writer.commit()
+    assert Path(f"{db}-wal").stat().st_size > 0
+    # the writer stays open: a last close would checkpoint the WAL into the file
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    writer.close()
+    (aside,) = asides(db)
+    assert "wal_only" in state(aside)[2] and "wal_only" not in state(db)[2]
+    assert not Path(f"{aside}-wal").exists()
+
+
+def test_readers_see_the_old_or_the_restored_database_never_a_mix(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    failed_once(db, bdir, monkeypatch)
+    old_sig, new_sig = expected("0007"), expected(HEAD)
+    seen: set = set()
+    errors: list = []
+    stop = threading.Event()
+
+    def reader() -> None:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+        while not stop.is_set():
+            try:
+                con.execute("begin")
+                seen.add((con.execute("select version_num from alembic_version").fetchone()[0],
+                          recovery.sqlite_signature(con)))  # fmt: skip
+                con.execute("commit")
+            except sqlite3.Error as exc:
+                errors.append(exc)
+                if con.in_transaction:
+                    con.execute("rollback")
+        con.close()
+
+    t = threading.Thread(target=reader)
+    t.start()
+    try:
+        migrate(make_engine(db), backup_dir=bdir)
+    finally:
+        stop.set()
+        t.join()
+    assert not [e for e in errors if "locked" not in str(e) and "busy" not in str(e)], errors
+    allowed = {(r, expected(r)) for r in recovery.expected_schemas()[0]}
+    assert seen and seen <= allowed, seen - allowed  # every view is one complete revision
+    assert old_sig and new_sig
+
+
+# ------------------------------------------------------------------------- 5. half-migrated, no marker
+
+
+def legacy_half_migrated(db: Path, bdir: Path, monkeypatch, *, clean_backup: bool = True) -> Path | None:
+    """What rc.1 / early rc.2 left: a clean 0006 backup, then a non-transactional 0007 that stopped after its
+    table, then (early rc.2) a new "backup" of the half-migrated database at every failed restart."""
+    old_db(db)
+    good = None
+    if clean_backup:
+        good = bdir / "arrjanitor-0006-20261201T000000Z.db"
+        eng = make_engine(db)
+        backup_database(eng, good)
+        eng.dispose()
+    with monkeypatch.context() as m:
+        fail_on(m, "create_index")
+        with pytest.raises(RuntimeError):
+            command.upgrade(alembic_config(make_engine(db)), "head")
+    eng = make_engine(db)
+    backup_database(eng, bdir / "arrjanitor-0006-20261202T000000Z.db")  # a copy of the half-migrated database
+    eng.dispose()
+    assert marker(db) is None
+    return good
+
+
+def test_half_migrated_without_marker_is_restored_from_the_clean_backup(cfg, monkeypatch, caplog) -> None:
+    db, bdir = cfg
+    good = legacy_half_migrated(db, bdir, monkeypatch)
+    assert recovery.needs_recovery(db, HEAD)
+    caplog.set_level(logging.INFO)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert state(db)[0] == HEAD and state(db)[1] == expected(HEAD) and state(db)[2] == ["k0", "k1", "k2"]
+    assert str(good) in caplog.text and "no migration marker" in caplog.text
+    assert len(asides(db)) == 1 and marker(db) is None
+
+
+def test_half_migrated_without_a_clean_backup_refuses(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    legacy_half_migrated(db, bdir, monkeypatch, clean_backup=False)
+    before = state(db)
+    with pytest.raises(recovery.RecoveryRefusedError, match="no verified backup of revision 0006"):
+        migrate(make_engine(db), backup_dir=bdir)
+    assert state(db) == before and marker(db) is None and asides(db) == []
+
+
+def test_healthy_database_is_never_restored(cfg) -> None:
+    """No marker and no later objects: a normal migration, even with old backups lying around."""
+    db, bdir = cfg
+    old_db(db)
+    eng = make_engine(db)
+    backup_database(eng, bdir / "arrjanitor-0006-20200101T000000Z.db")
+    eng.dispose()
+    assert not recovery.needs_recovery(db, HEAD)
+    assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+    assert asides(db) == [] and len(backups(bdir)) == 2
+
+
+# ---------------------------------------------------------------------------- startup and CLI entry
+
+
+def test_startup_recovery_exit_codes(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    assert recovery.startup_recovery(db, bdir) is None  # no database yet
+    failed_once(db, bdir, monkeypatch)
+    recovery.release_server_lock(db)
+    assert recovery.startup_recovery(db, bdir) is None and state(db)[0] == HEAD
+    recovery.release_server_lock(db)
+    db.unlink()
+    failed_once(db, bdir, monkeypatch)
+    recovery.write_marker(db, recovery.Marker(**{**marker(db), "attempt": 2}))
+    assert recovery.startup_recovery(db, bdir) == recovery.EXIT_RESTORE_NEEDED
+
+
+def test_serve_exits_with_the_code_before_uvicorn(cfg, monkeypatch) -> None:
+    db, bdir = cfg
+    from arrjanitor import __main__ as cli
+
+    monkeypatch.setenv("ARRJANITOR_CONFIG_DIR", str(db.parent))
+    monkeypatch.setattr(cli, "configure", lambda *a, **k: None)
+    started = []
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: started.append(1))
+    failed_once(db, bdir, monkeypatch)
+    recovery.write_marker(db, recovery.Marker(**{**marker(db), "attempt": 2}))
+    from arrjanitor.config import get_env_config
+
+    if hasattr(get_env_config, "cache_clear"):
+        get_env_config.cache_clear()
+    assert cli.main(["serve"]) == recovery.EXIT_RESTORE_NEEDED and started == []
+
+
+def test_reset_password_refuses_while_a_marker_exists(cfg, monkeypatch, capsys) -> None:
+    db, bdir = cfg
+    from arrjanitor import __main__ as cli
+
+    failed_once(db, bdir, monkeypatch)
+    monkeypatch.setenv("ARRJANITOR_CONFIG_DIR", str(db.parent))
+    assert cli.main(["reset-password", "--password-stdin"]) == 1
+    assert "migration is running or did not finish" in capsys.readouterr().err
