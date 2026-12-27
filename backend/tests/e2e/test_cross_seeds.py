@@ -753,6 +753,8 @@ def test_bad_file_list_is_held_and_clears(stack, new_world, client, role, fault)
     assert x not in c or c[x]["status"] not in ACTIVE, c.get(x)  # never a proven cross-seed
     assert t[x]["headline_reason"] != "superseded_cross_seed", t[x]
     assert c[a]["delete_data"] is False, c[a]  # A's data may be X's
+    if fault.endswith("_size"):
+        assert t[bad]["file_sizes_unknown"] == 1, t[bad]  # shown on the torrent
     if fault in ("missing_name", "not_a_list"):
         assert t[bad]["file_list_problem"], t[bad]
         if role == "original":
@@ -761,10 +763,7 @@ def test_bad_file_list_is_held_and_clears(stack, new_world, client, role, fault)
     s.scan()
     t, c = s.torrents(), s.candidates()
     assert t[bad]["file_list_problem"] is None, t[bad]
-    if fault.endswith("_size") and t[x]["headline_reason"] != "superseded_cross_seed":
-        # Finding D2b: a list with an unknown size is cached and never fetched again, so the torrent stays "unknown"
-        # (protective, but sticky and not shown anywhere) after the client reports it properly.
-        pytest.xfail("D2b: unknown sizes are cached for good")
+    assert t[bad]["file_sizes_unknown"] == 0, t[bad]  # D2b: refetched every scan until the sizes are known
     assert t[x]["headline_reason"] == "superseded_cross_seed", t[x]
     assert c[a]["delete_data"] is True and c[x]["delete_data"] is True, (c[a], c[x])  # whole group again
     assert_no_writes(s)
