@@ -184,8 +184,9 @@ def dispatch(hub: MockHub, name: str, c: ClientState, method: str, args: dict[st
         hub.record_call(
             name, method, {"ids": args.get("ids"), "delete-local-data": bool(args.get("delete-local-data"))}
         )
-        gone = {t.hash for _, t in _select(c, args.get("ids"))}
-        c.torrents = [t for t in c.torrents if t.hash not in gone]
+        delete_data = bool(args.get("delete-local-data"))
+        for h in [t.hash for _, t in _select(c, args.get("ids"))]:
+            c.remove(h, delete_data=delete_data)
         return {}
     if method == "torrent-stop":
         hub.record_call(name, method, {"ids": args.get("ids")})

@@ -72,6 +72,14 @@ documentation and not yet seen in a real response.
 - Writes act on exactly one torrent: the hash must be 40 or 64 hex characters (so client wildcards such as `all`,
   `a|b` or `recently-active` can never reach the client), the torrent must exist (otherwise "not found", nothing
   written), and a write is retried only when the request never reached the client.
+- File lists (all three clients): each file's path relative to the save path (top folder included for multi-file
+  torrents, only the file name for single-file torrents, `\` turned into `/`) and its **exact size in bytes**, as
+  the client reports it (Deluge `files[].size`, qBittorrent `/torrents/files` `size`, Transmission `files[].length`;
+  all are whole byte counts, also above 4 GB). Names are not Unicode-normalised by the adapters. A file without a
+  name or a whole, non-negative size fails the fetch rather than being read as size 0. Files the user chose not to
+  download (priority "skip", common in partial cross-seeds) are still listed with their full size; the adapters do
+  not report priorities. File-list shapes are checked against the mocks only (the real samples carry no file
+  lists).
 
 ## When a Test button fails
 

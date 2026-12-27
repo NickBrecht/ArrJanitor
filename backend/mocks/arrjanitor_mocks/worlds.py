@@ -21,6 +21,8 @@ import random
 from datetime import timedelta
 
 from .world import (
+    LINK_DIR,
+    QBIT_LINK_DIR,
     Episode,
     HistoryRecord,
     LibraryFile,
@@ -138,6 +140,8 @@ def owner() -> MockWorld:
     w.add_client("qbittorrent", "qbittorrent")
     w.add_plex()
     stale: dict[int, list[tuple[str, int]]] = {}
+    first_copy: dict[int, tuple[str, str]] = {}  # movie index -> (client, hash of its first torrent)
+    packs: dict[int, str] = {}  # series index -> season pack hash
 
     def torrent(
         client: str,
@@ -184,6 +188,7 @@ def owner() -> MockWorld:
         )
         w.grab("radarr", a, m, at=now - old_age)
         w.import_("radarr", a, m, at=now - old_age + HOUR)
+        first_copy[i] = (client, a)
         if flavour >= 5:
             continue
         if flavour == 0:  # replaced 1-2 days ago: waiting for the 96 h grace period
@@ -237,6 +242,7 @@ def owner() -> MockWorld:
             ratio=round(rnd.uniform(0.2, 0.9), 2),
         )
         w.grab("sonarr", p, eps, at=now - pack_age)
+        packs[s] = p
         for e in eps:
             w.import_("sonarr", p, e, at=now - pack_age + HOUR)
         replaced = 10 if s % 3 == 0 else (6 if s % 3 == 1 else 0)  # fully / partly / not replaced
@@ -269,8 +275,52 @@ def owner() -> MockWorld:
             label="manual" if i % 2 else "lidarr",
             ratio=round(rnd.uniform(0.0, 5.0), 2),
         )
+    _link_dir_cross_seeds(w, first_copy, packs)
     _sync_plex(w, stale)
     return w
+
+
+def _link_dir_cross_seeds(w: MockWorld, first_copy: dict[int, tuple[str, str]], packs: dict[int, str]) -> None:
+    """Cross-seeds injected into link folders by a cross-seed tool (other trackers, label cross-seed, no arr
+    history), one per outcome with clean_cross_seeds on."""
+    now = w.anchor
+
+    def xseed(client: str, of: tuple[str, str], tracker: str, host: str, **kw: object) -> str:
+        src_client, h = of
+        base = QBIT_LINK_DIR if client == "qbittorrent" else LINK_DIR
+        return w.add_cross_seed(
+            client,
+            h,
+            source_client=src_client,
+            tracker_host=host,
+            save_path=f"{base}/{tracker}",
+            tags=["cross-seed"] if client == "qbittorrent" else None,
+            **kw,  # type: ignore[arg-type]
+        )
+
+    old_movie = w.torrent(*first_copy[22])  # upgraded movie (flavour 2): superseded, eligible
+    # candidate: seeded since shortly after the original
+    xseed(
+        "deluge", first_copy[22], "TrackerB", "tracker-b.example.net", added_at=old_movie.added_at + 3 * HOUR, ratio=1.1
+    )
+    # waiting on its own rule: the private tracker's rule (30 days AND ratio 2.0) is not met yet
+    xseed("deluge", first_copy[32], "PrivateHD", PRIVATE, added_at=now - 5 * DAY, ratio=0.4)
+    # kept: the parent is the only copy of its movie (still current); cross-client, in qBittorrent
+    xseed("qbittorrent", first_copy[7], "TrackerB", "tracker-b.example.net", added_at=now - 20 * DAY, ratio=0.9)
+    # candidate with many files: a fully replaced season pack (series 6)
+    xseed("deluge", ("deluge", packs[6]), "TrackerC", "tracker-c.example.com", added_at=now - 60 * DAY, ratio=2.2)
+    # kept, unmatched: TrackerC's version of a fully replaced pack (series 3) has two extra episodes
+    dotted = w.torrent("deluge", packs[3]).name.split(".S01.")[0]
+    xseed(
+        "deluge",
+        ("deluge", packs[3]),
+        "TrackerC",
+        "tracker-c.example.com",
+        name=f"{dotted}.S01.1080p.WEB-DL.COMPLETE",
+        extra_files=[(f"{dotted}.S01E{n:02d}.1080p.WEB-DL.mkv", 1_512_345_678) for n in (11, 12)],
+        added_at=now - 50 * DAY,
+        ratio=1.7,
+    )
 
 
 # ------------------------------------------------------------------------------------------------ scale
@@ -336,24 +386,38 @@ def scale() -> MockWorld:
     def grab(h: str, ep: Episode, at, title: str) -> None:
         hist("grabbed", at, h, ep, {"downloadClient": "Deluge", "torrentInfoHash": h.upper(), "size": "1"}, title)
 
-    def add_torrent(name: str, files: list[tuple[str, int]], age: timedelta, ratio: float) -> str:
-        h = hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()
+    def add_torrent(
+        name: str,
+        files: list[tuple[str, int]],
+        age: timedelta,
+        ratio: float,
+        *,
+        h: str | None = None,
+        label: str | None = "sonarr",
+        save_path: str = "/downloads/complete",
+        host: str | None = None,
+    ) -> str:
+        h = h or hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()
         deluge.torrents.append(
             Torrent(
                 hash=h,
                 name=name,
-                save_path="/downloads/complete",
+                save_path=save_path,
                 files=[TorrentFile(path=p, size=s) for p, s in files],
                 added_at=now - age,
                 completed_at=now - age + HOUR,
                 seeding_time_s=int((age - HOUR).total_seconds()),
                 ratio=ratio,
-                trackers=[_tracker(PUBLIC if len(name) % 2 else PRIVATE, name)],
-                label="sonarr",
+                uploaded=int(sum(s for _, s in files) * ratio),
+                trackers=[_tracker(host or (PUBLIC if len(name) % 2 else PRIVATE), name)],
+                label=label,
             )
         )
         return h
 
+    packs: list[tuple[int, str]] = []  # (series number, pack hash)
+    singles: list[str] = []  # single-episode torrents still in the client
+    in_history = 0  # torrents Sonarr grabbed (all in history; only some still in the client)
     n_series, seasons, per = 250, 4, 10  # 10,000 episodes in 1,000 season packs
     for s in range(1, n_series + 1):
         title = f"{_title(s)} {s}"
@@ -380,22 +444,31 @@ def scale() -> MockWorld:
                 now - base,
                 1.3,
             )
+            packs.append((s, p))
+            in_history += 1
             for ep in eps:
                 grab(p, ep, base, pname)
             for ep in eps:
                 imp(p, ep, series, base + HOUR, 1_500_000_000, "WEBDL-1080p", pname)
             # Series 1-10: every episode later upgraded by a single (40 fully replaced packs -> candidates).
             # Others: 2-3 episodes per pack upgraded (pack still current).
-            # Singles stop at 3,600 torrents (packs continue: ~3,700).
+            # Singles stop at 3,600 grabbed torrents (packs continue: ~3,700 in history). Still in the client: every
+            # pack, the singles of series 1-10 and the first 100 others (removed after seeding, history only).
             k = per if s <= 10 else (3 if (s + season) % 3 else 2)
             for ep in eps[:k]:
-                if len(deluge.torrents) >= 3600:
+                if in_history >= 3600:
                     break
+                in_history += 1
                 sname = f"{dotted}.S{season:02d}E{ep.episode:02d}.2160p.WEB-DL-SINGLE"
                 at = base + timedelta(days=20 + ep.episode)
-                h = add_torrent(sname, [(f"{sname}.mkv", 4 * GB)], now - at, 0.4)
+                if s <= 10 or len(singles) < 500:
+                    h = add_torrent(sname, [(f"{sname}.mkv", 4 * GB)], now - at, 0.4)
+                    singles.append(h)
+                else:
+                    h = hashlib.sha1(sname.encode(), usedforsecurity=False).hexdigest()
                 grab(h, ep, at, sname)
                 imp(h, ep, series, at + HOUR, 4 * GB, "WEBDL-2160p", sname)
+    _scale_not_grabbed(add_torrent, deluge, packs, singles)
     # Plex: every current episode file, plus ~11k movies it serves that no arr manages
     files_by_id = {f.id: f for f in son.files}
     series_by_id = {s.id: s for s in son.series}
@@ -429,3 +502,65 @@ def scale() -> MockWorld:
             )
         )
     return w
+
+
+# Owner shape: ~60 % of the client's torrents were not grabbed by an arr (3,633 torrents, 2,198 not grabbed).
+SCALE_CROSS_SEEDS = 350
+SCALE_OTHERS = {"music": 700, "audiobooks": 300, "ebooks": 400, "video": 300, "software": 150}
+
+
+def _scale_not_grabbed(add_torrent, deluge, packs: list[tuple[int, str]], singles: list[str]) -> None:  # noqa: ANN001
+    """Not-grabbed torrents for the scale world: ~350 cross-seeds of grabbed torrents in link folders (packs of
+    series 1-10 are superseded, the rest current) and ~1,850 others with realistic file lists that match nothing
+    (music, audiobooks, ebooks, unmanaged video, software)."""
+    by_hash = {t.hash: t for t in deluge.torrents}
+    trackers = [("TrackerB", "tracker-b.example.net"), ("TrackerC", "tracker-c.example.com")]
+    sources = [h for s, h in packs if s <= 10]  # 40 superseded packs: one cross-seed each, 20 of them two
+    sources += [h for s, h in packs if s <= 10][:20]
+    sources += [h for s, h in packs if s > 10][:200]  # current packs
+    sources += singles[: SCALE_CROSS_SEEDS - len(sources)]
+    first: dict[str, int] = {}
+    for n, h in enumerate(sources):
+        src = by_hash[h]
+        i0 = first.setdefault(h, n)
+        tname, host = trackers[(i0 + (n != i0)) % 2]  # a second cross-seed of the same torrent: the other tracker
+        age = timedelta(days=5 + (n * 37) % 300)
+        add_torrent(
+            src.name,
+            [(f.path, f.size) for f in src.files],
+            age,
+            round(0.2 + (n * 13 % 40) / 10, 2),
+            h=hashlib.sha1(f"xseed:{tname}:{h}".encode(), usedforsecurity=False).hexdigest(),
+            label="cross-seed",
+            save_path=f"{LINK_DIR}/{tname}",
+            host=host,
+        )
+    n = 0
+    for kind, count in SCALE_OTHERS.items():
+        for i in range(count):
+            n += 1
+            name = f"{_title(i)} {kind.title()} {i:04d}".replace(" ", ".")
+            if kind == "music":
+                files = [
+                    (f"{name}/{t:02d} - Track {t:02d}.flac", 25_000_000 + (i * 7919 + t * 104729) % 20_000_000)
+                    for t in range(1, 13)
+                ] + [(f"{name}/cover.jpg", 350_000)]
+            elif kind == "audiobooks":
+                files = [
+                    (f"{name}/Part {t:02d}.mp3", 28_000_000 + (i * 6151 + t * 3571) % 9_000_000) for t in range(1, 21)
+                ]
+            elif kind == "ebooks":
+                files = [(f"{name}/{name}.epub", 600_000 + (i * 4099) % 4_000_000)]
+            elif kind == "video":
+                files = [(f"{name}.1080p.mkv", 4 * GB + (i * 1_000_003) % GB)]
+            else:
+                files = [(f"{name}.iso", 700_000_000 + (i * 999_983) % (3 * GB))]
+            add_torrent(
+                name,
+                files,
+                timedelta(days=1 + (n * 53) % 700),
+                round((n * 17 % 50) / 10, 2),
+                h=hashlib.sha1(f"other:{kind}:{i}".encode(), usedforsecurity=False).hexdigest(),
+                label={"music": "lidarr", "audiobooks": "audiobooks", "ebooks": "books"}.get(kind),
+                host=("tracker-music.example.org" if kind == "music" else OTHER),
+            )

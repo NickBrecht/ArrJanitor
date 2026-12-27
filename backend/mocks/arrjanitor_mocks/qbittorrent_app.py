@@ -262,7 +262,8 @@ def route(hub: MockHub, name: str, c: ClientState, path: str, request: Request, 
         delete_files = str(form.get("deleteFiles", "false")).lower() == "true"
         hub.record_call(name, "torrents/delete", {"hashes": hashes, "deleteFiles": delete_files})
         wanted = {h.lower() for h in hashes.split("|")}
-        c.torrents = [t for t in c.torrents if not ("all" in wanted or t.hash in wanted)]
+        for h in [t.hash for t in c.torrents if "all" in wanted or t.hash in wanted]:
+            c.remove(h, delete_data=delete_files)
         return Response(status_code=200)
     if path in ("/api/v2/torrents/stop", "/api/v2/torrents/pause"):
         if (path.endswith("/stop")) != v5:

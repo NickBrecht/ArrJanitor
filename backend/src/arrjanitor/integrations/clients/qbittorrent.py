@@ -27,7 +27,7 @@ from arrjanitor.contracts.models import (
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase
+from .base import HASH_RE, AdapterBase, file_list
 
 log = logging.getLogger("arrjanitor.integrations.qbittorrent")
 
@@ -182,10 +182,7 @@ class QBittorrentAdapter(AdapterBase):
             resp = self._request("GET", "/api/v2/torrents/files", params={"hash": h})
             if resp.status_code == 404:
                 continue
-            names, sizes = _files(self._http.expect_json(resp))
-            if names is None or sizes is None:
-                raise ProtocolError(f"{self.service}: unexpected file list for {h}", service=self.service)
-            out[h] = TorrentFiles(names, sizes)
+            out[h] = file_list(self._http.expect_json(resp), "name", "size", service=self.service, h=h)
         return out
 
     def _bulk(self) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]] | None]:
@@ -287,13 +284,3 @@ class QBittorrentAdapter(AdapterBase):
         self._require(h)
         resp = self._post("/api/v2/torrents/addTags", {"hashes": h, "tags": tag})
         self._check_ok(resp)
-
-
-def _files(files: Any) -> tuple[tuple[str, ...] | None, tuple[int, ...] | None]:
-    if not isinstance(files, list):
-        return None, None
-    entries = [f for f in files if isinstance(f, dict)]
-    return (
-        tuple(normalize_path(str(f.get("name"))) or "" for f in entries),
-        tuple(to_int(f.get("size")) or 0 for f in entries),
-    )

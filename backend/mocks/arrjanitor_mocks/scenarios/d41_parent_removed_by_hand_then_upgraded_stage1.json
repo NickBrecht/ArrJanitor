@@ -1,0 +1,176 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-10-22T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Iron Garden",
+     "year": 2015,
+     "path": "/media/movies/Iron Garden (2015)",
+     "file_id": 5000
+    }
+   ],
+   "files": [
+    {
+     "id": 5000,
+     "path": "/media/movies/Iron Garden (2015)/Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "size": 2987654321,
+     "date_added": "2026-10-22T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-22T12:00:00Z",
+     "source_title": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "646D6F9B9743CF0BEE8CC152616A38BC5FBC9722",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2987654321",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-646d6f9b9743cf0bee8cc152616a38bc5fbc9722",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "646D6F9B9743CF0BEE8CC152616A38BC5FBC9722",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-22T13:00:00Z",
+     "source_title": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "646D6F9B9743CF0BEE8CC152616A38BC5FBC9722",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Iron Garden (2015)/Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2987654321",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "646d6f9b9743cf0bee8cc152616a38bc5fbc9722",
+     "name": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2987654321
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-22T12:00:00Z",
+     "completed_at": "2026-10-22T12:05:00Z",
+     "seeding_time_s": 3455700,
+     "ratio": 1.3,
+     "uploaded": 3883950617,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "59315e5e0f3384eb36abb6b6b815f31721e05802",
+     "name": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Iron.Garden.2015.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2987654321
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-23T12:00:00Z",
+     "completed_at": "2026-10-23T12:02:00Z",
+     "seeding_time_s": 3369480,
+     "ratio": 1.4,
+     "uploaded": 4182716049,
+     "trackers": [
+      "https://tracker-b.example.net/2df6cc3c3139ad4aecafa7b808ce4238/announce?passkey=2df6cc3c3139ad4aecafa7b808ce4238"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "646d6f9b9743cf0bee8cc152616a38bc5fbc9722",
+  "cross_seed": "59315e5e0f3384eb36abb6b6b815f31721e05802"
+ },
+ "notes": "D41 stage 1: A is the current file; its cross-seed is kept (cross_seed_parent_not_superseded, still_current). Run once so the link is stored, then load stage 2."
+}

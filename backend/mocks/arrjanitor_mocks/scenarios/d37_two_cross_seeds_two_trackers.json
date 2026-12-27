@@ -1,0 +1,323 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-21T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Echo Lane",
+     "year": 2020,
+     "path": "/media/movies/Echo Lane (2020)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Echo Lane (2020)/Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB.mkv",
+     "size": 55000000000,
+     "date_added": "2026-11-21T13:00:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "GRPB",
+     "scene_name": "Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Echo.Lane.2020.1080p.BluRay.x264-GRPA",
+     "download_id": "99858EEC4DA57D0A898D26B379064AA13615E582",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "9876631274",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-99858eec4da57d0a898d26b379064aa13615e582",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "99858EEC4DA57D0A898D26B379064AA13615E582",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T13:00:00Z",
+     "source_title": "Echo.Lane.2020.1080p.BluRay.x264-GRPA",
+     "download_id": "99858EEC4DA57D0A898D26B379064AA13615E582",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Bluray-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Echo.Lane.2020.1080p.BluRay.x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.mkv",
+      "importedPath": "/media/movies/Echo Lane (2020)/Echo.Lane.2020.1080p.BluRay.x264-GRPA.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "9876543210",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-21T12:00:00Z",
+     "source_title": "Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB",
+     "download_id": "4C35DD3049E091CA90586CE58EC304F0D8E0F1EA",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-21T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "55000000000",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-4c35dd3049e091ca90586ce58ec304f0d8e0f1ea",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "4C35DD3049E091CA90586CE58EC304F0D8E0F1EA",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-21T12:59:59Z",
+     "source_title": "/media/movies/Echo Lane (2020)/Echo.Lane.2020.1080p.BluRay.x264-GRPA.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Bluray-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "9876543210",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-21T13:00:00Z",
+     "source_title": "Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB",
+     "download_id": "4C35DD3049E091CA90586CE58EC304F0D8E0F1EA",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB/Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB.mkv",
+      "importedPath": "/media/movies/Echo Lane (2020)/Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "55000000000",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "99858eec4da57d0a898d26b379064aa13615e582",
+     "name": "Echo.Lane.2020.1080p.BluRay.x264-GRPA",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Echo.Lane.2020.1080p.BluRay.x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.mkv",
+       "size": 9876543210
+      },
+      {
+       "path": "Echo.Lane.2020.1080p.BluRay.x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.nfo",
+       "size": 6144
+      },
+      {
+       "path": "Echo.Lane.2020.1080p.BluRay.x264-GRPA/Subs/English.srt",
+       "size": 81920
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-12T12:00:00Z",
+     "completed_at": "2026-10-12T12:05:00Z",
+     "seeding_time_s": 4319700,
+     "ratio": 1.2,
+     "uploaded": 11851957528,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "4c35dd3049e091ca90586ce58ec304f0d8e0f1ea",
+     "name": "Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB/Echo.Lane.2020.2160p.UHD.BluRay.REMUX-GRPB.mkv",
+       "size": 55000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-21T12:00:00Z",
+     "completed_at": "2026-11-21T12:05:00Z",
+     "seeding_time_s": 863700,
+     "ratio": 0.1,
+     "uploaded": 5500000000,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "4c7585b6765276a73d882cefbd67f6de8d8331eb",
+     "name": "Echo.Lane.2020.1080p.BluRay.x264-GRPA",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Echo.Lane.2020.1080p.BluRay.x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.mkv",
+       "size": 9876543210
+      },
+      {
+       "path": "Echo.Lane.2020.1080p.BluRay.x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.nfo",
+       "size": 6144
+      },
+      {
+       "path": "Echo.Lane.2020.1080p.BluRay.x264-GRPA/Subs/English.srt",
+       "size": 81920
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-13T12:00:00Z",
+     "completed_at": "2026-10-13T12:02:00Z",
+     "seeding_time_s": 4233480,
+     "ratio": 1.6,
+     "uploaded": 15802610038,
+     "trackers": [
+      "https://tracker-b.example.net/8a98ec96a278e2f24c7b374207421a1b/announce?passkey=8a98ec96a278e2f24c7b374207421a1b"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "500ff20c1340fca60fb0a22ce7ddf379c227314c",
+     "name": "Echo Lane 2020 1080p BluRay x264-GRPA",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerC",
+     "files": [
+      {
+       "path": "Echo Lane 2020 1080p BluRay x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.mkv",
+       "size": 9876543210
+      },
+      {
+       "path": "Echo Lane 2020 1080p BluRay x264-GRPA/Echo.Lane.2020.1080p.BluRay.x264-GRPA.nfo",
+       "size": 6144
+      },
+      {
+       "path": "Echo Lane 2020 1080p BluRay x264-GRPA/Subs/English.srt",
+       "size": 81920
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-25T12:00:00Z",
+     "completed_at": "2026-11-25T12:02:00Z",
+     "seeding_time_s": 518280,
+     "ratio": 0.3,
+     "uploaded": 2962989382,
+     "trackers": [
+      "https://tracker-c.example.com/a50c89cddd2f0bf1cac56537e9e233af/announce?passkey=a50c89cddd2f0bf1cac56537e9e233af"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "99858eec4da57d0a898d26b379064aa13615e582",
+  "upgrade": "4c35dd3049e091ca90586ce58ec304f0d8e0f1ea",
+  "cross_seed_b": "4c7585b6765276a73d882cefbd67f6de8d8331eb",
+  "cross_seed_c": "500ff20c1340fca60fb0a22ce7ddf379c227314c"
+ },
+ "notes": "D37: two cross-seeds of A (superseded 10 days ago). cross_seed_b (TrackerB): 49 days seeded, ratio 1.6, eligible now. cross_seed_c (TrackerC, other top folder): 6 days, ratio 0.3, eligible after 8 more days (advance days=8) or never under a stricter TrackerC rule. Each follows its own rule."
+}

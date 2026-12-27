@@ -1,0 +1,725 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-06T13:00:00Z",
+ "instances": {
+  "sonarr": {
+   "kind": "sonarr",
+   "api_key": "mock-sonarr-key",
+   "version": "4.0.20.2911",
+   "series": [
+    {
+     "id": 1,
+     "title": "Brass Harbor",
+     "year": 2023,
+     "path": "/media/tv/Brass Harbor"
+    }
+   ],
+   "episodes": [
+    {
+     "id": 1001,
+     "series_id": 1,
+     "season": 1,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5001
+    },
+    {
+     "id": 1002,
+     "series_id": 1,
+     "season": 1,
+     "episode": 2,
+     "title": "Episode 2",
+     "file_id": 5002
+    },
+    {
+     "id": 1003,
+     "series_id": 1,
+     "season": 1,
+     "episode": 3,
+     "title": "Episode 3",
+     "file_id": 5003
+    },
+    {
+     "id": 1004,
+     "series_id": 1,
+     "season": 1,
+     "episode": 4,
+     "title": "Episode 4",
+     "file_id": 5004
+    },
+    {
+     "id": 1005,
+     "series_id": 1,
+     "season": 1,
+     "episode": 5,
+     "title": "Episode 5",
+     "file_id": 5005
+    },
+    {
+     "id": 1006,
+     "series_id": 1,
+     "season": 1,
+     "episode": 6,
+     "title": "Episode 6",
+     "file_id": 5006
+    }
+   ],
+   "movies": [],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E01 - Episode 1 WEBDL-1080p.mkv",
+     "size": 2312345678,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5002,
+     "path": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E02 - Episode 2 WEBDL-1080p.mkv",
+     "size": 2323456789,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5003,
+     "path": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E03 - Episode 3 WEBDL-1080p.mkv",
+     "size": 2334567900,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5004,
+     "path": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E04 - Episode 4 WEBDL-1080p.mkv",
+     "size": 2345679011,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5005,
+     "path": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E05 - Episode 5 WEBDL-1080p.mkv",
+     "size": 2356790122,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5006,
+     "path": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E06 - Episode 6 WEBDL-1080p.mkv",
+     "size": 2367901233,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-22T12:00:00Z",
+     "source_title": "Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "26C7C23B7FEC49681F3361D49156001D5B5BD6AE",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "2334567900",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-26c7c23b7fec49681f3361d49156001d5b5bd6ae",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "26C7C23B7FEC49681F3361D49156001D5B5BD6AE",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-22T13:00:00Z",
+     "source_title": "Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "26C7C23B7FEC49681F3361D49156001D5B5BD6AE",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Brass Harbor - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2334567900",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "14040745853",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-9986df4e7d669775c0ec1c71de1c14f452f0136e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "14040745853",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-9986df4e7d669775c0ec1c71de1c14f452f0136e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "14040745853",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-9986df4e7d669775c0ec1c71de1c14f452f0136e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "14040745853",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-9986df4e7d669775c0ec1c71de1c14f452f0136e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "14040745853",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-9986df4e7d669775c0ec1c71de1c14f452f0136e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1006,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-06T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "14040745853",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-9986df4e7d669775c0ec1c71de1c14f452f0136e",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SeasonPack"
+     }
+    },
+    {
+     "id": 1008,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass Harbor - S01E01 - Episode 1 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E01 - Episode 1 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2312345678",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1009,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5002",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass Harbor - S01E02 - Episode 2 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E02 - Episode 2 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2323456789",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1010,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-06T12:59:59Z",
+     "source_title": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E03 - Episode 3 WEBDL-1080p.mkv",
+     "download_id": null,
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "2334567900",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1011,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5003",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass Harbor - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2334567900",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1012,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5004",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass Harbor - S01E04 - Episode 4 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E04 - Episode 4 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2345679011",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1013,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5005",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass Harbor - S01E05 - Episode 5 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E05 - Episode 5 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2356790122",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1014,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "download_id": "9986DF4E7D669775C0EC1C71DE1C14F452F0136E",
+     "episode_id": 1006,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5006",
+      "droppedPath": "/downloads/complete/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass Harbor - S01E06 - Episode 6 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Brass Harbor/Season 1/Brass Harbor - S01E06 - Episode 6 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "2367901233",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "26c7c23b7fec49681f3361d49156001d5b5bd6ae",
+     "name": "Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2334567900
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-22T12:00:00Z",
+     "completed_at": "2026-10-22T12:05:00Z",
+     "seeding_time_s": 3455700,
+     "ratio": 1.4,
+     "uploaded": 3268395060,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "9986df4e7d669775c0ec1c71de1c14f452f0136e",
+     "name": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2312345678
+      },
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2323456789
+      },
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2334567900
+      },
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01E04.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2345679011
+      },
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01E05.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2356790122
+      },
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01E06.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2367901233
+      },
+      {
+       "path": "Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA.nfo",
+       "size": 5120
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-06T12:00:00Z",
+     "completed_at": "2026-11-06T12:05:00Z",
+     "seeding_time_s": 2159700,
+     "ratio": 0.9,
+     "uploaded": 12636671267,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "03317cd2e39931e8e712a24f4ec3e2e5daeae9ff",
+     "name": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2312345678
+      },
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2323456789
+      },
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01E03.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2334567900
+      },
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01E04.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2345679011
+      },
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01E05.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2356790122
+      },
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01E06.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 2367901233
+      },
+      {
+       "path": "Brass Harbor S01 1080p WEB-DL DDP5 1 H 264-GRPA/Brass.Harbor.S01.1080p.WEB-DL.DDP5.1.H.264-GRPA.nfo",
+       "size": 5120
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-06T16:00:00Z",
+     "completed_at": "2026-11-06T16:02:00Z",
+     "seeding_time_s": 2145480,
+     "ratio": 1.2,
+     "uploaded": 16848895023,
+     "trackers": [
+      "https://tracker-b.example.net/b2cb68fbdd0842ab0ab14360dd15849e/announce?passkey=b2cb68fbdd0842ab0ab14360dd15849e"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "sonarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "single_e03": "26c7c23b7fec49681f3361d49156001d5b5bd6ae",
+  "pack": "9986df4e7d669775c0ec1c71de1c14f452f0136e",
+  "cross_seed": "03317cd2e39931e8e712a24f4ec3e2e5daeae9ff"
+ },
+ "notes": "D35: single E03 superseded by the same release inside the grabbed season pack (pack current). The pack's cross-seed (link folder, top folder renamed) matches the pack on every episode and the single on E03. Expected: cross_seed kept, cross_seed_parent_not_superseded (pack still_current)."
+}

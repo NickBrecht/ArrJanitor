@@ -1,0 +1,252 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-06T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Fable Point",
+     "year": 2018,
+     "path": "/media/movies/Fable Point (2018)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Fable Point (2018)/Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+     "size": 48318382080,
+     "date_added": "2026-11-06T13:00:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "GRPB",
+     "scene_name": "Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-17T12:00:00Z",
+     "source_title": "Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "13248CF0FD197D545236A6269D3DFA6FA00A6270",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-22T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3456789012",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-13248cf0fd197d545236a6269d3dfa6fa00a6270",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "13248CF0FD197D545236A6269D3DFA6FA00A6270",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-17T13:00:00Z",
+     "source_title": "Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "13248CF0FD197D545236A6269D3DFA6FA00A6270",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Fable Point (2018)/Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "3456789012",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-06T12:00:00Z",
+     "source_title": "Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "F40DC908A39140C89B480E9C5AEEE97BF56EB968",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "48318382080",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f40dc908a39140c89b480e9c5aeee97bf56eb968",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F40DC908A39140C89B480E9C5AEEE97BF56EB968",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-06T12:59:59Z",
+     "source_title": "/media/movies/Fable Point (2018)/Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "3456789012",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-06T13:00:00Z",
+     "source_title": "Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "F40DC908A39140C89B480E9C5AEEE97BF56EB968",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "importedPath": "/media/movies/Fable Point (2018)/Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "48318382080",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "f40dc908a39140c89b480e9c5aeee97bf56eb968",
+     "name": "Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Fable.Point.2018.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+       "size": 48318382080
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-06T12:00:00Z",
+     "completed_at": "2026-11-06T12:05:00Z",
+     "seeding_time_s": 2159700,
+     "ratio": 0.2,
+     "uploaded": 9663676416,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "a2ee5ebf54ec1c5138855192f277f9925e6fe050",
+     "name": "Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerStrict",
+     "files": [
+      {
+       "path": "Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 3456789012
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-16T12:00:00Z",
+     "completed_at": "2026-11-16T12:02:00Z",
+     "seeding_time_s": 1295880,
+     "ratio": 0.3,
+     "uploaded": 1037036703,
+     "trackers": [
+      "https://tracker-strict.example.org/3038349eaeac97500c910afe41854500/announce?passkey=3038349eaeac97500c910afe41854500"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": [
+    "/downloads/complete/Fable.Point.2018.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv"
+   ]
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "13248cf0fd197d545236a6269d3dfa6fa00a6270",
+  "upgrade": "f40dc908a39140c89b480e9c5aeee97bf56eb968",
+  "cross_seed": "a2ee5ebf54ec1c5138855192f277f9925e6fe050"
+ },
+ "notes": "D38 stage 2: stage 1 after A was removed with data and 5 days passed; cross_seed now has 15 days."
+}

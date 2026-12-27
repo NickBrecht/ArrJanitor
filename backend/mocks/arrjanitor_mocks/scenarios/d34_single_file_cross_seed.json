@@ -1,0 +1,274 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-11T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Amber Coast",
+     "year": 2019,
+     "path": "/media/movies/Amber Coast (2019)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+     "size": 48318382080,
+     "date_added": "2026-11-11T13:00:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "GRPB",
+     "scene_name": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-02T12:00:00Z",
+     "source_title": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "085DBCECE02CCE25D17F460641B3641F4B558457",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4812345678",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-085dbcece02cce25d17f460641b3641f4b558457",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "085DBCECE02CCE25D17F460641B3641F4B558457",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-02T13:00:00Z",
+     "source_title": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "085DBCECE02CCE25D17F460641B3641F4B558457",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "4812345678",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-11T12:00:00Z",
+     "source_title": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "D0BD5BFD689D40DD7A35371F0A70AA96050346B4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "48318382080",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d0bd5bfd689d40dd7a35371f0a70aa96050346b4",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D0BD5BFD689D40DD7A35371F0A70AA96050346B4",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-11T12:59:59Z",
+     "source_title": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "4812345678",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-11T13:00:00Z",
+     "source_title": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "D0BD5BFD689D40DD7A35371F0A70AA96050346B4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "importedPath": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "48318382080",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "085dbcece02cce25d17f460641b3641f4b558457",
+     "name": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 4812345678
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T12:00:00Z",
+     "completed_at": "2026-10-02T12:05:00Z",
+     "seeding_time_s": 5183700,
+     "ratio": 1.3,
+     "uploaded": 6256049381,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "d0bd5bfd689d40dd7a35371f0a70aa96050346b4",
+     "name": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+       "size": 48318382080
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-11T12:00:00Z",
+     "completed_at": "2026-11-11T12:05:00Z",
+     "seeding_time_s": 1727700,
+     "ratio": 0.2,
+     "uploaded": 9663676416,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "52eb52dbfe4c7d539de53ab1412ac2d2150f836a",
+     "name": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 4812345678
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T15:00:00Z",
+     "completed_at": "2026-10-02T15:02:00Z",
+     "seeding_time_s": 5173080,
+     "ratio": 0.8,
+     "uploaded": 3849876542,
+     "trackers": [
+      "https://tracker-b.example.net/29046df651bec7b21da74ff82b1053f6/announce?passkey=29046df651bec7b21da74ff82b1053f6"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "085dbcece02cce25d17f460641b3641f4b558457",
+  "upgrade": "d0bd5bfd689d40dd7a35371f0a70aa96050346b4",
+  "cross_seed": "52eb52dbfe4c7d539de53ab1412ac2d2150f836a"
+ },
+ "notes": "D34: single-file cross-seed in a link folder, same file name + size as A (superseded 20 days ago, eligible). Both eligible by seed time. Expected: cross_seed is a candidate (superseded_cross_seed). cross_seeds_use_hardlinks on: A and cross_seed each remove with data, space shown as 'up to' until both are gone. Off: they wait for each other (group) and are removed together with data, cross-seed first."
+}

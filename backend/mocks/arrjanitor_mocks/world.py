@@ -1,9 +1,9 @@
 """The mock world: one JSON document describing every mocked Sonarr/Radarr instance and download client.
 
 All five mocks share one world so hashes line up across them. Build it in code with the builder methods
-(``add_series``, ``add_episode``, ``add_movie``, ``add_torrent``, ``add_cross_seed``, ``grab``, ``import_``,
-``rename``, ``move_file``, ``delete_file``, ``remove_media``, ``fail_download``, ``ignore_download``,
-``queue``) or load it from a scenario file with ``MockWorld.from_file``.
+(``add_series``, ``add_episode``, ``add_movie``, ``add_torrent``, ``add_cross_seed``, ``remove_torrent``, ``grab``,
+``import_``, ``rename``, ``move_file``, ``delete_file``, ``remove_media``, ``fail_download``, ``ignore_download``,
+``queue``, ``advance``) or load it from a scenario file with ``MockWorld.from_file``.
 
 Names: ``instances`` and ``clients`` are keyed by name. The default names equal the kinds ("sonarr",
 "radarr", "deluge", "qbittorrent", "transmission"); add a second Sonarr with
@@ -28,6 +28,11 @@ ClientKindName = Literal["deluge", "qbittorrent", "transmission"]
 TorrentStateName = Literal["seeding", "downloading", "paused", "queued", "checking", "error"]
 
 DEFAULT_ANCHOR = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+# Where a cross-seed tool in link mode puts the torrents it injects: <link dir>/<tracker name>/<torrent data>,
+# with hardlinks to the original's files (cross-seed v6 "linkDirs" layout). qBittorrent in another container sees
+# the same folder under its own mount point.
+LINK_DIR = "/downloads/cross-seed/linkdir"
+QBIT_LINK_DIR = "/data/torrents/cross-seed/linkdir"
 
 CREDENTIALS: dict[str, dict[str, str]] = {
     "sonarr": {"api_key": "mock-sonarr-key"},
@@ -193,9 +198,31 @@ class ClientState(BaseModel):
     rpc_version: int = 17
     rpc_dialect: Literal["legacy", "jsonrpc2_only"] = "legacy"  # jsonrpc2_only: a 4.1+ build that refuses legacy
 
+    # data paths deleted by "remove with data" (content roots, in removal order)
+    deleted_data: list[str] = Field(default_factory=list)
+
     def torrent(self, h: str) -> Torrent | None:
         h = h.lower()
         return next((t for t in self.torrents if t.hash == h), None)
+
+    def remove(self, h: str, *, delete_data: bool) -> Torrent | None:
+        """Remove a torrent as the real client does: it is gone from every later listing. With ``delete_data`` its
+        data path is deleted, so any other torrent of this client whose data lives under the same path loses its
+        files and goes to the error state ("missing files"). Torrents elsewhere (a link dir holding hardlinks, or
+        another client) are not affected. Returns the removed torrent, None if the hash is unknown."""
+        t = self.torrent(h)
+        if t is None:
+            return None
+        self.torrents.remove(t)
+        if delete_data:
+            root = _content_root(t)
+            self.deleted_data.append(root)
+            for other in self.torrents:
+                o = _content_root(other)
+                if o == root or o.startswith(root + "/") or root.startswith(o + "/"):
+                    other.state = "paused"  # the client stops it: files missing
+                    other.error = True
+        return t
 
 
 # -------------------------------------------------------------------------------------------- plex
@@ -249,6 +276,10 @@ class MockWorld(BaseModel):
     instances: dict[str, ArrState] = Field(default_factory=dict)
     clients: dict[str, ClientState] = Field(default_factory=dict)
     plex: list[PlexServer] = Field(default_factory=list)
+    # scenario metadata (ignored by the mocks): role -> lowercase hash (e.g. "original", "cross_seed_b") and a
+    # short description of the expected outcome and any settings the case needs
+    roles: dict[str, str] = Field(default_factory=dict)
+    notes: str = ""
 
     # --------------------------------------------------------------------------------------- io
     @classmethod
@@ -280,6 +311,23 @@ class MockWorld(BaseModel):
             return obj
 
         return MockWorld.model_validate(shift(data))
+
+    def advance(self, **delta: float) -> MockWorld:
+        """Let time pass (``days=5``): every recorded date moves ``delta`` into the past while ``anchor`` ("now")
+        stays, and every complete torrent that is seeding gains ``delta`` of seeding time. Use it to make a
+        torrent reach its seed-time rule or grace period between two runs. Changes this world in place."""
+        step = timedelta(**delta)
+        anchor = self.anchor
+        shifted = self.rebased(anchor - step)
+        for field_name in type(self).model_fields:
+            setattr(self, field_name, getattr(shifted, field_name))
+        self.anchor = anchor
+        secs = int(step.total_seconds())
+        for c in self.clients.values():
+            for t in c.torrents:
+                if t.state == "seeding" and t.progress >= 1:
+                    t.seeding_time_s += secs
+        return self
 
     # --------------------------------------------------------------------------- containers
     def add_instance(self, name: str, kind: ArrKindName) -> ArrState:
@@ -420,22 +468,83 @@ class MockWorld(BaseModel):
         tracker_host: str = "other-tracker.example.net",
         label: str | None = "cross-seed",
         source_client: str | None = None,
+        save_path: str | None = None,
+        name: str | None = None,
+        drop_files: tuple[str, ...] | list[str] = (),
+        extra_files: list[tuple[str, int]] | None = None,
+        added_at: datetime | None = None,
+        seeding_time: timedelta | None = None,
+        ratio: float | None = None,
+        uploaded: int | None = None,
+        tags: list[str] | None = None,
     ) -> str:
-        """Same data (name, save_path, files), different hash and tracker, not grabbed by any arr."""
+        """A torrent with the same data as ``of_hash`` from another tracker, not grabbed by any arr.
+
+        With only the defaults it is an exact copy (name, save_path, files, dates, seed stats) with a new hash and
+        tracker. Cross-seed tool shapes:
+          ``save_path=link_dir("TrackerB")``: injected into a link folder (hardlinks to the original's files);
+          ``name=``: the other tracker's torrent name; for a multi-file torrent the top folder follows it (file base
+          names and sizes stay, which is what matching uses); for a single-file torrent it IS the file name;
+          ``drop_files`` (base names) / ``extra_files`` ((path below the top folder, size)): a partial match, the
+          other tracker's torrent lacks or adds files;
+          ``added_at`` / ``seeding_time`` / ``ratio`` / ``uploaded``: its own seed stats (each tracker differs).
+        """
         src = self._client(source_client or client).torrent(of_hash)
         if src is None:
             raise KeyError(f"torrent {of_hash} not in client {source_client or client}")
         c = self._client(client)
-        h = (hash or _fake_hash(f"xseed:{of_hash}:{client}")).lower()
+        seed = f"xseed:{of_hash}:{client}"
+        h = (hash or _fake_hash(seed)).lower()
+        n = 0
+        while hash is None and any(x.torrent(h) is not None for x in self.clients.values()):
+            n += 1
+            h = _fake_hash(f"{seed}:{tracker_host}:{n}")
         t = src.model_copy(deep=True)
         t.hash = h
         t.trackers = [_fake_announce(tracker_host, h)]
         t.label = label
-        t.tags = []
+        t.tags = list(tags or [])
+        multi = any("/" in f.path for f in src.files)
+        if name is not None:
+            if multi:
+                t.files = [TorrentFile(path=f"{name}/{f.path.split('/', 1)[1]}", size=f.size) for f in t.files]
+            else:
+                t.files = [TorrentFile(path=name, size=f.size) for f in t.files]
+            t.name = name
+        if drop_files:
+            drop = set(drop_files)
+            t.files = [f for f in t.files if f.path.rsplit("/", 1)[-1] not in drop]
+        if extra_files:
+            top = t.files[0].path.split("/", 1)[0] if multi and t.files else t.name
+            t.files += [TorrentFile(path=f"{top}/{p}", size=sz) for p, sz in extra_files]
+        if not t.files:
+            raise ValueError("a cross-seed needs at least one file")
+        if save_path is not None:
+            t.save_path = save_path
+        if added_at is not None:
+            t.added_at = added_at
+            t.completed_at = added_at + timedelta(minutes=2)  # linked data: the recheck completes at once
+            if seeding_time is None:
+                seeding_time = max(timedelta(0), self.anchor - t.completed_at)
+        if seeding_time is not None:
+            t.seeding_time_s = int(seeding_time.total_seconds())
+        if ratio is not None:
+            t.ratio = ratio
+            if uploaded is None:
+                uploaded = int(t.size * ratio)
+        if uploaded is not None:
+            t.uploaded = uploaded
         c.torrents.append(t)
         if label and c.kind == "deluge" and label not in c.labels:
             c.labels.append(label)
         return h
+
+    def remove_torrent(self, client: str, h: str, *, delete_data: bool = False) -> Torrent:
+        """Remove a torrent by hand (as the user would in the client's UI); arr history is untouched."""
+        t = self._client(client).remove(h, delete_data=delete_data)
+        if t is None:
+            raise KeyError(f"torrent {h} not in client {client}")
+        return t
 
     def torrent(self, client: str, h: str) -> Torrent:
         t = self._client(client).torrent(h)
@@ -999,6 +1108,16 @@ class MockWorld(BaseModel):
 # ------------------------------------------------------------------------------------------ helpers
 def _as_list(v: int | list[int]) -> list[int]:
     return [v] if isinstance(v, int) else list(v)
+
+
+def link_dir(tracker: str, base: str = LINK_DIR) -> str:
+    """Save path of a cross-seed injected into a link folder for ``tracker`` (e.g. link_dir("TrackerB"))."""
+    return f"{base.rstrip('/')}/{tracker}"
+
+
+def _content_root(t: Torrent) -> str:
+    first = t.files[0].path if t.files else t.name
+    return f"{t.save_path.rstrip('/')}/{first.split('/', 1)[0]}"
 
 
 def _fake_hash(seed: str) -> str:

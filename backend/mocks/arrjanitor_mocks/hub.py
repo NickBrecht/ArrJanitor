@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .world import MockWorld
 
@@ -31,6 +31,17 @@ class Fault(BaseModel):
     count: int | None = None  # apply this many times, then clear; None = until changed
     after: int = 0  # let this many matching requests through first (e.g. fail only page 2 of a listing)
     delay_s: float = 3.0  # for "timeout"
+
+
+class Advance(BaseModel):
+    """Body of POST /__mock__/advance: how much time passes (summed)."""
+
+    days: float = 0
+    hours: float = 0
+    seconds_: float = Field(0, alias="seconds")
+
+    def total_seconds(self) -> float:
+        return self.days * 86400 + self.hours * 3600 + self.seconds_
 
 
 @dataclass
@@ -68,6 +79,11 @@ class MockHub:
             self.faults.clear()
             self.sessions.clear()
             self.counters.clear()
+
+    def advance(self, seconds: float) -> None:
+        """Let time pass in the shared world (MockWorld.advance); recorded calls, sessions and faults stay."""
+        with self.lock:
+            self.world.advance(seconds=seconds)
 
     def record_call(self, name: str, method: str, params: Any) -> None:
         with self.lock:
@@ -141,6 +157,11 @@ def install_control(app: FastAPI, hub: MockHub, name: str) -> None:
     def get_requests() -> JSONResponse:
         with hub.lock:
             return JSONResponse(list(hub.requests.get(name, [])))
+
+    @app.post("/__mock__/advance")
+    def advance(step: Advance) -> JSONResponse:
+        hub.advance(step.total_seconds())
+        return JSONResponse({"ok": True, "anchor": hub.world.anchor.isoformat()})
 
     @app.post("/__mock__/reset")
     def reset() -> JSONResponse:

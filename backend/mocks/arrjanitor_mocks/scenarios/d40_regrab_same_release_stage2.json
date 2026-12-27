@@ -1,0 +1,326 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-28T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Hidden Orchard",
+     "year": 2020,
+     "path": "/media/movies/Hidden Orchard (2020)",
+     "file_id": 5000
+    }
+   ],
+   "files": [
+    {
+     "id": 5000,
+     "path": "/media/movies/Hidden Orchard (2020)/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "size": 7012345678,
+     "date_added": "2026-11-28T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-09-22T12:00:00Z",
+     "source_title": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "DECA8F0EDF1D0CE1428DBBE4A1A066441A1CB9EB",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "7012345678",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-deca8f0edf1d0ce1428dbbe4a1a066441a1cb9eb",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "DECA8F0EDF1D0CE1428DBBE4A1A066441A1CB9EB",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-09-22T13:00:00Z",
+     "source_title": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "DECA8F0EDF1D0CE1428DBBE4A1A066441A1CB9EB",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Hidden Orchard (2020)/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "7012345678",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-01T12:00:00Z",
+     "source_title": "Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "480A32A319B9FCA99788CBFF16DE3B294442ABF4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "48318382080",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-480a32a319b9fca99788cbff16de3b294442abf4",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "480A32A319B9FCA99788CBFF16DE3B294442ABF4",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-01T12:59:59Z",
+     "source_title": "/media/movies/Hidden Orchard (2020)/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "7012345678",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-01T13:00:00Z",
+     "source_title": "Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "480A32A319B9FCA99788CBFF16DE3B294442ABF4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "importedPath": "/media/movies/Hidden Orchard (2020)/Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "48318382080",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-27T12:00:00Z",
+     "source_title": "/media/movies/Hidden Orchard (2020)/Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "reason": "Manual",
+      "releaseGroup": "GRPB",
+      "size": "48318382080",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "grabbed",
+     "date": "2026-11-28T12:00:00Z",
+     "source_title": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "84694F36C5B13972875612519E1897C44FF8F8AF",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-28T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "7012345678",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-84694f36c5b13972875612519e1897c44ff8f8af",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "84694F36C5B13972875612519E1897C44FF8F8AF",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-28T13:00:00Z",
+     "source_title": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "84694F36C5B13972875612519E1897C44FF8F8AF",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Hidden Orchard (2020)/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "7012345678",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "480a32a319b9fca99788cbff16de3b294442abf4",
+     "name": "Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Hidden.Orchard.2020.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+       "size": 48318382080
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-01T12:00:00Z",
+     "completed_at": "2026-11-01T12:05:00Z",
+     "seeding_time_s": 2591700,
+     "ratio": 0.2,
+     "uploaded": 9663676416,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "bbb2a033f81763f2c5bc43ce04866a1f97314e0c",
+     "name": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 7012345678
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-13T12:00:00Z",
+     "completed_at": "2026-11-13T12:02:00Z",
+     "seeding_time_s": 1555080,
+     "ratio": 0.2,
+     "uploaded": 1402469135,
+     "trackers": [
+      "https://tracker-b.example.net/c42065e151fb50b9c74ff0d94788f345/announce?passkey=c42065e151fb50b9c74ff0d94788f345"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": [
+    "/downloads/complete/Hidden.Orchard.2020.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv"
+   ]
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "deca8f0edf1d0ce1428dbbe4a1a066441a1cb9eb",
+  "upgrade": "480a32a319b9fca99788cbff16de3b294442abf4",
+  "cross_seed": "bbb2a033f81763f2c5bc43ce04866a1f97314e0c",
+  "regrab": "84694f36c5b13972875612519e1897c44ff8f8af"
+ },
+ "notes": "D40 stage 2: 10 days later. A is gone; the user deleted B's file and Radarr grabbed the same release again under another hash (regrab), imported it (library file size = the cross-seed's file size) and removed the torrent. The cross-seed now has 18 days seeded. Expected: kept, cross_seed_parent_not_superseded (still_current, X7b)."
+}

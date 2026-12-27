@@ -30,7 +30,7 @@ from arrjanitor.contracts.models import (
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase
+from .base import HASH_RE, AdapterBase, file_list
 
 log = logging.getLogger("arrjanitor.integrations.deluge")
 
@@ -254,10 +254,7 @@ class DelugeAdapter(AdapterBase):
                 h = str(h).lower()
                 if h not in chunk or not isinstance(st, dict):
                     continue
-                files, sizes = _files(st)
-                if files is None or sizes is None:
-                    raise ProtocolError(f"{self.service}: torrent {h} has no file list", service=self.service)
-                out[h] = TorrentFiles(files, sizes)
+                out[h] = file_list(st.get("files"), "path", "size", service=self.service, h=h)
         return out
 
     def _parse(self, torrent_hash: str, st: dict[str, Any]) -> TorrentInfo:
@@ -333,17 +330,6 @@ class DelugeAdapter(AdapterBase):
 
 def _trackers(st: dict[str, Any]) -> tuple[str, ...]:
     return unique(sanitize_tracker(t.get("url")) for t in st.get("trackers") or [] if isinstance(t, dict))
-
-
-def _files(st: dict[str, Any]) -> tuple[tuple[str, ...] | None, tuple[int, ...] | None]:
-    files_raw = st.get("files")
-    if not isinstance(files_raw, list):
-        return None, None
-    entries = [f for f in files_raw if isinstance(f, dict)]
-    return (
-        tuple(normalize_path(str(f.get("path"))) or "" for f in entries),
-        tuple(to_int(f.get("size")) or 0 for f in entries),
-    )
 
 
 def _short(message: str) -> str:

@@ -26,7 +26,7 @@ from arrjanitor.contracts.models import (
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import BaseUrl, tag
-from .base import HASH_RE, AdapterBase
+from .base import HASH_RE, AdapterBase, file_list
 
 log = logging.getLogger("arrjanitor.integrations.transmission")
 
@@ -147,14 +147,7 @@ class TransmissionAdapter(AdapterBase):
                 h = str(t.get("hashString") or "").lower() if isinstance(t, dict) else ""
                 if h not in chunk:
                     continue
-                files = t.get("files")
-                if not isinstance(files, list):
-                    raise ProtocolError(f"{self.service}: torrent {h} has no file list", service=self.service)
-                entries = [f for f in files if isinstance(f, dict)]
-                out[h] = TorrentFiles(
-                    tuple(normalize_path(str(f.get("name"))) or "" for f in entries),
-                    tuple(to_int(f.get("length")) or 0 for f in entries),
-                )
+                out[h] = file_list(t.get("files"), "name", "length", service=self.service, h=h)
         return out
 
     def _torrent_get(self, fields: list[str], ids: list[str] | None = None) -> list[Any]:

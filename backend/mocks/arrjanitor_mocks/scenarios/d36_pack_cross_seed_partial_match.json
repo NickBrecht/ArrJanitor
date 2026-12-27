@@ -1,0 +1,1022 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-17T13:00:00Z",
+ "instances": {
+  "sonarr": {
+   "kind": "sonarr",
+   "api_key": "mock-sonarr-key",
+   "version": "4.0.20.2911",
+   "series": [
+    {
+     "id": 1,
+     "title": "Cinder Vale",
+     "year": 2022,
+     "path": "/media/tv/Cinder Vale"
+    }
+   ],
+   "episodes": [
+    {
+     "id": 1001,
+     "series_id": 1,
+     "season": 1,
+     "episode": 1,
+     "title": "Episode 1",
+     "file_id": 5003
+    },
+    {
+     "id": 1002,
+     "series_id": 1,
+     "season": 1,
+     "episode": 2,
+     "title": "Episode 2",
+     "file_id": 5004
+    },
+    {
+     "id": 1003,
+     "series_id": 1,
+     "season": 1,
+     "episode": 3,
+     "title": "Episode 3",
+     "file_id": 5005
+    },
+    {
+     "id": 1004,
+     "series_id": 1,
+     "season": 1,
+     "episode": 4,
+     "title": "Episode 4",
+     "file_id": 5006
+    },
+    {
+     "id": 1005,
+     "series_id": 1,
+     "season": 1,
+     "episode": 5,
+     "title": "Episode 5",
+     "file_id": 5007
+    },
+    {
+     "id": 1006,
+     "series_id": 1,
+     "season": 1,
+     "episode": 6,
+     "title": "Episode 6",
+     "file_id": 5008
+    }
+   ],
+   "movies": [],
+   "files": [
+    {
+     "id": 5003,
+     "path": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E01 - Episode 1 WEBDL-1080p.mkv",
+     "size": 3000000001,
+     "date_added": "2026-11-12T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPB",
+     "scene_name": "Cinder.Vale.S01E01.1080p.WEB-DL-GRPB.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5004,
+     "path": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E02 - Episode 2 WEBDL-1080p.mkv",
+     "size": 3000000002,
+     "date_added": "2026-11-13T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPB",
+     "scene_name": "Cinder.Vale.S01E02.1080p.WEB-DL-GRPB.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5005,
+     "path": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E03 - Episode 3 WEBDL-1080p.mkv",
+     "size": 3000000003,
+     "date_added": "2026-11-14T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPB",
+     "scene_name": "Cinder.Vale.S01E03.1080p.WEB-DL-GRPB.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5006,
+     "path": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E04 - Episode 4 WEBDL-1080p.mkv",
+     "size": 3000000004,
+     "date_added": "2026-11-15T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPB",
+     "scene_name": "Cinder.Vale.S01E04.1080p.WEB-DL-GRPB.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5007,
+     "path": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E05 - Episode 5 WEBDL-1080p.mkv",
+     "size": 3000000005,
+     "date_added": "2026-11-16T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPB",
+     "scene_name": "Cinder.Vale.S01E05.1080p.WEB-DL-GRPB.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    },
+    {
+     "id": 5008,
+     "path": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E06 - Episode 6 WEBDL-1080p.mkv",
+     "size": 3000000006,
+     "date_added": "2026-11-17T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPB",
+     "scene_name": "Cinder.Vale.S01E06.1080p.WEB-DL-GRPB.mkv",
+     "series_id": 1,
+     "season": 1,
+     "movie_id": null
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-03T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E01.720p.HDTV.x264-GRPA.mkv",
+     "download_id": "80B66CEA83DAC9FFC567717A12BBBCD77701CD68",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-03T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "1409999999",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-80b66cea83dac9ffc567717a12bbbcd77701cd68",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "80B66CEA83DAC9FFC567717A12BBBCD77701CD68",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-03T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E01.720p.HDTV.x264-GRPA.mkv",
+     "download_id": "80B66CEA83DAC9FFC567717A12BBBCD77701CD68",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E01.720p.HDTV.x264-GRPA.mkv/Cinder Vale - S01E01 - Episode 1 HDTV-720p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E01 - Episode 1 HDTV-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "1409999999",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-10-04T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E02.720p.HDTV.x264-GRPA.mkv",
+     "download_id": "05D845214D13E238B845ACF66B13E4C60B4FE7F9",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-04T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "1417654320",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-05d845214d13e238b845acf66b13e4c60b4fe7f9",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "05D845214D13E238B845ACF66B13E4C60B4FE7F9",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-04T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E02.720p.HDTV.x264-GRPA.mkv",
+     "download_id": "05D845214D13E238B845ACF66B13E4C60B4FE7F9",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E02.720p.HDTV.x264-GRPA.mkv/Cinder Vale - S01E02 - Episode 2 HDTV-720p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E02 - Episode 2 HDTV-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "1417654320",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "grabbed",
+     "date": "2026-10-05T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E03.720p.HDTV.x264-GRPA.mkv",
+     "download_id": "47C9F7D1BE7FFD3CE79070C8BEEDC65AC89156A7",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-05T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "1425308641",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-47c9f7d1be7ffd3ce79070c8beedc65ac89156a7",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "47C9F7D1BE7FFD3CE79070C8BEEDC65AC89156A7",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1005,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-05T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E03.720p.HDTV.x264-GRPA.mkv",
+     "download_id": "47C9F7D1BE7FFD3CE79070C8BEEDC65AC89156A7",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "fileId": "5002",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E03.720p.HDTV.x264-GRPA.mkv/Cinder Vale - S01E03 - Episode 3 HDTV-720p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E03 - Episode 3 HDTV-720p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "1425308641",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1006,
+     "event_type": "grabbed",
+     "date": "2026-11-12T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E01.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "8BEE7F275FBFC15808626CBF9C0B362F3BC3020F",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000001",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-8bee7f275fbfc15808626cbf9c0b362f3bc3020f",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "8BEE7F275FBFC15808626CBF9C0B362F3BC3020F",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1007,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-12T12:59:59Z",
+     "source_title": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E01 - Episode 1 HDTV-720p.mkv",
+     "download_id": null,
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "1409999999",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1008,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-12T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E01.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "8BEE7F275FBFC15808626CBF9C0B362F3BC3020F",
+     "episode_id": 1001,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5003",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E01.1080p.WEB-DL-GRPB.mkv/Cinder Vale - S01E01 - Episode 1 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E01 - Episode 1 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "3000000001",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1009,
+     "event_type": "grabbed",
+     "date": "2026-11-13T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E02.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "E789CC6183C60B72E690BE2B3D63155F2D7E8AFD",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-13T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000002",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-e789cc6183c60b72e690be2b3d63155f2d7e8afd",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "E789CC6183C60B72E690BE2B3D63155F2D7E8AFD",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1010,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-13T12:59:59Z",
+     "source_title": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E02 - Episode 2 HDTV-720p.mkv",
+     "download_id": null,
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "1417654320",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1011,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-13T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E02.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "E789CC6183C60B72E690BE2B3D63155F2D7E8AFD",
+     "episode_id": 1002,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5004",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E02.1080p.WEB-DL-GRPB.mkv/Cinder Vale - S01E02 - Episode 2 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E02 - Episode 2 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "3000000002",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1012,
+     "event_type": "grabbed",
+     "date": "2026-11-14T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E03.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "733C161CADCCF6A8869218177E894E078AD253FA",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-14T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000003",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-733c161cadccf6a8869218177e894e078ad253fa",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "733C161CADCCF6A8869218177E894E078AD253FA",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1013,
+     "event_type": "episodeFileDeleted",
+     "date": "2026-11-14T12:59:59Z",
+     "source_title": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E03 - Episode 3 HDTV-720p.mkv",
+     "download_id": null,
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "HDTV-720p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "1425308641",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1014,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-14T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E03.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "733C161CADCCF6A8869218177E894E078AD253FA",
+     "episode_id": 1003,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5005",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E03.1080p.WEB-DL-GRPB.mkv/Cinder Vale - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E03 - Episode 3 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "3000000003",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1015,
+     "event_type": "grabbed",
+     "date": "2026-11-15T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E04.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "060BE61529C20E0F4DA408A804BFF04931C0B8D4",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-15T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000004",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-060be61529c20e0f4da408a804bff04931c0b8d4",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "060BE61529C20E0F4DA408A804BFF04931C0B8D4",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1016,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-15T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E04.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "060BE61529C20E0F4DA408A804BFF04931C0B8D4",
+     "episode_id": 1004,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5006",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E04.1080p.WEB-DL-GRPB.mkv/Cinder Vale - S01E04 - Episode 4 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E04 - Episode 4 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "3000000004",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1017,
+     "event_type": "grabbed",
+     "date": "2026-11-16T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E05.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "F000B8D630065D61A0B1F8E49DE04CC4AE1F0FB8",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-16T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000005",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-f000b8d630065d61a0b1f8e49de04cc4ae1f0fb8",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "F000B8D630065D61A0B1F8E49DE04CC4AE1F0FB8",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1018,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-16T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E05.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "F000B8D630065D61A0B1F8E49DE04CC4AE1F0FB8",
+     "episode_id": 1005,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5007",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E05.1080p.WEB-DL-GRPB.mkv/Cinder Vale - S01E05 - Episode 5 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E05 - Episode 5 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "3000000005",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1019,
+     "event_type": "grabbed",
+     "date": "2026-11-17T12:00:00Z",
+     "source_title": "Cinder.Vale.S01E06.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "CEC683E5BC62A440C033EFBE1875F47F97093F84",
+     "episode_id": 1006,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-17T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "3000000006",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-cec683e5bc62a440c033efbe1875f47f97093f84",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "CEC683E5BC62A440C033EFBE1875F47F97093F84",
+      "tvdbId": "1",
+      "tvRageId": "0",
+      "imdbId": "tt0000001",
+      "seriesMatchType": "Id",
+      "releaseType": "SingleEpisode"
+     }
+    },
+    {
+     "id": 1020,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-17T13:00:00Z",
+     "source_title": "Cinder.Vale.S01E06.1080p.WEB-DL-GRPB.mkv",
+     "download_id": "CEC683E5BC62A440C033EFBE1875F47F97093F84",
+     "episode_id": 1006,
+     "series_id": 1,
+     "movie_id": null,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5008",
+      "droppedPath": "/downloads/complete/Cinder.Vale.S01E06.1080p.WEB-DL-GRPB.mkv/Cinder Vale - S01E06 - Episode 6 WEBDL-1080p.mkv",
+      "importedPath": "/media/tv/Cinder Vale/Season 1/Cinder Vale - S01E06 - Episode 6 WEBDL-1080p.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "3000000006",
+      "indexerFlags": "0",
+      "releaseType": "SingleEpisode"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "80b66cea83dac9ffc567717a12bbbcd77701cd68",
+     "name": "Cinder.Vale.S01E01.720p.HDTV.x264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E01.720p.HDTV.x264-GRPA.mkv",
+       "size": 1409999999
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-03T12:00:00Z",
+     "completed_at": "2026-10-03T12:05:00Z",
+     "seeding_time_s": 5097300,
+     "ratio": 1.1,
+     "uploaded": 1550999998,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "05d845214d13e238b845acf66b13e4c60b4fe7f9",
+     "name": "Cinder.Vale.S01E02.720p.HDTV.x264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E02.720p.HDTV.x264-GRPA.mkv",
+       "size": 1417654320
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-04T12:00:00Z",
+     "completed_at": "2026-10-04T12:05:00Z",
+     "seeding_time_s": 5010900,
+     "ratio": 1.1,
+     "uploaded": 1559419752,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "47c9f7d1be7ffd3ce79070c8beedc65ac89156a7",
+     "name": "Cinder.Vale.S01E03.720p.HDTV.x264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E03.720p.HDTV.x264-GRPA.mkv",
+       "size": 1425308641
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-05T12:00:00Z",
+     "completed_at": "2026-10-05T12:05:00Z",
+     "seeding_time_s": 4924500,
+     "ratio": 1.1,
+     "uploaded": 1567839505,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "8bee7f275fbfc15808626cbf9c0b362f3bc3020f",
+     "name": "Cinder.Vale.S01E01.1080p.WEB-DL-GRPB.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E01.1080p.WEB-DL-GRPB.mkv",
+       "size": 3000000001
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-12T12:00:00Z",
+     "completed_at": "2026-11-12T12:05:00Z",
+     "seeding_time_s": 1641300,
+     "ratio": 0.4,
+     "uploaded": 1200000000,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "e789cc6183c60b72e690be2b3d63155f2d7e8afd",
+     "name": "Cinder.Vale.S01E02.1080p.WEB-DL-GRPB.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E02.1080p.WEB-DL-GRPB.mkv",
+       "size": 3000000002
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-13T12:00:00Z",
+     "completed_at": "2026-11-13T12:05:00Z",
+     "seeding_time_s": 1554900,
+     "ratio": 0.4,
+     "uploaded": 1200000000,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "733c161cadccf6a8869218177e894e078ad253fa",
+     "name": "Cinder.Vale.S01E03.1080p.WEB-DL-GRPB.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E03.1080p.WEB-DL-GRPB.mkv",
+       "size": 3000000003
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-14T12:00:00Z",
+     "completed_at": "2026-11-14T12:05:00Z",
+     "seeding_time_s": 1468500,
+     "ratio": 0.4,
+     "uploaded": 1200000001,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "060be61529c20e0f4da408a804bff04931c0b8d4",
+     "name": "Cinder.Vale.S01E04.1080p.WEB-DL-GRPB.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E04.1080p.WEB-DL-GRPB.mkv",
+       "size": 3000000004
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-15T12:00:00Z",
+     "completed_at": "2026-11-15T12:05:00Z",
+     "seeding_time_s": 1382100,
+     "ratio": 0.4,
+     "uploaded": 1200000001,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "f000b8d630065d61a0b1f8e49de04cc4ae1f0fb8",
+     "name": "Cinder.Vale.S01E05.1080p.WEB-DL-GRPB.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E05.1080p.WEB-DL-GRPB.mkv",
+       "size": 3000000005
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-16T12:00:00Z",
+     "completed_at": "2026-11-16T12:05:00Z",
+     "seeding_time_s": 1295700,
+     "ratio": 0.4,
+     "uploaded": 1200000002,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "cec683e5bc62a440c033efbe1875f47f97093f84",
+     "name": "Cinder.Vale.S01E06.1080p.WEB-DL-GRPB.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01E06.1080p.WEB-DL-GRPB.mkv",
+       "size": 3000000006
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-17T12:00:00Z",
+     "completed_at": "2026-11-17T12:05:00Z",
+     "seeding_time_s": 1209300,
+     "ratio": 0.4,
+     "uploaded": 1200000002,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "sonarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "0e50668e0943414463419be08766d273d9ebb54b",
+     "name": "Cinder.Vale.S01.720p.HDTV.x264-GRPA",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01E01.720p.HDTV.x264-GRPA.mkv",
+       "size": 1409999999
+      },
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01E02.720p.HDTV.x264-GRPA.mkv",
+       "size": 1417654320
+      },
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01E03.720p.HDTV.x264-GRPA.mkv",
+       "size": 1425308641
+      },
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01E04.720p.HDTV.x264-GRPA.mkv",
+       "size": 1432962962
+      },
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01E05.720p.HDTV.x264-GRPA.mkv",
+       "size": 1440617283
+      },
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01E06.720p.HDTV.x264-GRPA.mkv",
+       "size": 1448271604
+      },
+      {
+       "path": "Cinder.Vale.S01.720p.HDTV.x264-GRPA/Cinder.Vale.S01.720p.HDTV.x264-GRPA.nfo",
+       "size": 3072
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-07T12:00:00Z",
+     "completed_at": "2026-10-07T12:05:00Z",
+     "seeding_time_s": 4751700,
+     "ratio": 2.3,
+     "uploaded": 19722081126,
+     "trackers": [
+      "https://tracker-b.example.net/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "sonarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "single_e01": "80b66cea83dac9ffc567717a12bbbcd77701cd68",
+  "single_e02": "05d845214d13e238b845acf66b13e4c60b4fe7f9",
+  "single_e03": "47c9f7d1be7ffd3ce79070c8beedc65ac89156a7",
+  "cross_seed_pack": "0e50668e0943414463419be08766d273d9ebb54b"
+ },
+ "notes": "D36: season-pack cross-seed whose E01-E03 match superseded 720p singles; E04-E06 match nothing (partial match, the rest downloaded from TrackerB). Expected: kept, cross_seed_unmatched (3 of 6 media files match no arr-grabbed torrent); the nfo is ignored."
+}

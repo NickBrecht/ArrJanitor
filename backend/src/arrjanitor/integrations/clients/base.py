@@ -9,12 +9,56 @@ from typing import Any
 import httpx
 
 from arrjanitor.contracts.errors import IntegrationError, ProtocolError
-from arrjanitor.contracts.models import ClientKind, ConnectionTestResult, DownloadClientConfig
+from arrjanitor.contracts.models import (
+    ClientKind,
+    ConnectionTestResult,
+    DownloadClientConfig,
+    TorrentFiles,
+    normalize_path,
+)
 
 from ..diagnose import explain
 from ..http import BaseUrl, HttpSession, RetryPolicy, parse_base_url
 
 HASH_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def file_list(raw: Any, name_key: str, size_key: str, *, service: str, h: str) -> TorrentFiles:
+    """A torrent's file list as the client reports it: paths relative to the save path (top folder included for
+    multi-file torrents, just the file name for single-file ones; separators unified to "/"), and each file's exact
+    size in bytes. Names are passed on unchanged otherwise (no Unicode normalisation: matching does that).
+
+    Strict on purpose: matching and sharing compare (base name, exact size), and a missing size read as 0 would
+    make a large file look like ignorable boilerplate. A file without a name or a whole, non-negative size fails
+    the fetch (``ProtocolError``) instead of producing a list that is quietly wrong."""
+    if not isinstance(raw, list):
+        raise ProtocolError(f"{service}: torrent {h} has no file list", service=service)
+    names: list[str] = []
+    sizes: list[int] = []
+    for i, entry in enumerate(raw):
+        name = entry.get(name_key) if isinstance(entry, dict) else None
+        size = _exact_size(entry.get(size_key)) if isinstance(entry, dict) else None
+        path = normalize_path(name) if isinstance(name, str) else None
+        if not path or path == "." or size is None:
+            raise ProtocolError(
+                f"{service}: torrent {h} reported file {i + 1} without a usable name or exact size",
+                service=service,
+            )
+        names.append(path)
+        sizes.append(size)
+    return TorrentFiles(tuple(names), tuple(sizes))
+
+
+def _exact_size(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and value >= 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
 
 
 class AdapterBase:

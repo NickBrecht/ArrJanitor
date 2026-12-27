@@ -552,8 +552,11 @@
    "webapi_version": "2.11.2",
    "sync_trackers": true,
    "rpc_version": 17,
-   "rpc_dialect": "legacy"
+   "rpc_dialect": "legacy",
+   "deleted_data": []
   }
  },
- "plex": []
+ "plex": [],
+ "roles": {},
+ "notes": ""
 }

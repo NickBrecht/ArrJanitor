@@ -238,10 +238,8 @@ def dispatch(
     if method == "core.remove_torrent":
         h, remove_data = str(params[0]), bool(params[1]) if len(params) > 1 else False
         hub.record_call(name, method, [h, remove_data])
-        t = c.torrent(h)
-        if t is None:
+        if c.remove(h, delete_data=remove_data) is None:
             raise RpcError(3, f"InvalidTorrentError: torrent_id {h} not in session")
-        c.torrents.remove(t)
         return True
     if method in ("core.pause_torrent", "core.pause_torrents"):
         ids = params[0] if params else []

@@ -1,0 +1,267 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-01T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Glass River",
+     "year": 2017,
+     "path": "/media/movies/Glass River (2017)",
+     "file_id": 0
+    },
+    {
+     "id": 101,
+     "title": "Granite Hollow",
+     "year": 2016,
+     "path": "/media/movies/Granite Hollow (2016)",
+     "file_id": 5000
+    }
+   ],
+   "files": [
+    {
+     "id": 5000,
+     "path": "/media/movies/Granite Hollow (2016)/Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "size": 4345678901,
+     "date_added": "2026-11-01T13:00:00Z",
+     "quality": "WEBDL-1080p",
+     "release_group": "GRPA",
+     "scene_name": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "series_id": null,
+     "season": null,
+     "movie_id": 101
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-11-01T12:00:00Z",
+     "source_title": "Glass.River.2017.1080p.WEB-DL-GRPA.mkv",
+     "download_id": "3B7E83C43E009BF14C41240DCF7CFEE44E3680C4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-01T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "5234567890",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-3b7e83c43e009bf14c41240dcf7cfee44e3680c4",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "3B7E83C43E009BF14C41240DCF7CFEE44E3680C4",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "grabbed",
+     "date": "2026-11-01T12:00:00Z",
+     "source_title": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "19939228DEA09E2AE078CCA982E04232E0CC9092",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-01T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4345678901",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-19939228dea09e2ae078cca982e04232e0cc9092",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "19939228DEA09E2AE078CCA982E04232E0CC9092",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-01T13:00:00Z",
+     "source_title": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "19939228DEA09E2AE078CCA982E04232E0CC9092",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 101,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Granite Hollow (2016)/Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "4345678901",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "3b7e83c43e009bf14c41240dcf7cfee44e3680c4",
+     "name": "Glass.River.2017.1080p.WEB-DL-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Glass.River.2017.1080p.WEB-DL-GRPA.mkv",
+       "size": 5234567890
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-01T12:00:00Z",
+     "completed_at": "2026-11-01T12:05:00Z",
+     "seeding_time_s": 2591700,
+     "ratio": 1.5,
+     "uploaded": 7851851835,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "19939228dea09e2ae078cca982e04232e0cc9092",
+     "name": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 4345678901
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-01T12:00:00Z",
+     "completed_at": "2026-11-01T12:05:00Z",
+     "seeding_time_s": 2591700,
+     "ratio": 1.3,
+     "uploaded": 5649382571,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "54d63e60ca4c1287d0c7f173273e1785af46af69",
+     "name": "Glass.River.2017.1080p.WEB-DL-GRPA.mkv",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Glass.River.2017.1080p.WEB-DL-GRPA.mkv",
+       "size": 5234567890
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-02T12:00:00Z",
+     "completed_at": "2026-11-02T12:02:00Z",
+     "seeding_time_s": 2505480,
+     "ratio": 1.5,
+     "uploaded": 7851851835,
+     "trackers": [
+      "https://tracker-b.example.net/a46c9ed342a8b1b1a9f830a3ab15f83f/announce?passkey=a46c9ed342a8b1b1a9f830a3ab15f83f"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "6a2577c3cbd04b6911c3369c88a340a0f088888c",
+     "name": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/cross-seed/linkdir/TrackerC",
+     "files": [
+      {
+       "path": "Granite.Hollow.2016.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 4345678901
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-02T12:00:00Z",
+     "completed_at": "2026-11-02T12:02:00Z",
+     "seeding_time_s": 2505480,
+     "ratio": 1.5,
+     "uploaded": 6518518351,
+     "trackers": [
+      "https://tracker-c.example.com/fd651fdc08a9bc4cec23647b92ea1160/announce?passkey=fd651fdc08a9bc4cec23647b92ea1160"
+     ],
+     "label": "cross-seed",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "never_imported": "3b7e83c43e009bf14c41240dcf7cfee44e3680c4",
+  "still_current": "19939228dea09e2ae078cca982e04232e0cc9092",
+  "cross_seed_of_never_imported": "54d63e60ca4c1287d0c7f173273e1785af46af69",
+  "cross_seed_of_still_current": "6a2577c3cbd04b6911c3369c88a340a0f088888c"
+ },
+ "notes": "D39: two cross-seeds, both seeded long enough. One's parent was grabbed but never imported, the other's parent is still the current file. Expected: both kept, cross_seed_parent_not_superseded (never_imported / still_current)."
+}

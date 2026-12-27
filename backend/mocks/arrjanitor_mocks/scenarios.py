@@ -15,6 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from . import worlds
+from .cross_seed_scenarios import CROSS_SEED_SCENARIOS
 from .world import MockWorld
 
 GB = 1_000_000_000
@@ -424,6 +425,7 @@ SCENARIOS: dict[str, Callable[[], MockWorld]] = {
     "d29_inplace_upgrade_plex_stale": d29_inplace_upgrade_plex_stale,
     "d33_inplace_pack_one_not_rescanned": d33_inplace_pack_one_not_rescanned,
     "demo_small": demo_small,
+    **CROSS_SEED_SCENARIOS,
 }
 
 

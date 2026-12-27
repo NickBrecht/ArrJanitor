@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -153,6 +154,10 @@ class RunningMocks:
 
     def reset(self) -> None:
         self.hub.reset()
+
+    def advance(self, **delta: float) -> None:
+        """Let time pass in every mock (``days=5``): dates move into the past, seeding torrents gain seed time."""
+        self.hub.advance(timedelta(**delta).total_seconds())
 
     def set_fault(
         self,

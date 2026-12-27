@@ -1,0 +1,297 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-16T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Arctic Ballad",
+     "year": 2021,
+     "path": "/media/movies/Arctic Ballad (2021)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Arctic Ballad (2021)/Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+     "size": 48318382080,
+     "date_added": "2026-11-16T13:00:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "GRPB",
+     "scene_name": "Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-12T12:00:00Z",
+     "source_title": "Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "D52B0EF3B3DCBDE7DAF5585D37FD32F34A15CA02",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-12T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "6123456789",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d52b0ef3b3dcbde7daf5585d37fd32f34a15ca02",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D52B0EF3B3DCBDE7DAF5585D37FD32F34A15CA02",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-12T13:00:00Z",
+     "source_title": "Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "D52B0EF3B3DCBDE7DAF5585D37FD32F34A15CA02",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Arctic Ballad (2021)/Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "6123456789",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-16T12:00:00Z",
+     "source_title": "Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "744A97B4A7F36DC45F4E8646952109328A6542F8",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-16T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "48318382080",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-744a97b4a7f36dc45f4e8646952109328a6542f8",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "744A97B4A7F36DC45F4E8646952109328A6542F8",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-16T12:59:59Z",
+     "source_title": "/media/movies/Arctic Ballad (2021)/Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "6123456789",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-16T13:00:00Z",
+     "source_title": "Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "744A97B4A7F36DC45F4E8646952109328A6542F8",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "importedPath": "/media/movies/Arctic Ballad (2021)/Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "48318382080",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": []
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "d52b0ef3b3dcbde7daf5585d37fd32f34a15ca02",
+     "name": "Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 6123456789
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-12T12:00:00Z",
+     "completed_at": "2026-10-12T12:05:00Z",
+     "seeding_time_s": 4319700,
+     "ratio": 1.3,
+     "uploaded": 7960493825,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    },
+    {
+     "hash": "744a97b4a7f36dc45f4e8646952109328a6542f8",
+     "name": "Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Arctic.Ballad.2021.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+       "size": 48318382080
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-16T12:00:00Z",
+     "completed_at": "2026-11-16T12:05:00Z",
+     "seeding_time_s": 1295700,
+     "ratio": 0.2,
+     "uploaded": 9663676416,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr"
+   ],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  },
+  "qbittorrent": {
+   "kind": "qbittorrent",
+   "username": "admin",
+   "password": "mock-qbit",
+   "version": "v5.0.2",
+   "torrents": [
+    {
+     "hash": "96066bf3c226544733e328fc5a26853f50bf1c17",
+     "name": "Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/data/torrents/cross-seed/linkdir/TrackerB",
+     "files": [
+      {
+       "path": "Arctic.Ballad.2021.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 6123456789
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-12T17:00:00Z",
+     "completed_at": "2026-10-12T17:02:00Z",
+     "seeding_time_s": 4301880,
+     "ratio": 1.1,
+     "uploaded": 6735802467,
+     "trackers": [
+      "https://tracker-b.example.net/f71069c5b4354cbd82e188cb473002e9/announce?passkey=f71069c5b4354cbd82e188cb473002e9"
+     ],
+     "label": "cross-seed",
+     "tags": [
+      "cross-seed"
+     ],
+     "error": false
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [],
+   "max_heavy_torrents": null,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "d52b0ef3b3dcbde7daf5585d37fd32f34a15ca02",
+  "upgrade": "744a97b4a7f36dc45f4e8646952109328a6542f8",
+  "cross_seed": "96066bf3c226544733e328fc5a26853f50bf1c17"
+ },
+ "notes": "Cross-client D34: original A in Deluge (/downloads/complete), cross-seed in qBittorrent under /data/torrents/cross-seed/linkdir/TrackerB with category and tag cross-seed. Matching by base name + size finds A across clients (X3); the pair is one data group by the cross-client name + size rule."
+}
