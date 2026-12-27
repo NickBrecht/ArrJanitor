@@ -107,6 +107,24 @@ R4-2 curl / -H 'Host: attacker.example' -H 'Accept: text/html' -> 400 text/html 
      curl /api/v1/auth/state -H 'Host: attacker.example'      -> 400 {"error":{"code":"invalid_host",...}}
 ```
 
+## 3g. 2.0.0-rc.3 sign-off (2026-12-27)
+
+**Applies to** the image `arrjanitor:2.0.0-rc.3` built from a clean `git archive` of commit **`898d499`** (image ID
+`sha256:e182de9ba2cb6ad14806f55a5041c78601ee1c30812ba746ca1cd74f1fdcefc8`, 249,926,069 bytes). Later commits change
+only `docker/dev`, docs and README (not in the image).
+
+**R2-2 is fixed.** Migrations run with transactional DDL; a migration stopped half way (injected exit in 0008 after
+0007 committed, every time; a full `/config`; kill -9) is recovered at the next start from the verified backup, with
+the same content as an uninterrupted upgrade; an rc.2 half-migrated `/config` is recovered too. Refusals (exit 4)
+leave the database unchanged, also over a Docker restart loop. **No restore over a healthy database** was found
+(fresh install, rc.1 -> rc.3, rc.2 -> rc.3, user-added index/table, hand-restored older database, marker variants).
+
+Open, no security impact: R3-1 (Medium) a healthy database with an unreadable marker, or with a marker left after a
+hand rollback to rc.1, stops with exit 4 and manual steps that lead to `restore-backup --force` (documented: delete
+the marker instead); R3-2 (Low) `restore-backup` after a completed upgrade always needs `--force`. Neither applies
+to rc.2 -> rc.3 (no migration, no marker). **Signed off** for release on the conditions in 3c (arm64, CI on GitHub
+and the published image not covered); flock on Unraid shfs not verified (a FUSE passthrough mount was).
+
 ## 3f. 2.0.0-rc.2 second pass (2026-12-27): NOT signed off
 
 **Applies to** the image `arrjanitor:2.0.0-rc.2` built from a clean `git archive` of commit **`73a0005`** (image ID

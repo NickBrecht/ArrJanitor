@@ -61,7 +61,7 @@ Compose:
 ```yaml
 services:
   arrjanitor:
-    image: ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.3   # not published yet
+    image: ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.3
     container_name: arrjanitor
     ports:
       - "8484:8484"            # use "127.0.0.1:8484:8484" if only a local reverse proxy should reach it
@@ -152,6 +152,12 @@ current database aside, or when another ArrJanitor container uses the same `/con
    or changed settings unless you add `--force` (those changes are then lost; they are still in the `.failed-` copy).
 5. Start the container again: it backs up and migrates once more.
 
+**Before restoring with `--force`, check the marker.** If you went back to an older version by hand after an
+interrupted upgrade and left `/config/arrjanitor.db.migrating` in place (or the log says the marker cannot be read),
+exit code 4 protects a database that is fine: the older version has written history since. Do not restore then:
+stop the container, delete `/config/arrjanitor.db.migrating` and start again; the app backs up and migrates as
+usual. (A database that is really half-migrated is still recognised without the marker.)
+
 Exit code 3 means the start failed for another reason (for example a damaged database with no migration involved);
 the log says which. You can delete the `arrjanitor.db.failed-*` copies once the app runs again as it should.
 
@@ -161,7 +167,9 @@ the log says which. You can delete the `arrjanitor.db.failed-*` copies once the 
 2. Move `/config/arrjanitor.db`, `arrjanitor.db-wal` and `arrjanitor.db-shm` out of the way (keep them; never
    leave an old `-wal` file next to a restored database), and delete `/config/arrjanitor.db.migrating` if it exists.
 3. Copy the backup made before the upgrade to `/config/arrjanitor.db`. From 2.0.0-rc.3, `restore-backup` (above)
-   does steps 2 and 3 for you, with the checks.
+   does steps 2 and 3 for you, with the checks. After an upgrade that completed, it reports that the settings changed
+   (the new version adds its new settings with their defaults when it starts) and needs `--force`; anything changed
+   since the upgrade is then only in the `arrjanitor.db.failed-<time>` copy.
 4. Start the older image.
 
 Changes made after the upgrade (settings, decisions, audit entries) are not in the backup.
