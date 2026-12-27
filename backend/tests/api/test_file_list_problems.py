@@ -44,9 +44,19 @@ def test_unknown_sizes_and_unusable_lists_do_not_fail_the_client(h: Harness) -> 
 
     fc = h.world.clients[cid]
     fc.fetch_calls.clear()
-    run = h.scan()  # second scan: the None size comes back from the cache; the bad list is fetched again
+    assert rows[ODD]["file_sizes_unknown"] == 1 and rows[GOOD]["file_sizes_unknown"] == 0
+    run = h.scan()  # second scan: lists with an unknown size or a problem are fetched again, never served cached
     assert run["status"] == "succeeded"
     assert _client_torrents(h, cid)[ODD].file_sizes == (4_000_000, None)
+    assert [h_ for call in fc.fetch_calls for h_ in call] == [ODD, BAD]
+
+    fc.torrents[ODD] = torrent(ODD, client_id=cid, files=("b/y.mkv", "b/z.nfo"), file_sizes=(4_000_000, 900))
+    h.scan()  # the client reports the size now: picked up at once, then cached like any list
+    assert _client_torrents(h, cid)[ODD].file_sizes == (4_000_000, 900)
+    rows = {t["hash"]: t for t in h.client.get("/api/v1/torrents").json()["items"]}
+    assert rows[ODD]["file_sizes_unknown"] == 0
+    fc.fetch_calls.clear()
+    h.scan()
     assert [h_ for call in fc.fetch_calls for h_ in call] == [BAD]
     assert h.engine.snapshots[-1].cross_seeds is None
 

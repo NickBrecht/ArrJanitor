@@ -138,6 +138,7 @@ def test_failed_member_aborts_the_group_as_one_audit_event(h: Harness) -> None:
     h.engine.fail = {PARENT: "permission denied"}  # first in plan order (superseded_at, key)
     run = h.scan()
     assert run["stats"]["groups_aborted"] == 1
+    assert (run["stats"]["actions_failed"], run["stats"]["actions_aborted"]) == (1, 1)  # not attempted != failed
     (group,) = run["stats"]["groups"]
     assert group["result"] == "aborted"
     assert group["cause"] == "Movie.2024.720p: failed (permission denied)"

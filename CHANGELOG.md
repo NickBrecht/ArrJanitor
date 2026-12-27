@@ -32,6 +32,8 @@ stability"), the database migration policy in section 3.
   (protective: it can share data, it never proves a cross-seed); a torrent whose list is unusable as a whole (a
   file without a name) is shown with the problem, its data is never deleted, and it is checked again every scan. The
   rest of the client is read normally. API: `file_list_problem` on torrents.
+- Run stats count actions that were not attempted (an earlier failure stopped their client or data group) as
+  `actions_aborted`, no longer as `actions_failed`.
 - `RunStats.arr_grabbed` counts torrents an arr grabbed, by the grab check. Cross-seeds are never counted here; they
   have their own count, `cross_seeds`.
 
@@ -46,6 +48,12 @@ stability"), the database migration policy in section 3.
   `reset-password` refuses a damaged database. Upgrading from rc.1 is safe: the fixed code is what runs the
   migration.
 - Action entries of a data group in the audit log are in execution order, also across clients.
+- A pre-migration backup that fails (full disk) no longer leaves an empty file in the backups folder; the backup is
+  written as `.part`, checked, then renamed. The "newest backup" named in error messages is the newest one that is
+  an intact database.
+- A file list in which the client did not report a file's size is fetched again every scan (no longer kept from
+  the cache), so a size reported later is picked up; torrents show how many sizes are unknown
+  (`file_sizes_unknown`).
 - Starting a scan right after the previous one shows as finished no longer fails with "a run is in progress".
 
 ### Known limits
@@ -57,6 +65,11 @@ stability"), the database migration policy in section 3.
 - The action cap counts every member of a data group; a group larger than the cap waits until the cap is raised.
 - If one member of a data group stops being a candidate, the other members are removed without their data at once.
 - Torrents added to a client after it was disabled are unknown to ArrJanitor and cannot protect data.
+- A database migration that stops half way (the disk fills up during the migration itself, or the container is
+  killed in that second) leaves a database that does not start again (`duplicate column name` / `table ... already
+  exists` in the log). Have free space of at least twice the database size before upgrading; if it happens, restore
+  the pre-upgrade backup from the backups folder (`docs/user/install.md`, "Going back to an older version") and start
+  again. A fix is planned after 2.0.0-rc.2.
 
 
 ## 2.0.0-rc.1 - 2026-12-27

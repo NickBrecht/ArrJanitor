@@ -192,6 +192,7 @@ def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | No
         reasons=r.reasons or [],
         is_cross_seed=bool(r.cross_seed_parents),
         file_list_problem=r.file_list_problem,
+        file_sizes_unknown=sum(1 for x in r.file_sizes or () if x is None),
         cross_seed_parents=_parents_out(r.cross_seed_parents, names),
         candidate_id=candidate_id,
         last_seen_at=r.last_seen_at,

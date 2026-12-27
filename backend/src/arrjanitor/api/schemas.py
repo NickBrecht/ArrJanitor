@@ -477,6 +477,7 @@ class RunStats(Model):
     actions_planned: int = 0
     actions_ok: int = 0
     actions_failed: int = 0
+    actions_aborted: int = 0  # not attempted: an earlier failure stopped its client or its data group (SPEC 5.6 X11)
     actions_dry_run: int = 0
     bytes_reclaimable: int = 0  # sum reclaimable_bytes of superseded torrents
     bytes_freed: int = 0
@@ -561,6 +562,9 @@ class TorrentOut(Model):
     is_cross_seed: bool = False  # SPEC 5.6
     # SPEC 4.4: the client gave no usable file list (text names the problem, never a file name); its data is kept
     file_list_problem: str | None = None
+    # SPEC 4.4: files in the last list whose size the client did not report (protective: the data is treated as
+    # possibly shared and cannot prove a cross-seed); the list is fetched again every scan until they are known
+    file_sizes_unknown: int = 0
     cross_seed_parents: list[CrossSeedParentOut] = []
 
 

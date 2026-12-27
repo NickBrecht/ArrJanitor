@@ -242,8 +242,10 @@ more sharers and more media-server matches. A torrent whose list is unknown may 
 7. Adapters without `fetch_files` (older code) keep working: whatever `list_torrents` returned is used.
 8. **Unknown parts of a list (2.0.0-rc.2).** One odd torrent never stops the client:
    - a file whose size the client did not give usably (missing, negative, not an integer) has size `None` in
-     `TorrentFiles.sizes` / `TorrentInfo.file_sizes` / `PersistedParent.file_sizes`; the rest of the list is kept,
-     cached and reloaded with the `None` (never coerced to 0);
+     `TorrentFiles.sizes` / `TorrentInfo.file_sizes` / `PersistedParent.file_sizes`; the rest of the list is kept
+     with the `None` (never coerced to 0). Such a list is stored but never served from the cache: it is fetched
+     again first in every run (like an unusable list), so a size the client reports later is picked up; the count is
+     shown as `TorrentOut.file_sizes_unknown`;
    - a list that is unusable as a whole (not a list, or a file without a name: a file that cannot be placed on disk
      makes every path check for it unknowable) is reported as `TorrentFiles(files=(), sizes=(), problem=<text>)`; the
      runner passes `files=()`, `file_sizes=()`, `file_list_problem=<text>`. Such a torrent counts as **indexed**

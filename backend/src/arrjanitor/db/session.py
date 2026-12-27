@@ -63,11 +63,37 @@ def integrity_problems(engine: Engine, *, quick: bool = False) -> list[str]:
     return [] if rows == ["ok"] else rows
 
 
-def newest_backup(backup_dir: Path | None) -> Path | None:
-    if backup_dir is None or not backup_dir.is_dir():
+def _file_revision(path: Path) -> str | None:
+    """The Alembic revision of a database file that passes integrity_check, else None (read-only, never written)."""
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            if _check_copy(con) != ["ok"]:
+                return None
+            row = con.execute("select version_num from alembic_version").fetchone()
+            return str(row[0]) if row else None
+        finally:
+            con.close()
+    except sqlite3.Error:
         return None
-    found = sorted(backup_dir.glob("arrjanitor-*.db"), key=lambda f: f.stat().st_mtime)
-    return found[-1] if found else None
+
+
+def verified_backups(backup_dir: Path | None, revision: str | None = None) -> list[Path]:
+    """Backups that are intact databases (and at ``revision`` when given), newest first by the time in the name. A
+    file that is empty, partial (``.part``) or not a database is never returned, whatever its mtime."""
+    if backup_dir is None or not backup_dir.is_dir():
+        return []
+    found = []
+    for f in backup_dir.glob("arrjanitor-*.db"):
+        rev = _file_revision(f)
+        if rev is not None and (revision is None or rev == revision):
+            found.append(f)
+    return sorted(found, key=lambda f: (f.name.rsplit("-", 1)[-1], f.stat().st_mtime), reverse=True)
+
+
+def newest_backup(backup_dir: Path | None) -> Path | None:
+    found = verified_backups(backup_dir)
+    return found[0] if found else None
 
 
 def check_database(engine: Engine, backup_dir: Path | None) -> None:
@@ -80,7 +106,7 @@ def check_database(engine: Engine, backup_dir: Path | None) -> None:
         f"newest backup: {backup} (stop the container, keep the damaged file aside, copy the backup to "
         f"{engine.url.database}, start again)"
         if backup is not None
-        else "no backup found in the backups folder"
+        else "no intact backup found in the backups folder"
     )
     raise DatabaseDamagedError(
         f"database {engine.url.database} is damaged (integrity_check: {'; '.join(problems[:3])}); not starting. {hint}"
@@ -92,22 +118,31 @@ def _check_copy(con: sqlite3.Connection) -> list[str]:
 
 
 def backup_database(engine: Engine, target: Path) -> None:
-    """Online backup through one of the engine's own connections (consistent with the WAL, no file opened by path),
-    then ``integrity_check`` on the copy. A copy that fails the check is deleted and the migration does not run."""
+    """Online backup through one of the engine's own connections (consistent with the WAL, no file opened by path)
+    into ``<target>.part``, ``integrity_check`` on the copy, then rename to ``target``. On any error (a full disk) the
+    partial file is deleted, so a failed backup never leaves a file that looks like one."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    raw = engine.raw_connection()
+    part = target.with_name(target.name + ".part")
     try:
-        dst = sqlite3.connect(target)
+        raw = engine.raw_connection()
         try:
-            raw.driver_connection.backup(dst)  # type: ignore[union-attr]
-            rows = _check_copy(dst)
+            dst = sqlite3.connect(part)
+            try:
+                raw.driver_connection.backup(dst)  # type: ignore[union-attr]
+                rows = _check_copy(dst)
+            finally:
+                dst.close()
         finally:
-            dst.close()
-    finally:
-        raw.close()
-    if rows != ["ok"]:
-        target.unlink(missing_ok=True)
-        raise DatabaseDamagedError(f"the pre-migration backup {target} failed integrity_check: {'; '.join(rows[:3])}")
+            raw.close()
+        if rows != ["ok"]:
+            raise DatabaseDamagedError(
+                f"the pre-migration backup {target} failed integrity_check: {'; '.join(rows[:3])}"
+            )
+        part.replace(target)
+    except BaseException:
+        for f in (part, Path(f"{part}-journal"), Path(f"{part}-wal"), Path(f"{part}-shm")):
+            f.unlink(missing_ok=True)
+        raise
 
 
 def migrate(engine: Engine, backup_dir: Path | None = None) -> str | None:

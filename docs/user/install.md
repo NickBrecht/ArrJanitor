@@ -115,8 +115,8 @@ runs. At every start the app checks the database; if it is damaged it does not s
 backup to restore (see "Going back to an older version" for the steps).
 
 Make sure `/config` has free space of at least twice the database size before upgrading. If the backup cannot be
-written (disk full), the app does not migrate and does not start; free some space and start it again, and delete the
-empty `arrjanitor-*.db` file the failed attempt left in the backups folder. **In 2.0.0-rc.2, a migration that stops
+written (disk full), the app does not migrate and does not start, and leaves no partial backup file; free some
+space and start it again. **In 2.0.0-rc.2, a migration that stops
 half way** (disk full during the migration itself, or the container killed in that second) leaves a database that
 does not start again, with an error such as `duplicate column name` or `table ... already exists` in the log. The
 backup made just before is complete: restore it as in "Going back to an older version" (steps 1-3), free space, and

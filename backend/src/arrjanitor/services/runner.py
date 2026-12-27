@@ -121,6 +121,10 @@ class _FetchError(Exception):
 FILE_FETCH_BATCH_MAX = FILE_FETCH_MAX_HASHES  # SPEC 4.4: never more hashes per fetch_files call
 
 
+def _has_unknown_size(row: models.Torrent) -> bool:
+    return any(x is None for x in row.file_sizes or ())
+
+
 def _sizes(values: list[Any] | tuple[Any, ...]) -> tuple[int | None, ...]:
     """Stored/cached sizes back to the contract form; None (no usable size, SPEC 4.4) stays None."""
     return tuple(None if x is None else int(x) for x in values)
@@ -382,6 +386,7 @@ def _with_cached_files(cs: c.ClientSnapshot, cache: dict[TorrentKey, models.Torr
             or row.save_path != t.save_path
             or row.file_sizes is None
             or len(row.files) != len(row.file_sizes)
+            or _has_unknown_size(row)  # SPEC 4.4: a list with an unknown size is fetched again every run
         ):
             return t
         return dataclasses.replace(t, files=tuple(row.files), file_sizes=_sizes(row.file_sizes))
@@ -775,7 +780,7 @@ class RunManager:
                     models.Torrent.file_list_problem.is_not(None)
                 )
             )
-        }
+        } | {k for k, r in cache.items() if _has_unknown_size(r)}
         if all(t.files is not None for cs in clients for t in cs.torrents):
             return snapshot, {}
         first = {a.key for a in self.engine.detect(snapshot, now) if a.superseded}
@@ -786,7 +791,8 @@ class RunManager:
         incomplete: dict[int, tuple[int, int]] = {}
         out: list[c.ClientSnapshot] = []
         for cs in clients:
-            # torrents whose list was unusable last time first (never cached, so they stay indexed every run),
+            # torrents whose list was unusable or had an unknown size last time first (never served from the cache,
+            # so they stay indexed every run and pick up a size the client reports later),
             # then phase-1-superseded ones
             missing = sorted(
                 (t.hash for t in cs.torrents if t.files is None),
@@ -991,6 +997,8 @@ class RunManager:
                 f"run {run_id} {run.status}: {stats.superseded} superseded, {stats.eligible} eligible, "
                 f"{stats.actions_ok} actions ok, {stats.actions_failed} failed"
             )
+            if stats.actions_aborted:
+                msg += f", {stats.actions_aborted} not attempted"
             if failures:
                 msg = (
                     f"run {run_id} partial: not evaluated ({len(failures)} source(s) failed: "
@@ -1245,7 +1253,7 @@ class RunManager:
                     c.ActionStatus.OK: "actions_ok",
                     c.ActionStatus.DRY_RUN: "actions_dry_run",
                     c.ActionStatus.FAILED: "actions_failed",
-                    c.ActionStatus.ABORTED: "actions_failed",
+                    c.ActionStatus.ABORTED: "actions_aborted",
                 }.get(res.status)
                 if field_name:
                     setattr(stats, field_name, getattr(stats, field_name) + 1)

@@ -5,9 +5,9 @@
 | Item | Status | Notes |
 |---|---|---|
 | Version 2.0.0-rc.2 everywhere | done | `tests/api/test_version.py` (package, `/health`, OpenAPI, `frontend/package.json`, Unraid Repository tag + Changes, CHANGELOG heading). |
-| Database safety (SPEC 3) | open | `tests/api/test_db_safety.py` passes; `docker/dev/upgrade-world-test.sh <previous release image> <rc.2 image>` must PASS (same results, `reset-password` while serving the just-migrated database, `integrity_check` ok); run it from the rc.1 image too. |
-| Cross-seed e2e | open | `backend/tests/e2e/test_cross_seeds.py` in the in-image e2e run, alongside the existing e2e files. |
-| Scale | open | Scale world with `clean_cross_seeds` off and on (budget: scan time +10 % of rc.1 off; engine +24 % on accepted). |
+| Database safety (SPEC 3) | partial | `tests/api/test_db_safety.py` passes. `docker/dev/upgrade-world-test.sh`: PASS 4x from `rc1-6a5b552` and 4x from `2.0.0-rc.1` (0006 -> 0009, results identical, `reset-password` while serving ok); `upgrade-test.sh` PASS from both. `docker/dev/upgrade-hostile-test.sh`: reset during migration, readers while serving, kill -9 x11, corrupt database, backups/ full ok; /config full during the migration FAIL: interrupted migration (D1c) is a known limit for rc.2 (CHANGELOG, install guide), fix after rc.2; the empty-backup part (D1b) is fixed. |
+| Cross-seed e2e | partial | In the image: 117 passed, 18 xfailed (D2b, unknown sizes kept in the cache); D2b fixed since, the 18 cases must pass once the markers are removed. |
+| Scale | done | Steady scans: rc.1 off 6.30 s, rc.2 off 6.07 s, rc.2 on 6.47 s (within +10 % / +24 %). Peak RSS rc.1 230 MiB, rc.2 off 270 MiB, on 280 MiB (+17 %, noted, no budget). |
 | Migrations 0007-0009 | done | Upgrade test from the previous head with data (`tests/api/test_app.py`). |
 
 

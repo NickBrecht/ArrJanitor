@@ -3215,6 +3215,11 @@
       "RunStats": {
         "additionalProperties": false,
         "properties": {
+          "actions_aborted": {
+            "default": 0,
+            "title": "Actions Aborted",
+            "type": "integer"
+          },
           "actions_dry_run": {
             "default": 0,
             "title": "Actions Dry Run",
@@ -3867,6 +3872,11 @@
               }
             ],
             "title": "File List Problem"
+          },
+          "file_sizes_unknown": {
+            "default": 0,
+            "title": "File Sizes Unknown",
+            "type": "integer"
           },
           "hash": {
             "title": "Hash",

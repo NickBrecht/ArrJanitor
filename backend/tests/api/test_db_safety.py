@@ -170,3 +170,36 @@ def test_migrate_disposes_its_engine(env: EnvConfig) -> None:
     eng = make_engine(env.db_path)
     migrate(eng)
     assert eng.pool.checkedin() == 0  # no pooled connection left behind
+
+
+def test_failed_backup_leaves_no_file_and_newest_backup_skips_bad_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A backup that fails part way (a full disk) leaves nothing behind; the "newest backup" named to the user is the
+    newest one that is an intact database, never an empty or partial file with a later time."""
+    import time
+
+    from arrjanitor.db.session import newest_backup
+
+    eng = make_engine(tmp_path / "x.db")
+    command.upgrade(alembic_config(eng), "head")
+    backups = tmp_path / "backups"
+    good = backups / "arrjanitor-0006-20261201T000000Z.db"
+    backup_database(eng, good)
+
+    def full_disk(con):  # noqa: ANN001, ANN202
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr("arrjanitor.db.session._check_copy", full_disk)
+    failed = backups / "arrjanitor-0006-20261202T000000Z.db"
+    with pytest.raises(sqlite3.OperationalError):
+        backup_database(eng, failed)
+    monkeypatch.undo()
+    assert sorted(f.name for f in backups.iterdir()) == [good.name]  # no .part, no 0-byte file
+
+    time.sleep(0.01)
+    (backups / "arrjanitor-0006-20261203T000000Z.db").write_bytes(b"")  # e.g. left by an older build
+    (backups / "arrjanitor-0006-20261204T000000Z.db").write_bytes(b"not a database" * 100)
+    (backups / "arrjanitor-0006-20261205T000000Z.db.part").write_bytes(b"")
+    assert newest_backup(backups) == good
+    eng.dispose()
