@@ -5,15 +5,18 @@
 # OLD is a 0006 release (rc.1); AJ_RC2_IMAGE (default arrjanitor:2.0.0-rc.2) makes the half-migrated /config that rc.2 left
 # on a full disk. The interruption is an injected exit (sitecustomize, os._exit like a kill -9) right before the
 # 0008 migration's create_index, so 0007 has committed and 0008 is half done.
-# Cases: interrupted, rc2-half, changed-settings, changed-history, backup-missing, backup-corrupt, kill-retry,
-#   restart-loop, restore-cli, stale-marker, fresh, user-objects, hand-restored, marker-variants, rollback-forgot-marker
-# (default: all). Publishes on 127.0.0.1 only; throwaway volumes named aj-rec-<pid>-*; talks to no service.
+# Rules tested (r3-fixes and later): a database with integrity ok and no object of a later revision is consistent
+# whatever the marker says (marker set aside, nothing restored, migration goes on); only a database holding later
+# objects (rc.2's half migration, or 0008's objects added by hand after the injected exit: make_half) is restored.
+# Cases: interrupted, twice, rc2-half, half-restore, changed-settings, changed-history, backup-missing, backup-corrupt,
+#   kill-retry, restart-loop, guard-loop, restore-cli, stale-marker, fresh, user-objects, hand-restored,
+#   marker-variants, rollback-forgot-marker, foreign-marker, rc2-clean-stop (default: all). Publishes on 127.0.0.1 only; throwaway volumes named aj-rec-<pid>-*; talks to no service.
 set -eu
 OLD="${1:?old image}"
 NEW="${2:?new image}"
 RC2="${AJ_RC2_IMAGE:-arrjanitor:2.0.0-rc.2}"
 shift 2
-CASES="${*:-interrupted rc2-half changed-settings changed-history backup-missing backup-corrupt kill-retry restart-loop restore-cli stale-marker fresh user-objects hand-restored marker-variants rollback-forgot-marker}"
+CASES="${*:-interrupted twice rc2-half half-restore changed-settings changed-history backup-missing backup-corrupt kill-retry restart-loop guard-loop restore-cli stale-marker fresh user-objects hand-restored marker-variants rollback-forgot-marker foreign-marker rc2-clean-stop}"
 P="aj-rec-$$"
 PORT="${AJ_REC_PORT:-18495}"
 BASE="http://127.0.0.1:$PORT/api/v1"
@@ -69,7 +72,7 @@ outcome() { # -> "healthy" or "exit N" (waits up to 90 s)
 	done
 	echo timeout
 }
-inject_start() { start "$1" "$2" -v "$INJ:/inject:ro" -e PYTHONPATH=/inject -e AJ_INJECT_DIE_AT=create_index:ix_audit_group; }
+inject_start() { start "$1" "$2" -v "$INJ:/inject:ro" -e PYTHONPATH=/inject -e "AJ_INJECT_DIE_AT=${3:-create_index:ix_audit_group}"; }
 logs() { docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$P")" "$P" 2>&1; } # this start only
 py() { docker run --rm -u 99:100 --entrypoint python -v "$1:/config" "$NEW" -c "$2" 2>&1; }
 copy_vol() {
@@ -163,6 +166,17 @@ interrupted_vol() { # VOLUME: SEED copy, NEW started with the injected exit; exp
 	echo "$st" | grep -q "marker={" || fail "no marker after the injected exit: $st"
 	IV="container $o: $st"
 }
+make_half() { # VOLUME: after the injected exit (0007 + marker), add 0008's audit_log objects by hand = rc.2's shape
+	py "$1" 'import sqlite3
+c = sqlite3.connect("/config/arrjanitor.db")
+c.execute("alter table audit_log add column \"group\" varchar(160)")
+c.execute("create index ix_audit_group on audit_log (\"group\")")
+c.commit()' >/dev/null || fail "make_half"
+}
+consistent_resumed() { # LABEL: the last start found a consistent database: no restore, marker set aside, migrated
+	logs | grep -q 'restored the verified backup' && fail "$1: restored a consistent database"
+	logs | grep -q 'but the database is consistent at revision' || fail "$1: no 'consistent' log line"
+}
 same_as_ref() { # VOLUME LABEL
 	got="$(digest_tables "$1")"
 	d="$(printf '%s\n' "$REF_TABLES" | diff - "$(printf '%s\n' "$got" >"$INJ/got" && echo "$INJ/got")" | grep '^[<>]' | tr '\n' ' ')"
@@ -178,8 +192,9 @@ for c in $CASES; do
 		start "$NEW" "$V"
 		o="$(outcome)"
 		[ "$o" = healthy ] || fail "$c: restart after the interruption: $o"
-		logs | grep -o 'a migration 0006 -> 0009 did not finish.*' | cut -c1-260 | sed 's/^/     /'
-		logs | grep -q 'restored the verified backup' || fail "$c: no restore logged"
+		logs | grep -o 'migration marker .* found, but .*' | cut -c1-260 | sed 's/^/     /'
+		consistent_resumed "$c"
+		logs | grep -q 'database backed up to /config/backups/arrjanitor-0007-' || fail "$c: no fresh 0007 backup before migrating on"
 		st2="$(state "$V")"
 		echo "$st2" | grep -q 'rev=0009 data_group=True cross_seed_link=True integrity=ok marker=None' || fail "$c: after recovery: $st2"
 		same_as_ref "$V" "$c"
@@ -187,6 +202,41 @@ for c in $CASES; do
 		docker start "$P" >/dev/null 2>&1 || true
 		docker restart "$P" >/dev/null
 		[ "$(outcome)" = healthy ] && no_restore "$c second start" && echo "ok   $c: a second start does nothing more"
+		;;
+	twice)
+		# Two interruptions in a row on a consistent database: the second start migrates on (attempt 2) and dies again;
+		# the third start stops with exit 4 (loop guard) and says to delete the marker, not to restore.
+		interrupted_vol "$V"
+		inject_start "$NEW" "$V"
+		o="$(outcome)"
+		logs | grep -q 'INJECTED EXIT' || fail "$c: second interruption did not fire"
+		consistent_resumed "$c second start"
+		st="$(state "$V")"
+		echo "$st" | grep -q "'attempt': 2" || fail "$c: marker not at attempt 2: $st"
+		before="$(digest "$V")"
+		start "$NEW" "$V"
+		o="$(outcome)"
+		[ "$o" = "exit 4" ] || fail "$c: third start: expected exit 4 (loop guard), got $o"
+		[ "$before" = "$(digest "$V")" ] || fail "$c: database changed by the loop guard"
+		logs | grep -q 'do NOT restore' || fail "$c: loop-guard message does not say 'do NOT restore'"
+		echo "ok   $c: 2 interruptions, then $o: $(logs | grep -o 'failed twice in a row.\{0,60\}' | head -1)"
+		py "$V" 'import os; os.remove("/config/arrjanitor.db.migrating")' >/dev/null
+		start "$NEW" "$V"
+		[ "$(outcome)" = healthy ] || fail "$c: after deleting the marker"
+		docker stop "$P" >/dev/null
+		same_as_ref "$V" "$c after deleting the marker"
+		echo "     files: $(files "$V")"
+		;;
+	half-restore)
+		interrupted_vol "$V"
+		make_half "$V"
+		echo "     half: $(state "$V" | cut -c1-80)"
+		start "$NEW" "$V"
+		o="$(outcome)"
+		[ "$o" = healthy ] || fail "$c: $o"
+		logs | grep -q 'restored the verified backup' || fail "$c: no restore of a half-migrated database"
+		docker stop "$P" >/dev/null
+		same_as_ref "$V" "$c"
 		;;
 	rc2-half)
 		# The real rc.2 image on a full /config (tmpfs + filler), first start fails in the migration, second start
@@ -221,13 +271,14 @@ cp -a /config/. /out/' 2>&1)"
 		;;
 	changed-settings | changed-history)
 		interrupted_vol "$V"
+		make_half "$V"
 		if [ "$c" = changed-settings ]; then
 			py "$V" 'import sqlite3; c = sqlite3.connect("/config/arrjanitor.db"); c.execute("update settings set value = 9, updated_at = datetime(\"now\", \"+1 minute\") where key = \"max_actions_per_run\""); c.commit()' >/dev/null || fail "$c: setting change"
 		else
 			py "$V" 'import sqlite3
 c = sqlite3.connect("/config/arrjanitor.db")
-cols = ",".join(r[1] for r in c.execute("pragma table_info(audit_log)") if r[1] != "id")
-c.execute(f"insert into audit_log ({cols}) select {cols} from audit_log order by id desc limit 1"); c.commit()' >/dev/null
+cols = ",".join(chr(34) + r[1] + chr(34) for r in c.execute("pragma table_info(audit_log)") if r[1] != "id")
+c.execute(f"insert into audit_log ({cols}) select {cols} from audit_log order by id desc limit 1"); c.commit()' || fail "$c: history change"
 		fi
 		before="$(digest "$V")"
 		start "$NEW" "$V"
@@ -240,6 +291,7 @@ c.execute(f"insert into audit_log ({cols}) select {cols} from audit_log order by
 		;;
 	backup-missing | backup-corrupt)
 		interrupted_vol "$V"
+		make_half "$V"
 		if [ "$c" = backup-missing ]; then
 			py "$V" 'import glob, os; [os.remove(f) for f in glob.glob("/config/backups/arrjanitor-0006-*.db")]' >/dev/null
 		else
@@ -257,6 +309,7 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		;;
 	kill-retry)
 		interrupted_vol "$V"
+		make_half "$V"
 		inject_start "$NEW" "$V" # the restore runs, then the retried migration dies at the same point
 		o="$(outcome)"
 		logs | grep -q 'restored the verified backup' || fail "$c: no restore before the retry"
@@ -266,7 +319,8 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		start "$NEW" "$V"
 		o="$(outcome)"
 		[ "$o" = "exit 4" ] || fail "$c: start after a killed retry: expected exit 4, got $o"
-		echo "ok   $c: next start $o: $(logs | grep -o 'failed again after the backup .* restored automatically once' | head -1 | cut -c1-160)"
+		logs | grep -q 'restored the verified backup' && fail "$c: restored again after the killed retry"
+		echo "ok   $c: next start $o: $(logs | grep -o 'failed twice in a row.\{0,80\}\|failed again.\{0,80\}' | head -1)"
 		echo "     files: $files1"
 		# The documented manual way out: restore-backup with the stopped server, then start.
 		bk="$(py "$V" 'import glob; print(sorted(glob.glob("/config/backups/arrjanitor-0006-*.db"))[0])')"
@@ -278,9 +332,15 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		docker stop "$P" >/dev/null
 		same_as_ref "$V" "$c after restore-backup"
 		;;
-	restart-loop)
+	restart-loop | guard-loop)
 		interrupted_vol "$V"
-		py "$V" 'import sqlite3; c = sqlite3.connect("/config/arrjanitor.db"); c.execute("update settings set updated_at = datetime(\"now\", \"+1 minute\")"); c.commit()' >/dev/null
+		if [ "$c" = guard-loop ]; then # consistent database, second interruption: the loop guard under a restart policy
+			inject_start "$NEW" "$V"
+			outcome >/dev/null
+		else
+			make_half "$V"
+		fi
+		[ "$c" = restart-loop ] && py "$V" 'import sqlite3; c = sqlite3.connect("/config/arrjanitor.db"); c.execute("update settings set updated_at = datetime(\"now\", \"+1 minute\")"); c.commit()' >/dev/null
 		before="$(digest "$V")"
 		f1="$(files "$V")"
 		start "$NEW" "$V" --restart unless-stopped
@@ -309,10 +369,8 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		echo "ok   $c: refused while serving: $(echo "$r" | tail -1 | cut -c1-160)"
 		docker stop "$P" >/dev/null
 		r="$(docker run --rm -u 99:100 -v "$V:/config" --entrypoint arrjanitor "$NEW" restore-backup "$bk" 2>&1)" ||
-			echo "note $c: after stop, without --force: $(echo "$r" | tail -1 | cut -c1-220)"
-		[ "$before" = "$(digest "$V")" ] || fail "$c: database changed by a refused restore"
-		r="$(docker run --rm -u 99:100 -v "$V:/config" --entrypoint arrjanitor "$NEW" restore-backup --force "$bk" 2>&1)" || fail "$c: restore-backup --force after stop: $r"
-		echo "ok   $c: after stop, --force: $(echo "$r" | tail -1 | cut -c1-220)"
+			fail "$c: restore-backup after a normal upgrade needs more than a stopped server: $(echo "$r" | tail -1 | cut -c1-200)"
+		echo "ok   $c: after stop, without --force: $(echo "$r" | tail -1 | cut -c1-220)"
 		st="$(state "$V")"
 		echo "$st" | grep -q 'rev=0006' || fail "$c: not at 0006 after restoring the 0006 backup: $st"
 		ls_="$(files "$V")"
@@ -415,7 +473,9 @@ elif v == 'other-backup':
 			elif [ "$o" != healthy ]; then
 				fail "$c $mv: healthy database at head, but $o: $(logs | grep -o 'ArrJanitor did not start: .\{0,160\}' | head -1)"
 			else
-				echo "ok   $c $mv: healthy, unchanged, leftovers: $(files "$V" | tr ' ' '\n' | grep -E 'migrating|failed-' | tr '\n' ' ')"
+				left="$(files "$V" | tr ' ' '\n' | grep -E 'migrating|failed-|stale-marker' | tr '\n' ' ')"
+				echo "$left" | grep -q -E 'migrating|failed-' && fail "$c $mv: marker or aside copy left: $left"
+				echo "ok   $c $mv: healthy, unchanged, files: $left"
 			fi
 			docker rm -f "$P" >/dev/null 2>&1 || true
 			docker volume rm "$V" >/dev/null
@@ -443,11 +503,45 @@ shutil.copy(b, "/config/arrjanitor.db")' >/dev/null
 		if logs | grep -q 'restored the verified backup'; then
 			fail "CRITICAL $c: restored the backup over the history OLD wrote"
 		elif [ "$o" = healthy ]; then
-			echo "ok   $c: healthy, migrated, nothing restored"
+			v="$(py "$V" 'import sqlite3; print(sqlite3.connect("/config/arrjanitor.db").execute("select value from settings where key=\"max_actions_per_run\"").fetchone()[0])')"
+			[ "$v" = 7 ] || fail "$c: the setting OLD wrote is gone ($v)"
+			echo "ok   $c: healthy, migrated, nothing restored, OLD's change kept (cap $v): $(state "$V" | cut -c1-40)"
 		else
-			[ "$before" = "$after" ] || fail "$c: database changed although refused"
-			echo "note $c: $o (refused, database unchanged): $(logs | grep -o "ArrJanitor did not start: .\{0,200\}" | head -1)"
+			fail "$c: $o: $(logs | grep -o "ArrJanitor did not start: .\{0,200\}" | head -1)"
 		fi
+		;;
+	foreign-marker)
+		# A consistent 0006 database with a marker that names another install's backup (different settings): never
+		# restored; normal migration.
+		copy_vol "$SEED" "$V"
+		py "$V" "import json, os, shutil, sqlite3
+os.makedirs('/config/backups', exist_ok=True)
+f = '/config/backups/arrjanitor-0006-20990101T000000Z.db'
+shutil.copy('/config/arrjanitor.db', f)
+c = sqlite3.connect(f); c.execute(\"update settings set value = 1 where key = 'max_actions_per_run'\"); c.execute('delete from audit_log'); c.commit(); c.close()
+json.dump({'from_rev': '0006', 'to_rev': '0009', 'backup': f, 'attempt': 1, 'started_at': '2099-01-01T00:00:00+00:00'}, open('/config/arrjanitor.db.migrating', 'w'))" >/dev/null || fail "$c: setup"
+		start "$NEW" "$V"
+		o="$(outcome)"
+		[ "$o" = healthy ] || fail "$c: $o"
+		consistent_resumed "$c"
+		docker stop "$P" >/dev/null
+		same_as_ref "$V" "$c"
+		;;
+	rc2-clean-stop)
+		# The real rc.2 image (non-transactional) stopped right at the start of 0009, after 0008 committed: the
+		# database is consistent at 0008, no marker; NEW must simply migrate on (no restore).
+		copy_vol "$SEED" "$V"
+		inject_start "$RC2" "$V" create_table:retired_torrent
+		o="$(outcome)"
+		logs | grep -q 'INJECTED EXIT' || fail "$c: injection did not fire in $RC2 ($o)"
+		echo "     rc.2 stopped: $(state "$V" | cut -c1-90); files: $(files "$V")"
+		start "$NEW" "$V"
+		o="$(outcome)"
+		[ "$o" = healthy ] || fail "$c: $o"
+		no_restore "$c" || true
+		logs | grep -q 'database migrated 0008 -> 0009' || fail "$c: no normal 0008 -> 0009 migration"
+		docker stop "$P" >/dev/null
+		same_as_ref "$V" "$c"
 		;;
 	*) fail "unknown case $c" ;;
 	esac
