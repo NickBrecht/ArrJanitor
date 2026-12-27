@@ -4,8 +4,9 @@ When Sonarr or Radarr upgrades a release, the old torrent keeps seeding in your 
 files are no longer hardlinked to anything in your library, so they just take up disk space. ArrJanitor finds
 those **superseded** torrents and removes them, but only once your private-tracker rules allow it.
 
-> **Status: 2.0.0-rc.1, first release candidate** of the v2 rewrite (branch `v2`). The image is not published
-> yet; once it is, it will be `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1`. See the [CHANGELOG](CHANGELOG.md).
+> **Status: 2.0.0-rc.2, second release candidate** of the v2 rewrite (branch `v2`), not signed off yet. The image
+> is not published; once it is, it will be `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.2`. See the
+> [CHANGELOG](CHANGELOG.md).
 > The 2020 script is in `legacy/` for reference; v1 settings are not imported.
 
 ## What it does
@@ -24,6 +25,10 @@ those **superseded** torrents and removes them, but only once your private-track
   path, or by torrent name and size when the clients see different mount points). It removes only the
   torrent, or skips it. Cross-seeds in their own folder (possibly symlinks) are protected too, unless you declare
   that your cross-seed tool uses hardlinks or copies.
+- Optional **cross-seed cleanup** (off by default): a cross-seed that Sonarr/Radarr never grabbed is removed only
+  when every file in it is proven to be an old version (same file name and size as files of superseded torrents
+  they did grab), under its own tracker's rule, together with the torrents that hold the same data. See
+  [cleaning up cross-seeds](docs/user/safety-rules.md#cleaning-up-cross-seeds-optional) for the rules and limits.
 - Optional **Plex check**: a torrent is never removed while Plex still lists a file that came from it (with
   path mappings for when Plex and the *arr apps see different paths). Torrents kept this way are listed and
   counted, so you can rescan Plex or empty its trash.
@@ -38,11 +43,12 @@ those **superseded** torrents and removes them, but only once your private-track
 - REST API under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs at
   `/api/v1/docs`.
 
-## Status (2.0.0-rc.1, 2026-12-27)
+## Status (2.0.0-rc.2, 2026-12-27)
 
 | Area | State |
 |---|---|
 | Superseded detection, safety rules, planning, execution, cross-client cross-seed protection | built; unit tests and end-to-end tests against mock servers |
+| Cross-seed cleanup (optional; proof by file name + size, own tracker rules, data groups removed together) | built; engine tests and end-to-end tests against mock servers (D34-D41, groups, aborts, cap, approval, restarts) |
 | REST API (instances, clients, media servers, rules, exclusions, scans, candidates, audit, dashboard, auth) | built and tested |
 | Sonarr, Radarr, Deluge 2.x, qBittorrent, Transmission, Plex integrations | built and tested against mocks; end-to-end runs cover real removals (approve path) in all three clients, and Plex |
 | File-list indexing (batched, cached, blocks data deletes until complete; refetch before acting) | built; end-to-end tested, incl. a mock Deluge that fails on oversized requests |
@@ -50,13 +56,13 @@ those **superseded** torrents and removes them, but only once your private-track
 | Plex check (never remove what Plex still lists) | built; end-to-end tested with a mock Plex |
 | Web UI (dashboard, candidates, activity, rules, instances, download clients, media servers, settings) | built; loads under the strict CSP in a headless browser |
 | Security hardening (setup token, host allow-list, security headers, private config files) | built and tested |
-| Docker image, Unraid template | `2.0.0-rc.1` built from the release commit and tested locally (smoke test, e2e and security tests inside the image, acceptance walk); **not published** |
-| CI (lint, tests, amd64 + arm64 image to ghcr.io on tags) | workflow written; **never run on GitHub**. Every job's steps were run locally from a clean clone for 2.0.0-rc.1, except the arm64 image build |
+| Docker image, Unraid template | `2.0.0-rc.2` built and tested locally (smoke test, e2e inside the image, upgrade from rc.1); **not signed off, not published** |
+| CI (lint, tests, amd64 + arm64 image to ghcr.io on tags) | workflow written; **never run on GitHub**. Every job's steps were run locally from a clean clone for 2.0.0-rc.2, except the arm64 image build |
 | Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, multiple users | not in the first release |
 
 ## Install
 
-No image is published yet. When it is, use the tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1` (release candidates
+No image is published yet. When it is, use the tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.2` (release candidates
 are never tagged `latest`). Supported versions of Sonarr, Radarr, the download clients and Plex:
 [support matrix](docs/user/support-matrix.md).
 
@@ -70,7 +76,7 @@ docker run -d --name arrjanitor \
   -v /path/to/appdata/arrjanitor:/config \
   -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=Etc/UTC \
   --security-opt no-new-privileges \
-  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1   # not published yet: build it yourself, see install.md
+  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.2   # not published yet: build it yourself, see install.md
 ```
 
 Then open `http://<host-ip>:8484` and create the admin account with the **one-time setup token** from the

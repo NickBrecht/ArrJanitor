@@ -2,7 +2,8 @@
 # Upgrade-path test: create state with an OLD image, then start a NEW image on the same /config volume.
 # Checks: migrations run with a pre-migration backup in /config/backups, the account, settings, sources and rules
 # survive, new settings get their defaults, files stay private and owned by the app user, and the old database is
-# still a valid copy for a rollback.
+# still a valid copy for a rollback, and the documented reset-password while serving (a second process on the live
+# database) right after the migration leaves an intact database.
 #   docker/dev/upgrade-test.sh OLD_IMAGE NEW_IMAGE      (e.g. arrjanitor:rc1-round5 arrjanitor:2.0.0-rc.1)
 # Publishes on 127.0.0.1 only; uses a throwaway volume; talks to no service (the instance URL is never contacted).
 set -eu
@@ -75,10 +76,32 @@ st="$(api GET /settings)"
 echo "$st" | grep -q '"mode":"manual"' || fail "mode lost: $st"
 echo "$st" | grep -q '"max_actions_per_run":4' || fail "cap lost: $st"
 echo "$st" | grep -q '"cross_seeds_use_hardlinks":false' || fail "new setting not defaulted to false: $st"
+if echo "$st" | grep -q '"clean_cross_seeds"'; then # 2.0.0-rc.2 and later
+	echo "$st" | grep -q '"clean_cross_seeds":false' || fail "clean_cross_seeds not defaulted to false: $st"
+	echo "ok   clean_cross_seeds=false"
+fi
 api GET /instances | grep -q '"name":"Sonarr"' || fail "instance lost"
 api GET /instances | grep -q 'upgrade-test-key' && fail "API key not masked after upgrade"
 api GET /rules | grep -q '"name":"PrivateHD"' || fail "rule lost"
 echo "ok   login, settings (manual, cap 4), instance (key masked), rule kept; cross_seeds_use_hardlinks=false"
+# Same process that migrated, a second process on the live database (what the documented reset-password does), then
+# ordinary writes; the database must stay intact (checked from a fresh container once the app is stopped).
+echo 'upgrade-test-pw-2' | docker exec -i -u 99:100 "$NAME" arrjanitor reset-password --password-stdin >/dev/null ||
+	fail "reset-password while serving after the upgrade"
+rm -f "$JAR" && JAR="$(mktemp)"
+curl -s -c "$JAR" -X POST "$BASE/auth/login" -H 'content-type: application/json' \
+	-d '{"username":"owner","password":"upgrade-test-pw-2"}' | grep -q csrf_token || fail "login with the reset password"
+for n in 5 6 7; do
+	api PATCH /settings "{\"max_actions_per_run\":$n}" | grep -q "\"max_actions_per_run\":$n" || fail "write $n after reset-password"
+done
+docker stop "$NAME" >/dev/null
+ic="$(docker run --rm -u 99:100 --entrypoint python -v "$VOL:/config" "$NEW" -c \
+	'import sqlite3; print(sqlite3.connect("/config/arrjanitor.db").execute("pragma integrity_check").fetchone()[0])' 2>&1)"
+[ "$ic" = ok ] || fail "database damaged after reset-password while serving the migrated database: $ic"
+docker start "$NAME" >/dev/null
+wait_healthy "$NEW"
+api PATCH /settings '{"max_actions_per_run":4}' >/dev/null
+echo "ok   reset-password while serving right after the migration, 3 writes: integrity_check ok"
 docker restart "$NAME" >/dev/null
 sleep 2
 wait_healthy "$NEW"

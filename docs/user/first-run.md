@@ -77,9 +77,17 @@ reasons:
   becomes eligible, if that can be predicted.
 - `eligible`: would be acted on in automatic mode.
 - `kept`: superseded but protected for good (a label exclusion, or the cross-seed "skip" policy).
+- `waiting` with *"Waiting for torrents with the same data"*: only with cross-seed cleanup on (below); the torrent
+  is removed together with the cross-seeds that hold the same data, once they meet their own rules.
 
 The **Torrents** view explains why every other torrent is kept: `still_current`, `not_grabbed_by_arr`,
 `never_imported`, `not_complete`, `in_arr_queue`, and so on.
+
+**Cross-seeds** (torrents Sonarr/Radarr did not grab) are kept by default. If you want superseded cross-seeds
+cleaned up too, turn on **Rules > Global safety > Clean up cross-seeds** after your first scans: a cross-seed is
+then removed only when every file in it is proven to be an old version, under its own tracker's rule, together with
+the torrents that share its data. Read [cleaning up cross-seeds](safety-rules.md#cleaning-up-cross-seeds-optional)
+first, and look at the candidates in report mode before you switch to automatic.
 
 Use **Dry run** (`POST /api/v1/runs {"dry_run": true}`) to see exactly which actions automatic mode would
 take. It is recorded in the audit log as a dry run and calls nothing.

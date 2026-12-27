@@ -110,6 +110,66 @@ file keeps the blocks, so removing the torrent frees nothing until the library f
 same goes for a hardlinked cross-seed. Only the linked-copy case above is flagged ("up to", "May not free space"),
 because ArrJanitor cannot see link counts through the clients' APIs.
 
+### Cleaning up cross-seeds (optional)
+
+Off by default (**Rules > Global safety > Clean up cross-seeds**, API setting `clean_cross_seeds`). With it off,
+nothing in this section applies and a torrent that Sonarr/Radarr did not grab is always kept
+(`not_grabbed_by_arr`).
+
+With it on, a torrent that no arr grabbed but that holds files of arr-grabbed torrents ("a cross-seed of" them,
+shown with a **Cross-seed** badge and a "Cross-seed of" list) can become a candidate. ArrJanitor needs proof:
+
+| Check | Kept with |
+|---|---|
+| Every media file (1 MiB or larger) has the same **file name and exact size** as a file of an arr-grabbed torrent, in any download client; the top folder may differ. Every file size is known. | `cross_seed_unmatched` ("3 of 6 media files match no arr-grabbed torrent", "file sizes unknown") |
+| **Every** matching arr-grabbed torrent ("original") is superseded, the same release is not current again (no library file with the same size), Plex does not list it, it is not in the arr queue | `cross_seed_parent_not_superseded` (names the original and why: `still_current`, `never_imported`, ...) or `still_in_media_server` |
+| Every enabled client's file lists are known | `file_lists_incomplete` ("cross-seeds are not judged") |
+| It is complete | `not_complete` |
+
+Files under 1 MiB (.nfo, small subtitles, 0-byte files) are ignored on both sides. A torrent that matches no
+arr-grabbed torrent at all is not a cross-seed of your library and stays `not_grabbed_by_arr`.
+
+A proven cross-seed (`superseded_cross_seed`) is then a candidate like any other, under **its own** tracker's rule
+(seed time, ratio, grace from the moment its last original was superseded), exclusions, approval and cap.
+Nothing is inherited from the original: a cross-seed on a strict tracker waits for that tracker.
+
+ArrJanitor stores which originals proved each cross-seed. When an original is removed (by ArrJanitor or by hand)
+the stored proof still counts, across scans and restarts, and is re-checked against Sonarr/Radarr every scan: if
+the media is gone from the library or the same release is current again, the cross-seed is kept. An original that
+ArrJanitor never saw in a download client proves nothing; a torrent you add later is never proven by an original
+that is already gone.
+
+**Torrents with the same data are removed together.** The original and its cross-seeds that share data (same
+files by path, the same name and size in another client, or a copy in another folder of the same client while the
+hardlinks setting is off) form a *group*:
+
+- Data is deleted only when **every** member is a candidate and eligible; until then eligible members wait with
+  *"Waiting for N torrent(s) with the same data to meet their own rules"* (`group_waiting`). The candidate's
+  detail lists the group under **Removed together** and names the member it waits for.
+- The members run in one scan, one after the other: cross-seeds first, the arr-grabbed original last. If one fails,
+  the rest of the group is not attempted (`aborted`), Activity records one **Group stopped** entry naming the
+  member that failed, and the next scan tries again with what is left. Activity can be filtered by group.
+- The cap counts every member. A group that does not fit in what is left of this run's cap waits for the next run;
+  a group larger than **max actions per run** waits with a message giving its size, so you can raise the cap.
+- Manual approval: nothing in the group runs until **every** member is approved (`group_incomplete` on the
+  approved ones, `not_approved` on the others). Approving the last one runs the whole group.
+- Report only and dry run plan the group and call nothing.
+- If a member stops being a candidate (it becomes current again, you exclude or skip it), the group is gone and the
+  others are handled by the normal rule for shared data above: removed without their data, or skipped.
+- With **"My cross-seeds use hardlinks or copies"** on, copies in another folder of the same client are not group
+  members: each is removed with its own data when its own rule allows, and space shows as "up to" while any copy
+  stays.
+
+Known limits:
+
+- A cross-seed in **another download client** than its original is removed **without its data** when the group
+  goes (its folder may be the same files under another mount point, which ArrJanitor cannot tell apart from a
+  separate hardlink copy); the original's data is deleted after it. Its linked files stay on disk and that space is
+  not reclaimed. Delete that folder yourself if you know it holds hardlinks.
+- Matching uses file names and exact sizes, not file contents. Renamed files are not matched (the cross-seed is
+  kept).
+- A download client you **disabled** is not read: its torrents neither protect nor join a group.
+
 ### File lists ("still indexing")
 
 To see which torrents share files, ArrJanitor needs each torrent's file list. Asking the download client for
@@ -171,6 +231,8 @@ Pause and label actions run once per candidate.
   Activity ("mode changed to manual: 30 candidate(s) re-planned").
 - **Dry run** (any mode): plans as automatic mode would, calls nothing, and records the would-be actions in
   the audit log as `dry_run`.
+- With cross-seed cleanup on, a [group](#cleaning-up-cross-seeds-optional) of torrents with the same data is
+  planned and capped as a whole.
 
 Each action's result (`ok`, `failed`, `gone`, `aborted`) is written to the audit log with the rule, the
 reasons and the space freed.

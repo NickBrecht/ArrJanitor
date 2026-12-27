@@ -28,9 +28,10 @@ Check whether the scan was `partial`. If any instance or download client failed 
 in that scan, on purpose. The run lists which source failed.
 
 **Will this affect cross-seeding?**
-Only in the safe direction, and you control the one trade-off:
-- Cross-seeded torrents that Sonarr/Radarr never grabbed (added by cross-seed, autobrr or by hand) are **never
-  candidates**: ArrJanitor never removes them, whatever their content.
+Only in the safe direction, and you control the trade-offs:
+- By default, cross-seeded torrents that Sonarr/Radarr never grabbed (added by cross-seed, autobrr or by hand) are
+  **never candidates**: ArrJanitor never removes them, whatever their content. You can turn on
+  [cross-seed cleanup](#can-it-clean-up-cross-seeds-of-upgraded-media) to change that.
 - When an original that Sonarr/Radarr grabbed is superseded, ArrJanitor removes that original only. If a
   cross-seed shares its files (same folder or same files), the **data is kept** so the cross-seed keeps seeding
   (or the original is skipped, as you choose under Rules > Global safety).
@@ -41,8 +42,33 @@ Only in the safe direction, and you control the one trade-off:
   are gone too.
 - A removed original is no longer there for your cross-seed tool to search from or inject against. Cross-seeds
   that were already added keep seeding.
-- Cross-seeds of media that has since been upgraded are **not cleaned up** in this version: they keep seeding
-  (and keep the old data) until you remove them yourself.
+
+<a id="can-it-clean-up-cross-seeds-of-upgraded-media"></a>
+**Can it clean up cross-seeds of upgraded media?**
+Yes, from 2.0.0-rc.2, if you turn on **Rules > Global safety > Clean up cross-seeds** (off by default; with it off
+ArrJanitor behaves exactly as before). A torrent that Sonarr/Radarr did not grab then becomes a candidate only when
+it is **proven** to hold old versions:
+- every media file in it (1 MiB or larger; .nfo, small subtitles and samples under 1 MiB are ignored) has the same
+  **file name and exact size** as a file of a torrent Sonarr/Radarr grabbed (in any of your download clients;
+  the folder name may differ), and
+- **every** one of those grabbed torrents is superseded, and none of the media is still current, listed in Plex
+  or waiting in the arr queue.
+
+One unmatched file (an extra episode, a sample of 1 MiB or more), one original that is still current or never
+imported, or a file list ArrJanitor has not read yet keeps the cross-seed. It then follows **its own** tracker's
+rule (seed time, ratio, grace), exclusions, approval and the cap, exactly like any candidate: a cross-seed on a
+strict tracker waits for that tracker's rule even when the original is long gone. ArrJanitor remembers which
+originals proved a cross-seed, so the proof survives the original being removed (by ArrJanitor or by you) and app
+restarts; if the same release becomes current again (re-grabbed, imported by hand), the cross-seed is kept.
+
+**Why is an eligible torrent "waiting for torrents with the same data"?**
+With cross-seed cleanup on, torrents that hold the same data (the original and its cross-seeds) are a **group**
+that is removed together, cross-seeds first and the original last, so the data is deleted once nothing uses it.
+If one member still waits for its own tracker's rule, the others wait for it instead of being removed without
+their data. The candidate's detail lists the group under "Removed together" and names the member it waits for.
+If you told ArrJanitor your cross-seeds use hardlinks or copies, same-client copies in their own folder do not
+form a group: each is removed with its own data when its rule allows (the space shows as "up to" until all are
+gone). See [safety rules](safety-rules.md#cleaning-up-cross-seeds-optional) for the details and limits.
 
 **What about cross-seeds?** See the answer above and [safety rules](safety-rules.md#cross-seeds): shared data is
 detected within one client by path and by linked copies in other folders, and across clients by path or by name and
@@ -65,7 +91,8 @@ its trash. See [Plex check](plex.md#empty-trash-in-plex).
 **Why is an eligible torrent "still indexing file lists"?**
 ArrJanitor is still reading the file lists of the torrents in your download client, a batch per scan, so it can
 see every cross-seed before it deletes data. Until that is done, "remove with data" waits; everything else works.
-A large client needs a few scans (3,700 torrents: 4 scans with the defaults). See
+A large client needs a few scans (3,700 torrents: 4 scans with the defaults). With cross-seed cleanup on,
+cross-seeds are not judged until every list is known (`file_lists_incomplete`). See
 [file lists](safety-rules.md#file-lists-still-indexing).
 
 **An upgraded torrent is listed under "Kept by media server". What do I do?**
@@ -140,5 +167,17 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
 13. **Link types are invisible.** Download clients do not report whether a torrent's files are hardlinks, symlinks
     or copies, so same-client copies in another folder are protected by default ("possible linked copies") and
     space for them is shown as "up to" when you declare hardlinks.
-14. **Cross-seeds of upgraded media are not removed.** Only torrents Sonarr/Radarr grabbed are candidates; their
-    cross-seeds keep seeding until you remove them.
+14. **Cross-seed cleanup is off by default and conservative.** Matching is by file name and exact size, not
+    content; a cross-seed whose files were renamed is not recognised (kept). A cross-seed whose original
+    ArrJanitor never saw in a download client (removed before the first scan with the setting on) cannot be
+    proven and is kept. A cross-seed in a **different download client** than its original is removed without its
+    data (its linked files stay on disk; ArrJanitor cannot tell whether they are the same files under another
+    mount), so that space is not reclaimed. A group counts every member against the cap per run; a group larger
+    than the cap waits until you raise it. If a group member stops being a candidate (it becomes current again, you
+    exclude it), the other members are removed without their data as before.
+15. **A disabled download client is not read.** Cross-seeds in a client you disabled are invisible, so they no
+    longer protect the original's data in another client (same as rc.1). Hardlinked copies are not harmed;
+    symlinks would break. Keep the client enabled, or exclude the original, while it still feeds cross-seeds.
+16. **One malformed file entry stops all actions.** If a download client reports a file without a name or with an
+    invalid size, that client's file lists fail and every scan is partial (no actions anywhere) until the torrent
+    is fixed or removed; the run lists the torrent's hash.

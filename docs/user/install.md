@@ -53,7 +53,7 @@ docker run -d --name arrjanitor \
   -e PUID=1000 -e PGID=1000 -e TZ=Europe/London \
   --security-opt no-new-privileges \
   --restart unless-stopped \
-  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1
+  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.2
 ```
 
 Compose:
@@ -61,7 +61,7 @@ Compose:
 ```yaml
 services:
   arrjanitor:
-    image: ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.1   # not published yet
+    image: ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.2   # not published yet
     container_name: arrjanitor
     ports:
       - "8484:8484"            # use "127.0.0.1:8484:8484" if only a local reverse proxy should reach it
@@ -105,9 +105,13 @@ from `backend/uv.lock`, and the final image is `python:3.13-slim` plus the app (
 
 ## Upgrading
 
-Pull the new image (a new version tag, e.g. `2.0.0-rc.1`; release candidates are never tagged `latest`) and
+Pull the new image (a new version tag, e.g. `2.0.0-rc.2`; release candidates are never tagged `latest`) and
 recreate the container. See [CHANGELOG.md](../../CHANGELOG.md) for what changed. Database migrations run at start-up. When a migration is
 needed, the old database is first copied to `/config/backups/arrjanitor-<old revision>-<UTC time>.db`.
+
+Never open `/config/arrjanitor.db` with other tools (`sqlite3`, a backup job reading the file) while the container
+runs; stop the container first or copy from the backups folder. Until the fix noted in the CHANGELOG is released,
+also **restart the container once after an upgrade** before you use `reset-password` while it is running.
 
 **Going back to an older version.** The app does not downgrade its database. To roll back:
 

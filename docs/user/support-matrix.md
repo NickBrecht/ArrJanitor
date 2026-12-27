@@ -66,6 +66,18 @@ Test messages must stay word-for-word in sync with it.
 - Every scan reads every movie/show library (about 22 requests for 21k items). Skipping unchanged libraries via
   `contentChangedAt` is not done until it is proven to change on in-place replacements and deletions.
 
+### File lists (all three clients)
+- Each file's path relative to the save path (top folder included for multi-file torrents, only the file name for
+  single-file torrents, `\` turned into `/`) and its **exact size in bytes** as the client reports it (Deluge
+  `files[].size`, qBittorrent `/torrents/files` `size`, Transmission `files[].length`; whole byte counts, also above
+  4 GB). Names are not Unicode-normalised by the adapters; cross-seed matching compares them normalised and
+  case-folded.
+- A file without a name or a whole, non-negative size **fails that client's file lists** (the scan is partial and
+  nothing runs) rather than being read as size 0. The failure names the torrent's hash.
+- Files you chose not to download (priority "skip", common in partial cross-seeds) are still listed with their
+  full size; priorities are not reported.
+- File-list shapes are checked against the mock servers only.
+
 ## Common to all
 - Only `http://` / `https://` URLs; redirects are never followed (a redirect is reported, so credentials are not sent
   to another host); proxy environment variables are ignored.

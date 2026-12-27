@@ -23,6 +23,10 @@ eval "$(docker/dev/rootless-docker.sh env)"    # PATH, DOCKER_HOST, DOCKER_CONFI
 docker version
 docker/dev/build.sh                            # build arrjanitor:dev from HEAD (+ uncommitted packaging files)
 docker/smoke-test.sh                           # health, uid 99:100, /config ownership + UMASK, restart, PUID=0 refused
+docker/dev/upgrade-test.sh OLD NEW             # empty-ish config on OLD, then NEW: migration, backup, settings kept
+docker/dev/upgrade-world-test.sh OLD NEW       # owner demo world on OLD, then NEW: same results, reset-password while
+                                               # serving the just-migrated database, integrity check (resets the demo)
+AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/dev/scale_measure.py TOKEN [--clean-cross-seeds]
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```
 
@@ -101,7 +105,13 @@ the scenario name (`scale`, or one of the test scenarios such as `d29_inplace_up
   with a season pack each (fully replaced by renamed singles, fully replaced in place with the same file names,
   partly replaced), 45 non-arr torrents, 300 Plex items. Every 5th movie and every 3rd pack use
   `tracker.privatehd.example`, meant for a tracker rule (30 days and ratio 2.0).
-- `scale`: Sonarr + Deluge + Plex only; 1,000 season packs (3,698 torrents) of which 40 are fully replaced.
+- `scale`: Sonarr + Deluge + Plex only; 3,700 torrents (~29k files), 49,094 Sonarr history records. Grabbed and
+  still present: 1,000 season packs (40 fully replaced) + 500 singles. Not grabbed: 2,200 (59.5 %): 350 link-folder
+  cross-seeds (40 of superseded packs, 20 second copies, 200 of current packs, 90 of current singles) and 1,850
+  others (music, audiobooks, ebooks, unmanaged video, ISOs).
+- `owner` and `scale` also carry link-folder cross-seeds (`/downloads/cross-seed/linkdir/<Tracker>/`, label
+  `cross-seed`) for the optional cross-seed cleanup (`clean_cross_seeds`); the test scenarios `d34_*` to `d41_*` are
+  the SPEC 5.6 cases (each file's `notes` gives the expected outcome).
 
 To simulate an in-place upgrade or a stale Plex in a running demo, edit the world through the control API
 (`GET`/`PUT /__mock__/world` on any mock port), for example set a Plex part's `size` back to the old file's size.
