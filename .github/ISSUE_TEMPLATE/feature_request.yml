@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [known limitations](https://github.com/NickBrecht/ArrJanitor/blob/master/docs/user/faq.md#known-limitations-first-release)
+        and existing issues first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you like it to work? Mention any safety considerations (could it delete data?).
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Apps and download clients involved, with versions, if relevant.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

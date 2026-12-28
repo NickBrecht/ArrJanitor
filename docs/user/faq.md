@@ -2,7 +2,7 @@
 
 **Will it delete anything as soon as I install it?**
 No. It starts in *Report only* mode and only lists what it would do. Nothing is removed until you switch to
-*Manual approval* (and approve something) or *Automatic*.
+*Manual approval* (and approve something) or *Automatic*. See [Modes and approvals](modes.md).
 
 **Does it touch my library files?**
 No. ArrJanitor only asks the download client to remove, pause or label a torrent. With "remove with data",
@@ -28,7 +28,8 @@ Check whether the scan was `partial`. If any instance or download client failed 
 in that scan, on purpose. The run lists which source failed.
 
 **Will this affect cross-seeding?**
-Only in the safe direction, and you control the trade-offs:
+Only in the safe direction, and you control the trade-offs. The plain-language guide is
+[Cross-seeds and cross-seed cleanup](cross-seeds.md); in short:
 - By default, cross-seeded torrents that Sonarr/Radarr never grabbed (added by cross-seed, autobrr or by hand) are
   **never candidates**: ArrJanitor never removes them, whatever their content. You can turn on
   [cross-seed cleanup](#can-it-clean-up-cross-seeds-of-upgraded-media) to change that.
@@ -149,8 +150,8 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
    request per torrent for file lists.
 5. **Supported versions:** Sonarr 4+, Radarr 5+, Deluge 2.x, qBittorrent 4.1+/5.x, Transmission 2.40+ (labels
    need 3.0+); qBittorrent and Transmission are tested against mock servers only. See the
-   [support matrix](support-matrix.md). **Transmission 4.1** is supported through its legacy RPC; a server with legacy RPC turned off is reported as
-   unsupported and nothing runs against it.
+   [support matrix](support-matrix.md). **Transmission 4.1** is supported through its legacy RPC; a server with
+   legacy RPC turned off is reported as unsupported and nothing runs against it.
 6. **Radarr renames** are handled the same way as Sonarr's, but have not been checked against a real Radarr
    history record yet.
 7. **Disabled Sonarr/Radarr instances are ignored.** A torrent used only by a disabled instance can look
@@ -160,7 +161,7 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
 9. **Login rate limit** is per client IP. Behind a reverse proxy every visitor has the proxy's IP, so the limit
    is shared. Service addresses are checked when you save them; a later DNS change is not checked again.
 10. **No database downgrade.** To go back to an older version, restore the backup (see
-    [Upgrading](install.md#upgrading)).
+    [Upgrading](upgrading.md#going-back-to-an-older-version)).
 11. **One admin account**, no other users or roles.
 12. **Space freed** is the torrent's size. If the files are also hardlinked into your library, the disk space
     is only freed once the library copy is gone too.

@@ -5,6 +5,11 @@ samples" means checked against sanitized responses captured from real installati
 tested only against our own mock servers or taken from the app's documentation and source, not yet seen in a real
 response. Report anything that does not match at the project's issue tracker.
 
+**Real-service verification so far** is one installation: Sonarr 4, Radarr 7, Deluge 2.2 and Plex, running a
+release candidate in manual-approval mode with cross-seed cleanup on, its first real removals checked by hand.
+qBittorrent and Transmission are verified only against our mock servers and their API documentation. The arm64
+image is built by CI but has not been run on arm64 hardware.
+
 This page is copied from the developers' matrix in `backend/src/arrjanitor/integrations/README.md`; the table of
 Test messages must stay word-for-word in sync with it.
 

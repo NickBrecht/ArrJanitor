@@ -1,0 +1,88 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Mask every secret** before posting: API keys, passwords, Plex tokens, tracker
+        passkeys and session cookies. If you prefer, replace torrent names and paths with placeholders.
+        Security problems go to a [private advisory](https://github.com/NickBrecht/ArrJanitor/security/advisories/new), not here.
+  - type: input
+    id: version
+    attributes:
+      label: ArrJanitor version
+      description: Shown at the bottom of the sidebar, or `version` in `GET /api/v1/system/status`.
+      placeholder: 2.0.0-rc.4
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker / Compose
+        - Unraid template
+        - Image built from source
+        - Without Docker (development)
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Report only
+        - Manual approval
+        - Automatic
+    validations:
+      required: true
+  - type: textarea
+    id: services
+    attributes:
+      label: Connected services and versions
+      description: Sonarr/Radarr versions, download client kinds and versions (Deluge, qBittorrent, Transmission), Plex if used.
+      placeholder: |
+        Sonarr 4.x, Radarr 5.x
+        qBittorrent 5.x
+        Plex Media Server (version)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a candidate, include its status and the reasons shown on its detail page.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: test
+    attributes:
+      label: Test button message (connection problems)
+      description: The full message from the Test button of the instance, client or media server, including the code in brackets at the end (for example `[HTTP 404]`).
+      render: text
+  - type: textarea
+    id: status
+    attributes:
+      label: System status
+      description: Output of `GET /api/v1/system/status` (version, database revision, Python version).
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt (secrets masked)
+      description: From `docker logs arrjanitor` or `/config/logs/arrjanitor.log`, around the time of the problem.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I masked all API keys, passwords, tokens and passkeys.
+          required: true
+        - label: I checked the FAQ and known limitations.
+          required: true

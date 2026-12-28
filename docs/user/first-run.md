@@ -86,19 +86,21 @@ The **Torrents** view explains why every other torrent is kept: `still_current`,
 **Cross-seeds** (torrents Sonarr/Radarr did not grab) are kept by default. If you want superseded cross-seeds
 cleaned up too, turn on **Rules > Global safety > Clean up cross-seeds** after your first scans: a cross-seed is
 then removed only when every file in it is proven to be an old version, under its own tracker's rule, together with
-the torrents that share its data. Read [cleaning up cross-seeds](safety-rules.md#cleaning-up-cross-seeds-optional)
+the torrents that share its data. Read [Cross-seeds and cross-seed cleanup](cross-seeds.md)
 first, and look at the candidates in report mode before you switch to automatic.
 
-Use **Dry run** (`POST /api/v1/runs {"dry_run": true}`) to see exactly which actions automatic mode would
-take. It is recorded in the audit log as a dry run and calls nothing.
+Use **Dry run** on the dashboard (`POST /api/v1/runs {"dry_run": true}`) to see exactly which actions automatic mode
+would take. It is recorded in the audit log as a dry run and calls nothing.
 
 ## 7. Choose a mode
 
-**Settings > Mode**:
+**Settings > Mode** (details and the approval rules: [Modes and approvals](modes.md)):
 
 - **Manual approval**: eligible torrents become `pending_approval`. You approve, skip or exclude each one
   (or in bulk), and approving runs the action straight away.
 - **Automatic**: eligible torrents are acted on during each scan, up to *max actions per run*.
 
-Turn on the **scheduler** and set the scan interval (5 minutes to 7 days). Everything that happens is in
+Turn on **Settings > Schedule** and set the scan interval (5 minutes to 7 days). Everything that happens is in
 **Activity** (`GET /api/v1/audit`).
+
+Scripts can do all of this through the API: [API quick guide](api.md).

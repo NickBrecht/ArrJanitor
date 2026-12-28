@@ -2,8 +2,10 @@
 
 ArrJanitor is a single container: one HTTP port (**8484**), with all state in **`/config`**.
 
-> No image is published yet (`ghcr.io/nickbrecht/arrjanitor` will hold it). Until then, build the image
-> yourself (see the end of this page) and use your local tag in place of the ghcr.io name.
+> Images are published to `ghcr.io/nickbrecht/arrjanitor` (amd64 and arm64) when a release is tagged; the tags
+> match the version, for example `2.0.0-rc.4`, and `latest` is only given to final releases. If the tag you want is
+> not there, build the image yourself (see [Building the image yourself](#building-the-image-yourself)) and use
+> your local tag in place of the ghcr.io name.
 
 ## Container settings
 
@@ -105,81 +107,9 @@ from `backend/uv.lock`, and the final image is `python:3.13-slim` plus the app (
 
 ## Upgrading
 
-Pull the new image (a new version tag, e.g. `2.0.0-rc.4`; release candidates are never tagged `latest`) and
-recreate the container. See [CHANGELOG.md](../../CHANGELOG.md) for what changed. Database migrations run at start-up. When a migration is
-needed, the old database is first copied to `/config/backups/arrjanitor-<old revision>-<UTC time>.db`.
-
-Do not copy `/config/arrjanitor.db` with a file backup job while the container runs (the copy can be incomplete);
-stop the container first, or use the files in the backups folder. `reset-password` is safe while the container
-runs. At every start the app checks the database; if it is damaged it does not start and its log names the newest
-backup to restore (see "Going back to an older version" for the steps).
-
-**Free space.** Make sure `/config` has free space of at least **three times the database size** before upgrading:
-one copy for the backup, room for the migration itself, and one more copy in case an interrupted migration has to
-be recovered (below). If the backup cannot be written (disk full), the app does not migrate and does not start, and
-leaves no partial backup file; free some space and start it again. On Unraid, `/mnt/user/appdata` usually lives on
-the cache pool: check its free space, not the array's.
-
-**An upgrade that stops half way** (the disk fills up during the migration, or the container is killed in that
-second). From 2.0.0-rc.3 every migration step is one transaction: a step either completes with its version number or
-leaves no trace. While a migration runs, the file `/config/arrjanitor.db.migrating` names the backup made just before
-it. If the app finds that file at the next start and the database checks ok, nothing needs restoring: the database
-is at the last step that completed, so the app keeps the file as `arrjanitor.db.stale-marker-<UTC time>` for the
-log and, if the upgrade is not complete yet, makes a fresh backup and migrates on from there. The same happens with an empty or unreadable marker file, and
-when you went back to an older version by hand and left the file in place. Nothing you changed in the meantime is
-lost.
-
-A backup is restored automatically only when the database holds tables or columns of a migration that did not
-finish, which 2.0.0-rc.2 left behind (an error such as `duplicate column name` or `table ... already exists` in its
-log): the app checks the clean backup in the backups folder, keeps the database as it is in
-`/config/arrjanitor.db.failed-<UTC time>`, restores the backup and runs the migration again, once. The log says what
-was done.
-
-The app stops instead, with **exit code 4**, and leaves the database as it is when it cannot do the above safely:
-such a half-migrated database whose backup is missing or damaged, or that has runs, Activity entries, settings,
-sources, rules or a password changed after the backup was made (restoring would lose them); not enough space to
-keep the current database aside; another ArrJanitor container using the same `/config` folder; or a migration that
-failed twice in a row. In the last case the database is fine and the log says so: free space if the log says the
-disk is full, delete `/config/arrjanitor.db.migrating` and start again; do not restore a backup. In the other cases
-the log names the reason and these steps:
-
-1. Stop the container. With a restart policy such as `--restart unless-stopped` (or `restart: unless-stopped` in
-   Compose), Docker keeps restarting it; every start stops the same way and changes nothing, but stop it before the
-   next steps. The Unraid template sets no restart policy: there the container stays stopped.
-2. Free disk space if the log says the disk is full.
-3. List the backups, each checked by SQLite (run as the app user; `99:100` on Unraid):
-
-   ```bash
-   docker run --rm -u 99:100 -v /mnt/user/appdata/arrjanitor:/config --entrypoint arrjanitor \
-     ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4 restore-backup
-   ```
-
-4. Restore the newest backup marked `ok` of the revision you upgraded from (the file name holds the revision:
-   `arrjanitor-<revision>-<UTC time>.db`): the same command with the path at the end, for example
-   `... restore-backup /config/backups/arrjanitor-0006-20261227T120000Z.db`. The current database is kept as
-   `arrjanitor.db.failed-<UTC time>`. It refuses while the app is running, and refuses a database with newer history
-   or changed settings unless you add `--force` (those changes are then lost; they are still in the `.failed-` copy).
-5. Start the container again: it backs up and migrates once more.
-
-A leftover `arrjanitor.db.migrating.tmp` (a marker that was being written when the container stopped) is removed at
-the next start. You can delete `arrjanitor.db.stale-marker-*` files at any time.
-
-Exit code 3 means the start failed for another reason (for example a damaged database with no migration involved);
-the log says which. You can delete the `arrjanitor.db.failed-*` copies once the app runs again as it should.
-
-**Going back to an older version.** The app does not downgrade its database. To roll back:
-
-1. Stop the container.
-2. Move `/config/arrjanitor.db`, `arrjanitor.db-wal` and `arrjanitor.db-shm` out of the way (keep them; never
-   leave an old `-wal` file next to a restored database), and delete `/config/arrjanitor.db.migrating` if it exists.
-3. Copy the backup made before the upgrade to `/config/arrjanitor.db`. From 2.0.0-rc.3, `restore-backup` (above)
-   does steps 2 and 3 for you, with the checks. Settings the new version added with their default values do not
-   count as changes; if you changed anything since the upgrade (settings, sources, rules, the password, or new runs
-   and Activity entries), it asks for `--force`, and those changes are then only in the
-   `arrjanitor.db.failed-<time>` copy.
-4. Start the older image.
-
-Changes made after the upgrade (settings, decisions, audit entries) are not in the backup.
+Pull the new image tag and recreate the container; database migrations run at start-up after a verified backup.
+Free space, interrupted upgrades, exit code 4, `restore-backup` and going back to an older version:
+[Upgrading](upgrading.md).
 
 ## Locked out (forgotten password)
 

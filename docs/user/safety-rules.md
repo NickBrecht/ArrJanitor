@@ -3,6 +3,9 @@
 ArrJanitor decides in two stages. First, is the torrent **superseded**? Second, is it **safe to act on
 yet**? A torrent that fails the first stage is never touched, whatever the rules say.
 
+This page is the reference. For a gentler introduction see [Modes and approvals](modes.md) and
+[Cross-seeds and cross-seed cleanup](cross-seeds.md).
+
 ## Stage 1: is it superseded?
 
 For each torrent in each download client, ArrJanitor checks, for every Sonarr/Radarr instance:

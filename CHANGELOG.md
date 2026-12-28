@@ -1,8 +1,39 @@
 # Changelog
 
-Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`); the Python package uses the
-equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in `docs/SPEC.md` section 8 ("API
-stability"), the database migration policy in section 3.
+Release notes for ArrJanitor v2, newest first. Each release says whether it migrates the database and what
+changed for you. How to upgrade, and what happens if an upgrade is interrupted, is in
+[Upgrading](docs/user/upgrading.md).
+
+Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`). The Python package uses the
+equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/SPEC.md](docs/SPEC.md) section 8
+("API stability"), and the database migration policy is in section 3.
+
+## Known limits
+
+These are true for the current release (2.0.0-rc.4). The FAQ explains each of them in more detail:
+[known limitations](docs/user/faq.md#known-limitations-first-release).
+
+- **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex) has been
+  used so far. **qBittorrent and Transmission** are tested only against mock servers and their API documentation.
+  The **arm64 image** is built by CI but has not been run on arm64 hardware.
+- **Plex is the only media server.** Jellyfin and Emby are not supported. Files still in Plex's trash keep their
+  torrents.
+- **Torrent clients only.** Usenet clients, Lidarr and Readarr are not supported. There is no cleanup of orphaned
+  files, so a torrent removed with "keep data" leaves its files on disk.
+- **Link types are invisible.** Download clients do not report whether files are hardlinks, symlinks or copies. Data
+  in another folder of the same client is therefore protected by default. Freed space is an upper bound.
+- **Cross-seed matching is by file name and exact size**, not by content. A renamed cross-seed is not recognised and
+  is kept. A cross-seed in a different download client than its original is removed without its data.
+- **The first file-list indexing takes several scans** on a large client. Data deletes wait until it is complete.
+- **Disabled Sonarr/Radarr instances are ignored**, so a torrent used only by a disabled instance can look
+  superseded.
+- **One admin account.** There are no other users or roles. The login rate limit is per client IP, so behind a
+  reverse proxy all visitors share it.
+- **No database downgrade.** Going back to an older version means restoring the pre-upgrade backup. Changes made
+  since that backup are lost.
+- **Exit code 4 and restart policies.** If a startup needs a decision from you (exit code 4), a Docker restart
+  policy restarts the container again and again. Each start stops the same way and changes nothing.
+- **Not for the open internet.** Use a VPN, or a reverse proxy with its own authentication.
 
 ## 2.0.0-rc.4 - 2026-12-27
 

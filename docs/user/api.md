@@ -1,0 +1,76 @@
+# API quick guide
+
+Everything the web UI does goes through the REST API under `/api/v1`, so scripts can do it too. The full reference,
+with every field and a "Try it out" button, is served by the app at `http://<host>:8484/api/v1/docs` (the same
+OpenAPI document is in the repository as [docs/api/openapi.json](../api/openapi.json)).
+
+## Authentication
+
+Scripts send the API key in the `X-Api-Key` header, like Sonarr and Radarr. Create or replace the key in
+**Settings > API key > Regenerate** (it is shown once). Requests with an API key need no CSRF token; the browser
+session (cookie plus `X-CSRF-Token`) is for the UI.
+
+```bash
+export AJ=http://192.168.1.20:8484/api/v1
+export KEY=your-api-key
+curl -s -H "X-Api-Key: $KEY" "$AJ/system/status"
+```
+
+`GET /api/v1/health` needs no key (it is what the container healthcheck uses). A wrong key gets `401`, and the log
+notes the rejected attempts with the client address (never the key). Treat the key like a password: it can approve
+removals.
+
+## The calls a script needs
+
+**1. Start a scan** (or a dry run). Answers `202` with the run; `409` if a run is already in progress.
+
+```bash
+curl -s -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' -d '{"dry_run": false}' "$AJ/runs"
+```
+
+**2. Wait for it to finish.** `status` is `running`, then `succeeded`, `partial` (a source could not be read; no
+action ran) or `failed`; `stats` holds the counts.
+
+```bash
+curl -s -H "X-Api-Key: $KEY" "$AJ/runs/42"
+```
+
+**3. List candidates**, filtered by status (`waiting`, `eligible`, `pending_approval`, `done`, ...), client, rule,
+tracker or text; paged (`page`, `page_size`), answers `{"items": [...], "total": N, ...}`.
+
+```bash
+curl -s -H "X-Api-Key: $KEY" "$AJ/candidates?status=pending_approval&page_size=100"
+```
+
+**4. Approve** (manual mode only; `409` otherwise), one or many. Approving starts the action at once; the answer
+names the run that applies it (`apply_run_id`).
+
+```bash
+curl -s -X POST -H "X-Api-Key: $KEY" "$AJ/candidates/17/approve"
+curl -s -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' \
+  -d '{"verb": "approve", "ids": [17, 18, 19]}' "$AJ/candidates/bulk"
+```
+
+The other verbs are `skip`, `exclude` and `reset` (see [Modes and approvals](modes.md#approving)).
+
+**5. Read what happened**: the audit log, newest first, filtered by `run_id`, `event`, `hash`, time range or data
+group; dry runs only with `include_dry_run=true`.
+
+```bash
+curl -s -H "X-Api-Key: $KEY" "$AJ/audit?run_id=42"
+```
+
+The dashboard numbers (reclaimable space, counts per status, last run, file-list indexing) are one call:
+`GET /api/v1/dashboard`. Settings are `GET` / `PATCH /api/v1/settings`, for example
+`{"mode": "manual"}` or `{"scheduler_enabled": false}`.
+
+## Errors
+
+Errors are JSON: `{"error": {"code": "...", "message": "...", "details": {...}}}` with the HTTP status (`401`
+missing or wrong key, `404`, `409` not allowed in this state, `422` invalid input, `429` too many failed logins).
+Secrets are masked in every response: API keys and passwords of your services are never returned.
+
+## Compatibility
+
+Within `/api/v1` changes are additive (new fields and endpoints); breaking changes would go to `/api/v2`. Release
+candidates may still change, and such changes are listed in the [CHANGELOG](../../CHANGELOG.md).

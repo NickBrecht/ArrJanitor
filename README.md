@@ -1,74 +1,53 @@
 # ArrJanitor
 
-When Sonarr or Radarr upgrades a release, the old torrent keeps seeding in your download client forever. Its
-files are no longer hardlinked to anything in your library, so they just take up disk space. ArrJanitor finds
-those **superseded** torrents and removes them, but only once your private-tracker rules allow it.
+When Sonarr or Radarr upgrades a release, the old torrent stays in your download client and keeps seeding.
+Once the library holds the newer file, the old torrent only takes up disk space. ArrJanitor finds these
+**superseded** torrents. It removes them only after your private-tracker rules allow it, and only once you have
+reviewed or approved what it plans to do.
 
-> **Status: 2.0.0-rc.4, fourth release candidate** of the v2 rewrite (branch `v2`): 2.0.0-rc.2 plus recovery from
-> an upgrade that stops half way. Image tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4`; if it is not available
-> there, build it yourself (see install.md). See the [CHANGELOG](CHANGELOG.md).
-> The 2020 script is in `legacy/` for reference; v1 settings are not imported.
+**The safety promise.** Out of the box ArrJanitor changes nothing. It starts in *Report only* mode and lists what it
+would do. A torrent becomes a candidate only when Sonarr or Radarr grabbed it and every episode or movie it fed has
+since been replaced by an imported newer file. It never deletes data that another torrent (a cross-seed) still uses.
+It never removes anything while Plex still lists a file from that torrent. If any Sonarr, Radarr, download client or
+Plex server could not be read, nothing runs in that scan. ArrJanitor never writes to Sonarr, Radarr or Plex: the
+only changes it makes are remove, pause or label requests to your download client. Each of those requests is
+recorded in an audit log, and you can rehearse it first with a dry run.
 
-## What it does
+![Dashboard](docs/img/dashboard.png)
 
-- Reads the history and library of **any number of Sonarr and Radarr instances** (API v3: Sonarr 4,
-  Radarr 5 and later) and the torrents in your **download clients**.
-- A torrent becomes a removal candidate only when all of these are true:
-  - Sonarr or Radarr grabbed it.
-  - Every episode or movie it fed has since been **replaced by an imported** newer file. A season pack stays
-    as long as even one episode still uses it.
-  - It has finished downloading, and the *arr app is no longer handling it.
-- Before acting, it applies **safety rules** matched by tracker: minimum seed time, minimum ratio ("both" or
-  "either"), and a grace period counted from the moment the torrent was replaced. It also honours label
-  and hash exclusions and a cap on removals per run.
-- It never deletes data that a **cross-seed** still uses, in the same client or in another one (matched by
-  path, or by torrent name and size when the clients see different mount points). It removes only the
-  torrent, or skips it. Cross-seeds in their own folder (possibly symlinks) are protected too, unless you declare
-  that your cross-seed tool uses hardlinks or copies.
-- Optional **cross-seed cleanup** (off by default): a cross-seed that Sonarr/Radarr never grabbed is removed only
-  when every file in it is proven to be an old version (same file name and size as files of superseded torrents
-  they did grab), under its own tracker's rule, together with the torrents that hold the same data. See
-  [cleaning up cross-seeds](docs/user/safety-rules.md#cleaning-up-cross-seeds-optional) for the rules and limits.
-- Optional **Plex check**: a torrent is never removed while Plex still lists a file that came from it (with
-  path mappings for when Plex and the *arr apps see different paths). Torrents kept this way are listed and
-  counted, so you can rescan Plex or empty its trash.
-- Reads download clients gently: file lists are fetched in small batches over a few scans and remembered, and
-  no data is deleted until every torrent's file list is known.
-- Sizes are in binary units (GiB), like Sonarr and Radarr.
-- **Modes:** *Report only* (the default; changes nothing), *Manual approval* (you approve each candidate),
-  *Automatic*. **Actions** per rule: remove with data, remove and keep data, pause, or add a label/tag.
-- If any Sonarr, Radarr, download client or Plex server cannot be read during a scan, **nothing is removed**
-  in that run.
-- Every decision and action goes into an **audit log**. Scans run on a schedule or on demand.
-- REST API under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs at
+| Candidates | Candidate detail | Rules |
+|---|---|---|
+| ![Candidates](docs/img/candidates.png) | ![Candidate detail](docs/img/candidate-detail.png) | ![Rules](docs/img/rules.png) |
+
+*Screenshots use made-up demo data.*
+
+## Features
+
+- **Any number of Sonarr and Radarr instances** (Sonarr 4, Radarr 5 and later; API v3).
+- **Download clients:** Deluge 2.x, qBittorrent 4.1+/5.x and Transmission 2.40+.
+- **Superseded detection from the history:** a season pack stays as long as even one episode still uses it.
+- **Safety rules per tracker:** minimum seed time and ratio ("both" or "either"), and a grace period after the
+  torrent was replaced. Also label and hash exclusions, and a cap on actions per run.
+- **Cross-seed aware.** It finds shared data within one client by path and by linked copies in other folders.
+  Across clients it matches by path, or by name and size. When data is shared, it removes only the torrent, or skips
+  it.
+- **Optional cross-seed cleanup** (off by default). A cross-seed of an upgraded release is removed only when every
+  file in it is proven to be an old version. It waits for its own tracker's rule.
+- **Optional Plex check**, with path mappings. Torrents that Plex still uses are kept and listed.
+- **Actions per rule:** remove with data, remove and keep data, pause, or add a label/tag.
+- **Modes:** *Report only*, *Manual approval* and *Automatic*, plus dry runs in any mode.
+- **Scans** on a schedule or on demand. File lists are read in small batches.
+- **Audit log** of every decision and action.
+- **REST API** under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs are at
   `/api/v1/docs`.
+- **Single container** with SQLite, a verified backup before every database migration, and an Unraid template.
 
-## Status (2.0.0-rc.4, 2026-12-27)
-
-| Area | State |
-|---|---|
-| Superseded detection, safety rules, planning, execution, cross-client cross-seed protection | built; unit tests and end-to-end tests against mock servers |
-| Cross-seed cleanup (optional; proof by file name + size, own tracker rules, data groups removed together) | built; engine tests and end-to-end tests against mock servers (D34-D41, groups, aborts, cap, approval, restarts) |
-| REST API (instances, clients, media servers, rules, exclusions, scans, candidates, audit, dashboard, auth) | built and tested |
-| Sonarr, Radarr, Deluge 2.x, qBittorrent, Transmission, Plex integrations | built and tested against mocks; end-to-end runs cover real removals (approve path) in all three clients, and Plex |
-| File-list indexing (batched, cached, blocks data deletes until complete; refetch before acting) | built; end-to-end tested, incl. a mock Deluge that fails on oversized requests |
-| In-place upgrades (same library path) with the Plex check | built; end-to-end tested: kept while Plex is stale, candidate once Plex shows the new size |
-| Plex check (never remove what Plex still lists) | built; end-to-end tested with a mock Plex |
-| Web UI (dashboard, candidates, activity, rules, instances, download clients, media servers, settings) | built; loads under the strict CSP in a headless browser |
-| Security hardening (setup token, host allow-list, security headers, private config files) | built and tested |
-| Docker image, Unraid template | `2.0.0-rc.4` built and tested locally: smoke test, e2e inside the image, upgrades from rc.1 (0006 -> 0009) and from rc.2 (no migration), migrations stopped half way and continued, rc.2-era half-written databases restored (`docker/dev/recovery-test.sh`); no amd64/arm64 image built by CI yet |
-| CI (lint, tests, amd64 + arm64 image to ghcr.io on tags) | workflow written; **never run on GitHub**. Every job's steps were run locally from a clean clone for 2.0.0-rc.4, except the arm64 image build |
-| Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, multiple users | not in the first release |
-
-## Install
-
-Use the tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4` (release candidates are never tagged `latest`); if it is not
-published yet, build the image yourself (see install.md). Supported versions of Sonarr, Radarr, the download clients and Plex:
+Supported versions, and what each integration has been verified against, are listed in the
 [support matrix](docs/user/support-matrix.md).
 
-- **Unraid:** use the Community Applications template in [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml).
-  See [docs/user/install.md](docs/user/install.md#unraid).
-- **Docker / Compose:** see [docs/user/install.md](docs/user/install.md#docker).
+## Quick start
+
+**Docker:**
 
 ```bash
 docker run -d --name arrjanitor \
@@ -76,28 +55,77 @@ docker run -d --name arrjanitor \
   -v /path/to/appdata/arrjanitor:/config \
   -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=Etc/UTC \
   --security-opt no-new-privileges \
+  --restart unless-stopped \
   ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4
 ```
 
-Then open `http://<host-ip>:8484` and create the admin account with the **one-time setup token** from the
-container log (`docker logs arrjanitor | grep "Setup token"`) or from `/config/setup-token`. See
-[First run](docs/user/first-run.md).
+Release candidates are never tagged `latest`, so use the version tag. If you open the UI by host name or through a
+reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address always works. For Compose,
+reverse proxies and building the image yourself, see [Install](docs/user/install.md).
 
-Opening the UI by **host name** (`http://tower.local:8484`) or through a **reverse proxy** needs that name in
-`ARRJANITOR_ALLOWED_HOSTS` (e.g. `-e ARRJANITOR_ALLOWED_HOSTS=tower.local,arrjanitor.example.org`); by IP address it
-always works. Behind an HTTPS proxy also set `ARRJANITOR_SECURE_COOKIES=true`.
+**Unraid:** use the template [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml). See
+[Install: Unraid](docs/user/install.md#unraid).
+
+### First run in five lines
+
+1. Open `http://<host-ip>:8484`. Create the admin account with the setup token from the container log
+   (`docker logs arrjanitor | grep "Setup token"`).
+2. Add your Sonarr and Radarr instances and your download clients, and press **Test** on each.
+3. Optionally add Plex, with path mappings if Plex sees different paths.
+4. Review the rules (seed time, ratio and grace per tracker), then press **Dry run** on the dashboard.
+5. Look through the candidates. Switch to *Manual approval* when they look right.
+
+The full walk-through is in [First run](docs/user/first-run.md).
+
+## Modes
+
+| Mode | What happens |
+|---|---|
+| **Report only** (default) | Lists candidates and what it would do. Never acts. |
+| **Manual approval** | Candidates that pass every rule wait for you. Approving one runs it at once. |
+| **Automatic** | Each scan acts on what passes every rule, up to the cap per run. |
+
+**Start in report mode.** Run a few scans, read the candidates and their reasons, and use dry runs. Then move to
+manual approval. Switch to automatic only once the approvals have stopped surprising you. Details are in
+[Modes and approvals](docs/user/modes.md).
 
 ## Documentation
 
-- [Install: Unraid, Docker, building the image](docs/user/install.md)
+- [Install](docs/user/install.md) and [Upgrading](docs/user/upgrading.md)
 - [First run](docs/user/first-run.md)
+- [Modes and approvals](docs/user/modes.md)
 - [How the safety rules work](docs/user/safety-rules.md)
+- [Cross-seeds and cross-seed cleanup](docs/user/cross-seeds.md)
 - [Plex check and path mappings](docs/user/plex.md)
 - [Supported versions and "Test failed" messages](docs/user/support-matrix.md)
+- [API quick guide](docs/user/api.md)
 - [FAQ and known limitations](docs/user/faq.md)
-- [CHANGELOG](CHANGELOG.md)
-- [Security model and review](docs/security/threat-model.md)
-- For developers: [docs/DEV.md](docs/DEV.md), [docs/SPEC.md](docs/SPEC.md), [docker/dev/README.md](docker/dev/README.md)
+- [All documentation](docs/README.md), [CHANGELOG](CHANGELOG.md), [Contributing](CONTRIBUTING.md),
+  [Security policy](SECURITY.md)
+
+## Status: release candidate
+
+2.0.0-rc.4 is a release candidate of the v2 rewrite. What has been verified and what has not:
+
+- **Tested:** the backend has more than 1,100 unit, integration and end-to-end tests, run against mock Sonarr,
+  Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the
+  tests and a container smoke test on GitHub.
+- **Container:** CI builds the image for amd64 and arm64 and publishes it to ghcr.io when a release is tagged. An
+  amd64 image built from the rc.4 commit also passed the end-to-end suite inside the image, and upgrade and recovery
+  tests from earlier release candidates. The **arm64 image is built but has not been run** on arm64 hardware.
+- **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2 and Plex. It runs in
+  manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand.
+- **Not verified against real services:** **qBittorrent and Transmission**. They are tested only against our mock
+  servers and their API documentation. Reports from real installations are welcome.
+- **Not included yet:** Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, and multiple users.
+
+The current known limits are listed at the top of the [CHANGELOG](CHANGELOG.md#known-limits) and in the
+[FAQ](docs/user/faq.md#known-limitations-first-release).
+
+## Legacy script
+
+The original 2020 script is in [`legacy/`](legacy/) for reference. It is unsupported, does not work with current
+Sonarr/Radarr APIs, and should not be run. Its settings are not imported into v2.
 
 ## Licence
 
