@@ -771,11 +771,13 @@ the others were settled before and are no sign of an outage. A host is **unhealt
 
 Known limit: a mild outage, in which less than about 10 % of a tracker's torrents fail and nothing else in U5 applies,
 starts no hold. A higher bar would let more through, a lower one would hold healthy trackers for their everyday errors.
-Persistence and the approval of every removal remain. `healthy` is None when nothing is known: all torrents are silent,
-or most of the active ones are blank because the client has just started. Unregistered torrents wait then as well, but
-no streak is paused. Every unregistered torrent of an unhealthy host waits with `UNREGISTERED_TRACKER_UNHEALTHY`; the
-hold has kind `unhealthy`, takes precedence over share and burst, and **cannot be released**: it ends when the tracker
-works again.
+Persistence and the approval of every removal remain. Torrents whose state was not read (qBittorrent before Web API
+2.11.7 with more torrents than the reading budget of U1) are silent, so the verdict rests on a sample in which the
+unregistered ones, read first, weigh more: holds last longer there, never shorter. `healthy` is None when nothing is
+known: all torrents are silent, or most of the active ones are blank because the client has just started. Unregistered
+torrents wait then as well, but no streak is paused. Every unregistered torrent of an unhealthy host waits with
+`UNREGISTERED_TRACKER_UNHEALTHY`; the hold has kind `unhealthy`, takes precedence over share and burst, and **cannot be
+released**: it ends when the tracker works again.
 
 *Clock.* While a host of the torrent is unhealthy its streak is `paused`: no scan is counted. In the first scan in which
 all its hosts are healthy again and it is still unregistered, the streak starts again (`since` = that scan, `scans` =

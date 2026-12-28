@@ -73,6 +73,9 @@ Torrents that were already known to be deleted while the tracker was fine do not
 of the tracker. A torrent that is wrongly reported as deleted during such a mild outage can be offered after 48 hours.
 That is one reason why every removal needs your approval: if you know that a tracker has trouble, wait.
 
+qBittorrent before 5.1 has to be asked for every torrent one by one. With more than 1,000 torrents ArrJanitor spreads
+that over several scans, so torrents can be held longer there.
+
 As long as that lasts:
 
 - none of its torrents is offered for removal, whatever its message says;
