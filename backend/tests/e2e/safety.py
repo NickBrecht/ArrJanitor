@@ -7,16 +7,13 @@ Every test asserts on ``removes(s)``: what the client was told to do, hash and d
 from __future__ import annotations
 
 import importlib
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any
 
-import pytest
-
-from .harness import ApiError, Stack, remove_calls
+from .harness import Stack, remove_calls
 
 DAY = timedelta(days=1)
 HOUR = timedelta(hours=1)
@@ -25,7 +22,7 @@ CLIENTS = ("deluge", "qbittorrent", "transmission")
 TRACKER_A = "tracker-a.example.org"
 TRACKER_B = "tracker-b.example.net"
 TRACKER_C = "tracker-c.example.com"
-LONE = "tracker-lone.example.net"  # one torrent only: never held by the outage guard
+LONE = "tracker-lone.example.net"  # only used by the torrent under test and its company
 UNREGISTERED = "Error: Unregistered torrent"
 READY = {"eligible", "pending_approval", "approved"}
 
@@ -84,23 +81,6 @@ def start(stack: Any, world: Any, **settings: Any) -> tuple[Stack, dict[str, str
     if settings:
         s.settings(**settings)
     return s, roles
-
-
-def need(s: Stack, feature: str) -> None:
-    """Skip while ``feature`` answers 501. AJ_E2E_REQUIRE_ALL=1 (release runs) turns the skip into a failure."""
-    try:
-        if feature == "clean_unregistered":
-            s.settings(clean_unregistered=True)
-            s.settings(clean_unregistered=False)
-        else:
-            cid = s.api.get("/download-clients")[0]["id"]
-            s.api.post(f"/download-clients/{cid}/accept-list", {"listed": 0}, expect=409)
-    except ApiError as exc:
-        if "501" not in str(exc):
-            raise
-        if os.environ.get("AJ_E2E_REQUIRE_ALL") == "1":
-            pytest.fail(f"{feature} is not implemented: {exc}")
-        pytest.skip(f"{feature} is not implemented yet (501)")
 
 
 def client_state(s: Stack, name: str = "deluge") -> Any:
@@ -203,15 +183,29 @@ def rows(s: Stack, table: str) -> int:
 
 def turn_on(s: Stack, r: dict[str, str], **settings: Any) -> tuple[Stack, dict[str, str]]:
     """The feature on, with 2 scans and 1 hour unless ``settings`` say otherwise."""
-    need(s, "clean_unregistered")
     s.settings(**{"clean_unregistered": True, "unregistered_min_scans": 2, "unregistered_min_hours": 1, **settings})
     return s, r
 
 
+def company(w: Any, host: str, *, client: str = "deluge", n: int = 40) -> None:
+    """``n`` working torrents on ``host``, once. A tracker needs more than 10 answering torrents per deleted one,
+    otherwise the deleted one waits 8 days (SPEC 5.7 U5); this is what an ordinary tracker looks like."""
+    if n and f"company-{host}-0" not in w.roles:
+        for i in range(n):
+            lone(w, f"company-{host}-{i}", client=client, status="Announce OK", host=host, company_size=0)
+
+
 def lone(
-    w: Any, role: str, *, client: str = "deluge", status: str = UNREGISTERED, host: str = LONE, name: str = ""
+    w: Any,
+    role: str,
+    *,
+    client: str = "deluge",
+    status: str = UNREGISTERED,
+    host: str = LONE,
+    name: str = "",
+    company_size: int = 40,
 ) -> str:
-    """A complete torrent no arr knows, whose tracker says ``status``."""
+    """A complete torrent no arr knows, whose tracker says ``status``; ``company_size`` others there work."""
     h = w.add_torrent(
         client,
         name or f"Invented.{role.replace(' ', '.')}.2020.1080p-GRP.mkv",
@@ -222,19 +216,21 @@ def lone(
     )
     w.set_tracker_status(client, h, status)
     w.roles[role] = h
+    company(w, host, client=client, n=company_size)
     return h
 
 
 def age(s: Stack, delta: timedelta) -> None:
-    """As if every message had been seen ``delta`` earlier (every time in ``unregistered_watch``)."""
+    """As if ``delta`` had passed since the last scan: every time the feature stores, streaks and tracker holds."""
     with offline_db(s) as con:
-        cols = [r[1] for r in con.execute("pragma table_info(unregistered_watch)") if "DATETIME" in r[2].upper()]
-        assert "since" in cols, cols
-        for col in cols:
-            for rowid, value in con.execute(f"select rowid, {col} from unregistered_watch").fetchall():  # noqa: S608
-                if value is not None:
-                    new = (datetime.fromisoformat(value) - delta).strftime("%Y-%m-%d %H:%M:%S.%f")
-                    con.execute(f"update unregistered_watch set {col} = ? where rowid = ?", (new, rowid))  # noqa: S608
+        for table in ("unregistered_watch", "tracker_host_state"):
+            cols = [r[1] for r in con.execute(f"pragma table_info({table})") if "DATETIME" in r[2].upper()]
+            assert cols, table
+            for col in cols:
+                for rowid, value in con.execute(f"select rowid, {col} from {table}").fetchall():  # noqa: S608
+                    if value is not None:
+                        new = (datetime.fromisoformat(value) - delta).strftime("%Y-%m-%d %H:%M:%S.%f")
+                        con.execute(f"update {table} set {col} = ? where rowid = ?", (new, rowid))  # noqa: S608
 
 
 def settle(s: Stack, delta: timedelta = 2 * HOUR) -> None:

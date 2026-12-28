@@ -7,7 +7,9 @@ Unless a test is about the thresholds, it uses 2 scans and 1 hour.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -17,6 +19,7 @@ from .safety import (
     CLIENTS,
     DAY,
     HOUR,
+    LONE,
     TRACKER_A,
     TRACKER_B,
     TRACKER_C,
@@ -26,9 +29,9 @@ from .safety import (
     approve,
     base,
     codes,
+    company,
     lone,
     movie,
-    need,
     only_removals,
     put_back,
     removes,
@@ -59,7 +62,6 @@ def unreg(stack):
 def test_setting_off_reads_and_stores_nothing_about_trackers(stack, mocks_mod):
     s, r = start(stack, scenario(mocks_mod, "unregistered_wordings"), mode="auto")
     assert s.api.get("/settings")["clean_unregistered"] is False
-    need(s, "clean_unregistered")
     s.scan()
     s.scan()
     assert set(s.candidates()) == {r["original"]}
@@ -131,10 +133,11 @@ def test_every_wording(unreg, mocks_mod, client):
     w = base(mocks_mod, client)
     words = _wordings()
     for host, (text, _) in words.items():
-        lone(w, host, client=client, status=f"Error: {text}", host=host)
-    lone(w, "blank", client=client, status="", host="blank.example.net")
-    lone(w, "sent", client=client, status="Announce Sent", host="sent.example.net")
-    s, r = unreg(w, mode="auto", file_fetch_pause_ms=0)
+        lone(w, host, client=client, status=f"Error: {text}", host=host, company_size=11)
+    lone(w, "blank", client=client, status="", host="blank.example.net", company_size=11)
+    lone(w, "sent", client=client, status="Announce Sent", host="sent.example.net", company_size=11)
+    # about 1,100 torrents: qBittorrent asks for each one, so the budget per scan must cover them all
+    s, r = unreg(w, mode="auto", file_fetch_pause_ms=0, file_fetch_max_batches=20)
     settle(s)
     got = {(m["tracker_host"], m["builtin_class"]) for m in s.api.get("/unregistered/messages")}
     want = {(host, cls) for host, (_, cls) in words.items()}
@@ -151,10 +154,10 @@ def test_every_wording(unreg, mocks_mod, client):
 
 
 def test_scenario_wordings_in_deluge(unreg, mocks_mod):
-    """The texts seen in Deluge, all on one tracker; enough healthy torrents there to stay below the share guard."""
+    """The texts seen in Deluge, all on one tracker; enough healthy torrents there to stay below the 10 % guard."""
     w = scenario(mocks_mod, "unregistered_wordings")
-    for n in range(20):
-        lone(w, f"ok{n}", status="Announce OK", host=TRACKER_B)
+    for n in range(120):
+        lone(w, f"ok{n}", status="Announce OK", host=TRACKER_B, company_size=0)
     s, r = unreg(w, mode="auto")
     settle(s)
     c = {h: x for h, x in s.candidates().items() if x["kind"] == "unregistered" and x["status"] != "waiting"}
@@ -320,9 +323,9 @@ def test_whole_tracker_unregistered_at_once(unreg, mocks_mod):
 
 @pytest.mark.parametrize(("bad", "is_held"), [(9, False), (10, True)])
 def test_burst_on_a_large_tracker(unreg, mocks_mod, bad, is_held):
-    """10 of 60 at once (17 %): far from half of the tracker, but nobody deletes ten torrents in one day."""
+    """10 of 200 at once: below the 10 % of the share guard, but nobody deletes ten torrents in one day."""
     w = base(mocks_mod, protector=False)
-    hs = [lone(w, f"b{n}", status="Announce OK", host=TRACKER_B) for n in range(60)]
+    hs = [lone(w, f"b{n}", status="Announce OK", host=TRACKER_B, company_size=0) for n in range(200)]
     s, _ = unreg(w, mode="auto")
     s.scan()  # baseline run with a healthy tracker
     for h in hs[:bad]:
@@ -331,21 +334,23 @@ def test_burst_on_a_large_tracker(unreg, mocks_mod, bad, is_held):
     c = s.candidates()
     assert {c[h]["status"] for h in hs[:bad]} == {"waiting" if is_held else "pending_approval"}
     holds = s.api.get("/dashboard")["tracker_holds"]
-    assert [(h["kind"], h["unregistered"], h["total"]) for h in holds] == ([("burst", 10, 60)] if is_held else [])
-    if is_held:  # ends 7 days after the newest streak started
-        age(s, 6 * DAY)
-        s.scan()
-        assert {s.candidates()[h]["status"] for h in hs[:bad]} == {"waiting"}
-        age(s, 1 * DAY)
-        s.scan()
-        assert {s.candidates()[h]["status"] for h in hs[:bad]} == {"pending_approval"}
+    assert [(h["kind"], h["unregistered"], h["total"]) for h in holds] == ([("burst", 10, 200)] if is_held else [])
+    if is_held:  # ends 8 days after the newest streak started
+        for wait, status in ((6 * DAY, "waiting"), (1 * DAY, "waiting"), (1 * DAY, "pending_approval")):
+            age(s, wait)
+            s.scan()
+            assert {s.candidates()[h]["status"] for h in hs[:bad]} == {status}, wait
+        assert s.api.get("/dashboard")["tracker_holds"] == []
     assert not set(hs) & {h for h, _ in removes(s)}
 
 
 def test_client_restart_is_not_a_burst(unreg, mocks_mod):
     """A restart blanks every message; the same torrents turn up again together afterwards. They are not news."""
     w = base(mocks_mod, protector=False)
-    hs = [lone(w, f"b{n}", status=UNREGISTERED if n < 15 else "Announce OK", host=TRACKER_B) for n in range(60)]
+    hs = [
+        lone(w, f"b{n}", status=UNREGISTERED if n < 15 else "Announce OK", host=TRACKER_B, company_size=0)
+        for n in range(200)
+    ]
     s, _ = unreg(w, mode="auto")
     settle(s)
     assert {s.candidates()[h]["status"] for h in hs[:15]} == {"pending_approval"}
@@ -369,7 +374,8 @@ def test_ordinary_first_use_does_not_trip_the_guard(unreg, mocks_mod):
     for host, (total, counts) in plan.items():
         msgs = [f"Error: {texts[k]}" for k, n in enumerate(counts) for _ in range(n)]
         for n in range(total):
-            h = lone(w, f"{host}{n}", status=msgs[n] if n < len(msgs) else "Announce OK", host=f"{host}.example.net")
+            status = msgs[n] if n < len(msgs) else "Announce OK"
+            h = lone(w, f"{host}{n}", status=status, host=f"{host}.example.net", company_size=0)
             if n < len(msgs):
                 bad[h] = msgs[n]
     s, _ = unreg(w, mode="auto", file_fetch_pause_ms=0, file_fetch_batch_size=100)
@@ -396,6 +402,111 @@ def test_ordinary_first_use_does_not_trip_the_guard(unreg, mocks_mod):
     settle(s)
     no_hold(41)
     assert not set(bad) & {h for h, _ in removes(s)}
+
+
+# ------------------------------------------------------------------------- U5: small trackers wait eight days
+
+
+def small_tracker(unreg: Any, mocks_mod: Any, others: int, *, dead: int = 1) -> tuple[Stack, list[str]]:
+    """``dead`` deleted torrents on a tracker where ``others`` work, with the default 3 scans and 48 hours."""
+    w = base(mocks_mod, protector=False)
+    hs = [lone(w, f"dead{n}", status="Announce OK", company_size=0) for n in range(dead)]
+    company(w, LONE, n=others)
+    s, _ = unreg(w, mode="auto", unregistered_min_scans=3, unregistered_min_hours=48)
+    s.scan()
+    for h in hs:
+        tracker(s, h, UNREGISTERED)
+    for _ in range(3):
+        s.scan()
+    return s, hs
+
+
+def hold_of(s: Stack, host: str = LONE) -> dict[str, Any] | None:
+    return next((x for x in s.api.get("/dashboard")["tracker_holds"] if x["tracker_host"] == host), None)
+
+
+@pytest.mark.parametrize(("others", "waits"), [(0, True), (9, True), (10, False)])
+def test_eight_days_on_a_small_tracker(unreg, mocks_mod, others, waits):
+    """1 of 10 answers "deleted": 8 days or a release. From 11 on (and never for the ordinary case) it is 48 hours."""
+    s, (h,) = small_tracker(unreg, mocks_mod, others)
+
+    def status() -> str:
+        return s.candidates()[h]["status"]
+
+    age(s, 47 * HOUR)
+    s.scan()
+    assert status() == "waiting"
+    age(s, 2 * HOUR)
+    s.scan()
+    if not waits:
+        assert status() == "pending_approval" and hold_of(s) is None
+        return
+    c, hold = s.candidates()[h], hold_of(s)
+    assert c["status"] == "waiting" and "unregistered_tracker_hold" in codes(c), c
+    assert (hold["kind"], hold["held"], hold["can_release"]) == ("share", 1, True), hold
+    since, until = (datetime.fromisoformat(x) for x in (c["unregistered"]["since"], hold["until"]))
+    assert until - since == timedelta(days=8), hold
+    approve(s, h, expect=409)
+    age(s, 7 * DAY - 49 * HOUR + 22 * HOUR)  # 7 days and 22 hours
+    s.scan()
+    assert status() == "waiting"
+    age(s, 3 * HOUR)
+    s.scan()
+    assert status() == "pending_approval" and hold_of(s) is None, s.candidates()[h]
+    s.scan()  # and it stays offered: the end of the hold does not start another wait
+    assert status() == "pending_approval" and h not in dict(removes(s))
+    approve(s, h)
+    assert removes(s)[-1] == (h, False)
+
+
+def test_releasing_a_small_tracker(unreg, mocks_mod):
+    """A release skips the 8 days, not the 48 hours and not the approval; a torrent deleted later is held again."""
+    s, (first, later) = small_tracker(unreg, mocks_mod, 5, dead=2)
+    tracker(s, later, "Announce OK")
+    s.scan()
+    age(s, 10 * HOUR)
+    s.scan()
+    assert s.api.post("/unregistered/holds/release", {"tracker_host": LONE})["released"] == 1
+    s.scan()
+    c = s.candidates()[first]
+    assert c["status"] == "waiting" and "unregistered_not_persistent" in codes(c), c
+    assert "unregistered_tracker_hold" not in codes(c) and hold_of(s) is None, c
+    tracker(s, later, UNREGISTERED)
+    s.scan()
+    age(s, 49 * HOUR)
+    s.scan()
+    s.scan()
+    c = s.candidates()
+    assert c[first]["status"] == "pending_approval" and first not in dict(removes(s)), c[first]
+    assert c[later]["status"] == "waiting" and "unregistered_tracker_hold" in codes(c[later]), c[later]
+    assert hold_of(s)["held"] == 1
+    approve(s, first)
+    assert (first, False) in removes(s) and later not in dict(removes(s))
+    entries = [a for a in s.audit(event="config_changed") if "tracker" in str(a["details"]).lower()]
+    assert entries, "the release is not in the audit log"
+
+
+@pytest.mark.xfail(
+    os.environ.get("AJ_E2E_REQUIRE_ALL") != "1",
+    reason="U5: the hold flips with the sample qBittorrent gives per scan, and every flip starts the clock again",
+    strict=True,
+)
+def test_waiting_ends_when_the_reading_budget_covers_only_a_sample(unreg, mocks_mod):
+    """qBittorrent before Web API 2.11.7 with more torrents than one scan may read (default 1,000): a deleted torrent
+    on a tracker with 40 working ones must be offered some day; "longer" (U5b) must not mean "never"."""
+    w = base(mocks_mod, "qbittorrent", protector=False)
+    left = {lone(w, f"gone{n}", client="qbittorrent", host=f"t{n}.example.net") for n in range(8)}
+    # 328 torrents, 80 read per scan: about 10 answers per tracker, sometimes above the 10 % limit, sometimes below
+    opts = {"file_fetch_pause_ms": 0, "file_fetch_batch_size": 10, "file_fetch_max_batches": 8}
+    s, _ = unreg(w, mode="auto", unregistered_min_scans=3, unregistered_min_hours=48, **opts)
+    s.scan()
+    for _ in range(40):  # 20 days, two and a half times the longest wait
+        age(s, 12 * HOUR)
+        s.scan()
+        left -= {c["hash"] for c in s.api.page("/candidates", kind="unregistered", status="pending_approval")}
+        if not left:
+            return
+    pytest.fail(f"{len(left)} of 8 were never offered in 20 days")
 
 
 # --------------------------------------------------------------------------------------- U7, U8: approval and data
@@ -446,11 +557,13 @@ def data_world(mocks_mod: Any) -> Any:
     for n, (role, new) in enumerate((("replaced", DAY), ("replaced2", DAY), ("current", None))):
         a, _ = movie(w, f"Cedar Point {n}", new=new)  # replaced a day ago: the rule's grace is not over
         w.torrent("deluge", a).trackers = announce(f"t{n}.example.net")
+        company(w, f"t{n}.example.net")
         w.set_tracker_status("deluge", a, UNREGISTERED)
         w.roles[role] = a
     lone(w, "stranger", host="t5.example.net")
     lone(w, "stranger2", host="t6.example.net")
     w.set_tracker_status("deluge", w.roles["protector"], UNREGISTERED)  # shares the original's data
+    company(w, TRACKER_B)
     return w
 
 
@@ -606,6 +719,7 @@ def test_superseded_path_wins_when_it_is_eligible(unreg, mocks_mod):
     """Automatic mode removes an eligible superseded torrent as before, unregistered or not: no added approval."""
     w = base(mocks_mod, protector=False)
     w.set_tracker_status("deluge", w.roles["original"], UNREGISTERED)
+    company(w, TRACKER_A)
     s, r = unreg(w, mode="auto")
     s.scan()
     assert removes(s) == [(r["original"], True)]
@@ -615,6 +729,7 @@ def test_superseded_path_wins_when_it_is_eligible(unreg, mocks_mod):
 def test_pause_rule_gives_way_to_an_unregistered_torrent(unreg, mocks_mod):
     """Pausing does not remove what the tracker deleted: the paused, finished candidate is opened again."""
     w = base(mocks_mod, protector=False)
+    company(w, TRACKER_A)
     s, r = unreg(w, mode="auto")
     h = r["original"]
     s.api.patch(f"/rules/{s.default_rule()['id']}", {"action": "pause"})
@@ -712,7 +827,7 @@ def everything(s: Stack) -> tuple[bytes, str, str]:
 def test_no_secret_from_a_tracker_message_is_kept(unreg, mocks_mod, client):
     w = base(mocks_mod, client)
     for n, text in enumerate(SECRETS):
-        lone(w, f"s{n}", client=client, status=f"Error: {text}", host=f"t{n}.example.net")
+        lone(w, f"s{n}", client=client, status=f"Error: {text}", host=f"t{n}.example.net", company_size=11)
     s, _ = unreg(w, mode="manual", file_fetch_pause_ms=0)
     settle(s)
     assert len(s.api.get("/unregistered/messages")) == len(SECRETS)

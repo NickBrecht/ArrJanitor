@@ -1,5 +1,5 @@
 # CI for ArrJanitor v2 (GitHub Actions). Every job's steps were run locally before the first push.
-# - every push / PR: backend lint + tests (incl. e2e), OpenAPI drift check, frontend lint + tests + build,
+# - every push / PR: backend lint + tests, e2e tests in 6 shards, OpenAPI drift check, frontend lint + tests + build,
 #   packaging lint (shellcheck, hadolint, Unraid template + ca_profile.xml check, version files agree), multi-arch image build
 #   WITHOUT push.
 # - tags v*: the same, the tag must equal the version in the files (docker/dev/release-check.sh), the amd64+arm64
@@ -53,8 +53,38 @@ jobs:
         run: uv run ruff format --check .
       - name: OpenAPI is up to date
         run: uv run python scripts/export_openapi.py --check
-      - name: pytest (unit, api, integrations, e2e)
-        run: uv run pytest -q
+      - name: pytest (unit, api, integrations)
+        run: uv run pytest -q -m "not e2e"
+
+  # Real server process against mock services. A run that removes something waits as long as it does for a user (lists
+  # the clients again after 5 or 30 s, confirms removals), so the suite takes about 40 minutes in one go. The shards
+  # split it; tests/e2e/test_shards.py checks that every test is in exactly one of them.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: uv sync (frozen, from uv.lock)
+        run: uv sync --frozen
+      - name: pytest (e2e, shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        env:
+          AJ_E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: uv run pytest -q -m e2e -rs --durations=5
 
   frontend:
     runs-on: ubuntu-24.04
@@ -97,7 +127,7 @@ jobs:
         run: docker/dev/release-check.sh "$TAG"
 
   image:
-    needs: [backend, frontend, packaging]
+    needs: [backend, e2e, frontend, packaging]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

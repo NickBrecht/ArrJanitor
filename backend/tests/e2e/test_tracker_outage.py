@@ -36,7 +36,6 @@ OK = "Announce OK"
 NOT_FOUND = "Error: Torrent not found"
 TIMEOUT = "Error: Connection timed out"
 UNREG = "Error: Unregistered torrent"
-# Remove together with the SPEC 5.7 U4/U5 change that these describe. AJ_E2E_REQUIRE_ALL=1 (release runs) ignores it.
 STATES = {"eligible", "pending_approval", "approved"}
 
 
@@ -45,7 +44,8 @@ def library(mocks_mod: Any, client: str = "deluge", **hosts: int) -> tuple[Any, 
     w = base(mocks_mod, client, protector=False)
     names = {"broken": BROKEN, "healthy": HEALTHY}
     return w, {
-        k: [lone(w, f"{k}{i}", client=client, status=OK, host=names[k]) for i in range(n)] for k, n in hosts.items()
+        k: [lone(w, f"{k}{i}", client=client, status=OK, host=names[k], company_size=0) for i in range(n)]
+        for k, n in hosts.items()
     }
 
 
@@ -241,15 +241,26 @@ def test_hold_is_shown_audited_and_cannot_be_released(on, mocks_mod):
 
 
 def test_two_of_two_are_held(on, mocks_mod):
-    """With so few torrents an outage and a deletion look the same; one torrent alone has nothing to compare with."""
+    """With so few torrents an outage and a deletion look the same. The only torrent of a tracker waits 8 days; if
+    several are there and nothing works, there is no end until something works or the owner releases them."""
     w, h = library(mocks_mod, broken=2)
-    one = lone(w, "alone", status=OK)
+    one = lone(w, "alone", status=OK, company_size=0)
     s = on(w)
     s.scan()
     says(s, [*h["broken"], one], NOT_FOUND)
     s.scan()
     days(s, 3)
+    assert offered(s) == set()
+    age(s, 5 * DAY)
+    s.scan()
     assert offered(s) == {one}
+    age(s, 30 * DAY)
+    s.scan()
+    assert offered(s) == {one}
+    assert s.api.post("/unregistered/holds/release", {"tracker_host": BROKEN})["released"] == 2
+    s.scan()
+    assert offered(s) == {one, *h["broken"]}
+    assert not offered(s) & {x for x, _ in removes(s)}
 
 
 def test_client_restart_in_the_middle_of_the_waiting_period(on, mocks_mod):

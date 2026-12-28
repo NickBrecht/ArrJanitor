@@ -1,8 +1,10 @@
-"""E2E fixtures. Every test here is marked ``e2e``; run just these with ``uv run pytest -m e2e``."""
+"""E2E fixtures. Every test here is marked ``e2e``; run just these with ``uv run pytest -m e2e``, all
+others with ``-m "not e2e"``. They wait as long as the product does, so CI runs them in shards (AJ_E2E_SHARD)."""
 
 from __future__ import annotations
 
 import contextlib
+import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,11 +15,26 @@ import pytest
 from .harness import Api, BackendProcess, Stack
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def shard(count: int, index: int, total: int) -> list[int]:
+    """Positions of the tests that shard ``index`` (1-based) of ``total`` runs: every ``total``-th one, so that the
+    slow variants of one parametrized test end up in different shards. Every position is in exactly one shard."""
+    if not 1 <= index <= total:
+        raise ValueError(f"shard {index}/{total}")
+    return list(range(index - 1, count, total))
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Mark everything here ``e2e``; with AJ_E2E_SHARD=2/6 (CI) keep only that part of the e2e tests."""
     here = Path(__file__).parent
-    for item in items:
-        if here in Path(item.fspath).parents:
-            item.add_marker(pytest.mark.e2e)
+    mine = [item for item in items if here in Path(item.fspath).parents]
+    for item in mine:
+        item.add_marker(pytest.mark.e2e)
+    part = os.environ.get("AJ_E2E_SHARD")
+    if part:
+        index, total = (int(x) for x in part.split("/"))
+        keep = {id(mine[i]) for i in shard(len(mine), index, total)}
+        config.hook.pytest_deselected(items=[x for x in mine if id(x) not in keep])
+        items[:] = [x for x in items if id(x) in keep or x not in mine]
 
 
 def _mocks_module() -> Any:

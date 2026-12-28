@@ -25,7 +25,6 @@ from .safety import (
     codes,
     full_listings,
     movie,
-    need,
     only_removals,
     put_back,
     removes,
@@ -40,12 +39,10 @@ from .safety import (
 
 @pytest.fixture
 def trust(stack):
-    """``trust(world, **settings)``: a started stack whose backend implements SPEC 4.6."""
+    """``trust(world, **settings)``: a started stack with the rule the scenarios assume."""
 
     def make(w: Any, **settings: Any) -> tuple[Stack, dict[str, str]]:
-        s, r = start(stack, w, **settings)
-        need(s, "accept_list")
-        return s, r
+        return start(stack, w, **settings)
 
     return make
 
