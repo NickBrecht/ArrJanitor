@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from .clients_common import content_root, epoch, faulty_files, new_session
+from .clients_common import content_root, epoch, faulty_files, faulty_rows, new_session, tracker_result
 from .hub import MockHub, generic_fault_response, install_control, late_response, strip_url_base
 from .world import ClientState, Torrent
 
@@ -24,9 +24,12 @@ POST_ONLY = {
 }
 
 
+def _version(c: ClientState) -> list[int]:
+    return [int(p) for p in c.webapi_version.split(".") if p.isdigit()]
+
+
 def _v5(c: ClientState) -> bool:
-    parts = [int(p) for p in c.webapi_version.split(".") if p.isdigit()]
-    return parts >= [2, 11]
+    return _version(c) >= [2, 11]
 
 
 def qbit_state(t: Torrent, v5: bool) -> str:
@@ -157,11 +160,15 @@ def create_qbittorrent_app(hub: MockHub, name: str, *, url_base: str = "") -> Fa
                     )
                 if auth_fault or form.get("username") != c.username or form.get("password") != c.password:
                     hub.counters[fails_key] = hub.counters.get(fails_key, 0) + 1
-                    return PlainTextResponse("Fails.")
+                    return (
+                        PlainTextResponse("Unauthorized", status_code=401)
+                        if c.login_204
+                        else PlainTextResponse("Fails.")
+                    )
                 hub.counters[fails_key] = 0
                 sid = new_session()
                 sessions.add(sid)
-                resp = PlainTextResponse("Ok.")
+                resp = Response(status_code=204) if c.login_204 else PlainTextResponse("Ok.")
                 resp.set_cookie("SID", sid, path="/", httponly=True, samesite="strict")
                 return resp
             if auth_fault or request.cookies.get("SID") not in sessions:
@@ -179,7 +186,8 @@ def route(hub: MockHub, name: str, c: ClientState, path: str, request: Request, 
     if path == "/api/v2/app/webapiVersion":
         return PlainTextResponse(c.webapi_version)
     if path == "/api/v2/torrents/info":
-        ts = list(c.torrents)
+        filtered = any(q.get(k) for k in ("hashes", "category", "tag"))
+        ts = list(c.torrents) if filtered else c.listing()
         if q.get("hashes"):
             wanted = {h.lower() for h in q["hashes"].split("|")}
             ts = [t for t in ts if t.hash in wanted]
@@ -187,23 +195,44 @@ def route(hub: MockHub, name: str, c: ClientState, path: str, request: Request, 
             ts = [t for t in ts if (t.label or "") == q["category"]]
         if q.get("tag"):
             ts = [t for t in ts if q["tag"] in t.tags]
-        return JSONResponse([info_json(t, v5) for t in ts])
+        rows = [info_json(t, v5) for t in ts]
+        return JSONResponse(rows if filtered else faulty_rows(c, rows, "hash", "save_path"))
     if path == "/api/v2/sync/maindata":
-        # full update (rid=0). Shape per the WebAPI docs; the "trackers" map is an assumption (newer builds).
+        # full update (rid=0). Shape per the WebAPI docs and synccontroller.cpp (empty containers are left out).
+        ts = c.listing()
+        rows = faulty_rows(c, [info_json(t, v5) for t in ts], "hash", "save_path")
+        torrents = {
+            ("" if c.list_fault == "missing_hash" and t is ts[-1] else t.hash): (
+                {k: v for k, v in row.items() if k != "hash"} if row is not None else None
+            )
+            for t, row in zip(ts, rows, strict=True)
+        }
         data: dict[str, Any] = {
             "rid": 1,
             "full_update": True,
-            "torrents": {t.hash: {k: v for k, v in info_json(t, v5).items() if k != "hash"} for t in c.torrents},
             "categories": {},
             "tags": sorted({tag for t in c.torrents for tag in t.tags}),
             "server_state": {"connection_status": "connected"},
         }
         if c.sync_trackers:
             trackers: dict[str, list[str]] = {}
-            for t in c.torrents:
+            for t in ts:
                 for u in t.trackers:
                     trackers.setdefault(u, []).append(t.hash)
-            data["trackers"] = trackers
+            if trackers:
+                data["trackers"] = trackers
+        if torrents:
+            data["torrents"] = torrents
+        if _version(c) >= [2, 11, 7]:
+            for t in ts:
+                row = torrents.get(t.hash)
+                if row is not None:
+                    kinds = {tracker_result(t, i)[0] for i in range(len(t.trackers))}
+                    row |= {
+                        "has_tracker_error": "error" in kinds,
+                        "has_tracker_warning": "warning" in kinds,
+                        "has_other_announce_error": False,
+                    }
         return JSONResponse(data)
     if path in ("/api/v2/torrents/trackers", "/api/v2/torrents/files", "/api/v2/torrents/properties"):
         h = q.get("hash")
@@ -229,13 +258,20 @@ def route(hub: MockHub, name: str, c: ClientState, path: str, request: Request, 
             real = [
                 {
                     "url": u,
-                    "status": 2,
+                    # TrackerEndpointState: 1 not contacted, 2 working, 3 updating, 4 not working, 5 tracker error
+                    "status": {
+                        "none": 1,
+                        "sent": 3,
+                        "ok": 2,
+                        "warning": 2,
+                        "error": 5 if _version(c) >= [2, 13] else 4,
+                    }[tracker_result(t, i)[0]],
                     "tier": i,
                     "num_peers": 5,
                     "num_seeds": 3,
                     "num_leeches": 0,
                     "num_downloaded": 10,
-                    "msg": "",
+                    "msg": tracker_result(t, i)[1],
                 }
                 for i, u in enumerate(t.trackers)
             ]

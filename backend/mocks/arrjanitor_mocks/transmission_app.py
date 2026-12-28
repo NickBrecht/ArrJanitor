@@ -12,12 +12,29 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from .clients_common import epoch, faulty_files, host_of
+from .clients_common import epoch, faulty_files, faulty_rows, host_of, tracker_result
 from .hub import MockHub, generic_fault_response, install_control, late_response, strip_url_base
 from .world import ClientState, Torrent
 
 SESSION_HEADER = "X-Transmission-Session-Id"
 STATUS = {"paused": 0, "checking": 2, "queued": 3, "downloading": 4, "seeding": 6}
+
+
+def _tracker_stats(t: Torrent, i: int, url: str) -> dict[str, Any]:
+    kind, text = tracker_result(t, i)
+    announced = kind != "none"
+    return {
+        "announce": url,
+        "announceState": 3 if kind == "sent" else 1,  # 0 inactive, 1 waiting, 2 queued, 3 active
+        "hasAnnounced": announced,
+        "host": host_of(url),
+        "id": i,
+        "isBackup": False,
+        "lastAnnounceResult": text if kind == "error" else ("Success" if announced else ""),
+        "lastAnnounceSucceeded": announced and kind != "error",
+        "lastAnnounceTimedOut": False,
+        "tier": i,
+    }
 
 
 def tr_fields(t: Torrent, tid: int, rpc_version: int) -> dict[str, Any]:
@@ -53,6 +70,7 @@ def tr_fields(t: Torrent, tid: int, rpc_version: int) -> dict[str, Any]:
             }
             for i, u in enumerate(t.trackers)
         ],
+        "trackerStats": [_tracker_stats(t, i, u) for i, u in enumerate(t.trackers)],
         "files": faulty_files(
             t,
             [{"name": f.path, "length": f.size, "bytesCompleted": int(f.size * t.progress)} for f in t.files],
@@ -181,10 +199,12 @@ def dispatch(hub: MockHub, name: str, c: ClientState, method: str, args: dict[st
         if not fields:
             raise ValueError("no fields specified")
         rows = []
-        for tid, t in _select(c, args.get("ids")):
+        ids = args.get("ids")
+        chosen = list(enumerate(c.listing(), start=1)) if ids is None else _select(c, ids)
+        for tid, t in chosen:
             full = tr_fields(t, tid, c.rpc_version)
             rows.append({k: full[k] for k in fields if k in full})
-        return {"torrents": rows}
+        return {"torrents": faulty_rows(c, rows, "hashString", "downloadDir") if ids is None else rows}
     if method == "torrent-remove":
         hub.record_call(
             name, method, {"ids": args.get("ids"), "delete-local-data": bool(args.get("delete-local-data"))}

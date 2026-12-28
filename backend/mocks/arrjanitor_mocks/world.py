@@ -11,6 +11,11 @@ restores). Faults: ``missing_size``, ``negative_size``, ``text_size`` (file ``in
 ``missing_name`` (file ``index`` has no name), ``not_a_list`` (no file list). Stored per torrent
 (``Torrent.file_fault``), so scenario files can carry them too.
 
+Unreliable services (fields of the world, so scenario files and PUT /__mock__/world carry them): client
+``list_fault``, ``load_steps``, ``late_torrents``, ``ignore_removals``, ``hosts``/``connected_host`` (Deluge),
+``login_204`` (qBittorrent 5.2+); arr ``queue_fault``; torrent ``tracker_status`` (``set_tracker_status``,
+``set_tracker_host_status``). Ready-made worlds: safety_scenarios.py.
+
 Names: ``instances`` and ``clients`` are keyed by name. The default names equal the kinds ("sonarr",
 "radarr", "deluge", "qbittorrent", "transmission"); add a second Sonarr with
 ``world.add_instance("sonarr-anime", "sonarr")`` (case D13).
@@ -26,12 +31,19 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
 ArrKindName = Literal["sonarr", "radarr"]
 ClientKindName = Literal["deluge", "qbittorrent", "transmission"]
 TorrentStateName = Literal["seeding", "downloading", "paused", "queued", "checking", "error"]
+# What a full torrent listing answers instead of the truth (single-torrent lookups stay correct): no torrents at all,
+# or the last torrent as an unreadable row / a row without its hash / a row without its save path.
+ListFault = Literal["empty", "malformed_row", "missing_hash", "missing_save_path"]
+# short_page: totalRecords is right but a page comes back empty (page 2 onwards, or page 1 when all fit in one);
+# changes_once / changes_always: totalRecords differs on page 2 of the first read / of every read.
+QueueFault = Literal["short_page", "changes_once", "changes_always"]
 # How a client may report a torrent's file list badly (rendered by every client mock, see clients_common):
 # one file without a size / with a negative or non-numeric size / without a name, or no list at all.
 FileFault = Literal["missing_size", "negative_size", "text_size", "missing_name", "not_a_list"]
@@ -134,6 +146,7 @@ class ArrState(BaseModel):
     files: list[LibraryFile] = Field(default_factory=list)
     history: list[HistoryRecord] = Field(default_factory=list)
     queue: list[QueueItem] = Field(default_factory=list)
+    queue_fault: QueueFault | None = None
 
     def next_id(self, items: list[Any]) -> int:
         return max((i.id for i in items), default=0) + 1
@@ -184,10 +197,29 @@ class Torrent(BaseModel):
     error: bool = False
     file_fault: FileFault | None = None  # None = the file list is reported correctly
     file_fault_index: int = 0  # which file the per-file faults hit
+    # Result of the latest announce in Deluge's wording: "" (nothing yet, e.g. after a restart), "Announce OK",
+    # "Announce Sent", "Warning: ...", "Error: ...". It belongs to trackers[tracker_status_index]; the other trackers
+    # announce fine (qBittorrent and Transmission report each tracker, Deluge only this one text).
+    tracker_status: str = "Announce OK"
+    tracker_status_index: int = 0
 
     @property
     def size(self) -> int:
         return sum(f.size for f in self.files)
+
+
+class DaemonHost(BaseModel):
+    """An entry of the Deluge Web UI's Connection Manager."""
+
+    id: str
+    host: str = "127.0.0.1"
+    port: int = 58846
+    online: bool = True
+
+
+class LateTorrent(BaseModel):
+    after_listings: int  # joins the client once this many full listings have been answered
+    torrent: Torrent
 
 
 class ClientState(BaseModel):
@@ -202,7 +234,17 @@ class ClientState(BaseModel):
     labels: list[str] = Field(default_factory=list)
     # status calls asking files/peers for more torrents than this fail like a stalled daemon
     max_heavy_torrents: int | None = None
+    # Connection Manager entries; the mock always serves the same torrents, whichever daemon is connected
+    hosts: list[DaemonHost] = Field(default_factory=lambda: [DaemonHost(id="c4f1d2e3b4a5968778695a4b3c2d1e0f")])
+    connected_host: str | None = None  # id; None while daemon_connected = the first host
+    # Every client: listing behaviour
+    list_fault: ListFault | None = None
+    load_steps: list[int] = Field(default_factory=list)  # torrents shown by the next full listings, one entry each
+    late_torrents: list[LateTorrent] = Field(default_factory=list)
+    listings: int = 0  # full listings answered so far
+    ignore_removals: bool = False  # removal is answered OK, but the torrent stays listed
     # qBittorrent
+    login_204: bool = False  # 5.2+: login answers 204 without a body, 401 on bad credentials
     webapi_version: str = "2.11.2"  # >= 2.11 -> /torrents/stop, else /torrents/pause
     sync_trackers: bool = True  # /sync/maindata carries the {announce URL: [hashes]} map (qBittorrent 4.5+?)
     # Transmission
@@ -216,6 +258,16 @@ class ClientState(BaseModel):
         h = h.lower()
         return next((t for t in self.torrents if t.hash == h), None)
 
+    def listing(self) -> list[Torrent]:
+        """The torrents a full listing shows now (load_steps, late_torrents, list_fault "empty"); counts it."""
+        for late in [x for x in self.late_torrents if x.after_listings <= self.listings]:
+            self.torrents.append(late.torrent)
+            self.late_torrents.remove(late)
+        self.listings += 1
+        if self.list_fault == "empty":
+            return []
+        return self.torrents[: self.load_steps.pop(0)] if self.load_steps else list(self.torrents)
+
     def remove(self, h: str, *, delete_data: bool) -> Torrent | None:
         """Remove a torrent as the real client does: it is gone from every later listing. With ``delete_data`` its
         data path is deleted, so any other torrent of this client whose data lives under the same path loses its
@@ -224,6 +276,8 @@ class ClientState(BaseModel):
         t = self.torrent(h)
         if t is None:
             return None
+        if self.ignore_removals:
+            return t
         self.torrents.remove(t)
         if delete_data:
             root = _content_root(t)
@@ -556,6 +610,22 @@ class MockWorld(BaseModel):
         if t is None:
             raise KeyError(f"torrent {h} not in client {client}")
         return t
+
+    def set_tracker_status(self, client: str, h: str, status: str, *, index: int = 0) -> None:
+        """Latest announce result of torrent ``h`` in Deluge's wording (see Torrent.tracker_status)."""
+        t = self.torrent(client, h)
+        t.tracker_status, t.tracker_status_index = status, index
+
+    def set_tracker_host_status(self, client: str, host: str, status: str) -> list[str]:
+        """The same announce result for every torrent of ``client`` on tracker ``host``; returns their hashes."""
+        out = []
+        for t in self._client(client).torrents:
+            for i, u in enumerate(t.trackers):
+                if (urlsplit(u).hostname or "") == host:
+                    t.tracker_status, t.tracker_status_index = status, i
+                    out.append(t.hash)
+                    break
+        return out
 
     def break_file_list(self, client: str, h: str, fault: FileFault | None, *, index: int = 0) -> None:
         """Make the client report torrent ``h``'s file list badly (``fault``; None restores it). Per-file faults hit

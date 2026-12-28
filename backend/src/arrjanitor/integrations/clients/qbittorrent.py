@@ -1,7 +1,8 @@
 """qBittorrent WebUI API v2 adapter (4.1+ and 5.x).
 
-Login: POST /api/v2/auth/login (form) -> "Ok." + SID cookie, "Fails." on bad credentials, 403 when the IP is
-banned. Unauthenticated API calls answer 403 -> one re-login. qBittorrent 5 renamed pause/resume to
+Login: POST /api/v2/auth/login (form). Up to 5.1: 200 "Ok." + SID cookie, 200 "Fails." on bad credentials. 5.2+
+(Web API 2.14): 204 with an empty body, 401 on bad credentials (also on a refused Host header or origin). 403 when
+the IP is banned. Unauthenticated API calls answer 403 -> one re-login. qBittorrent 5 renamed pause/resume to
 stop/start (/torrents/pause is 404 there); we try /stop first and fall back to /pause.
 Mutating endpoints answer 200 even for unknown hashes, so existence is checked with /torrents/info first.
 """
@@ -9,7 +10,7 @@ Mutating endpoints answer 200 even for unknown hashes, so existence is checked w
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import httpx
@@ -22,12 +23,17 @@ from arrjanitor.contracts.models import (
     TorrentFiles,
     TorrentInfo,
     TorrentState,
+    TrackerReport,
+    TrackerState,
+    TrackerStatus,
     normalize_path,
+    tracker_host,
 )
+from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase, file_list
+from .base import HASH_RE, AdapterBase, bad_row, file_list, list_hash, require_fields
 
 log = logging.getLogger("arrjanitor.integrations.qbittorrent")
 
@@ -54,6 +60,17 @@ STATES = {
     "error": TorrentState.ERROR,
     "missingfiles": TorrentState.ERROR,
 }
+# "status" in /torrents/trackers. 5 and 6 since Web API 2.13 (before that both are 4); 0 = disabled (DHT, PeX, LSD).
+TRACKER_STATES = {
+    1: TrackerState.NOT_CONTACTED,
+    2: TrackerState.WORKING,
+    3: TrackerState.UPDATING,
+    4: TrackerState.ERROR,
+    5: TrackerState.ERROR,
+    6: TrackerState.ERROR,
+}
+# maindata, Web API 2.11.7+
+TRACKER_ERROR_FLAGS = ("has_tracker_error", "has_other_announce_error")
 NOT_COMPLETE = {
     "checkingup",
     "checkingdl",
@@ -106,9 +123,9 @@ class QBittorrentAdapter(AdapterBase):
             )
         if resp.status_code == 401:
             raise AuthenticationError(
-                f"{self.service}: login rejected (HTTP 401) without a qBittorrent answer: is this really qBittorrent's "
-                "Web UI address? Behind a reverse proxy, qBittorrent's Host header validation or CSRF protection "
-                "can also reject it",
+                f"{self.service}: login rejected (HTTP 401): username or password rejected (qBittorrent > Tools > "
+                "Options > Web UI > Authentication), or, behind a reverse proxy, qBittorrent's Host header "
+                "validation or CSRF protection refused the request",
                 service=self.service,
             )
         self._http.raise_for_status(resp)
@@ -154,7 +171,8 @@ class QBittorrentAdapter(AdapterBase):
 
     def list_torrents(self) -> list[TorrentInfo]:
         """Every torrent from ONE ``/sync/maindata`` request (torrents + the announce-URL -> hashes map);
-        ``files``/``file_sizes`` stay None (see fetch_files).
+        ``files``/``file_sizes`` stay None (see fetch_files). Any unusable row, or an answer that is not a full
+        update, fails the whole listing.
 
         Fallbacks: no maindata torrents -> ``/torrents/info``; no tracker map (older builds) -> one
         ``/torrents/trackers`` per torrent. That is N requests, but tracker hosts select the rule (a private
@@ -169,9 +187,12 @@ class QBittorrentAdapter(AdapterBase):
             )
         out: list[TorrentInfo] = []
         for t in torrents:
-            h = str(t["hash"]).lower()
-            trackers = tracker_map.get(h, []) if tracker_map is not None else self._trackers_of(h)
-            out.append(self._parse(t, trackers))
+            h = t["hash"]
+            if tracker_map is not None:
+                out.append(self._parse(t, tracker_map.get(h, []), _listed_status(t)))
+            else:
+                rows = self._trackers_of(h)  # these rows also carry the messages: nothing left to fetch
+                out.append(self._parse(t, rows, self._tracker_report(rows, h)))
         return out
 
     def fetch_files(self, hashes: Sequence[str]) -> dict[str, TorrentFiles]:
@@ -185,30 +206,75 @@ class QBittorrentAdapter(AdapterBase):
             out[h] = file_list(self._http.expect_json(resp), "name", "size", service=self.service, h=h)
         return out
 
+    def fetch_trackers(self, hashes: Sequence[str]) -> dict[str, TrackerReport]:
+        """Every tracker's state: one ``/torrents/trackers?hash=`` per hash (qBittorrent has no bulk endpoint).
+        404 = not in the client (omitted); any other failure fails the whole call."""
+        out: dict[str, TrackerReport] = {}
+        for h in [h for h in ensure_hashes(hashes) if HASH_RE.fullmatch(h)]:
+            resp = self._request("GET", "/api/v2/torrents/trackers", params={"hash": h})
+            if resp.status_code == 404:
+                continue
+            out[h] = self._tracker_report(self._http.expect_json(resp), h)
+        return out
+
+    def _tracker_report(self, rows: Any, h: str) -> TrackerReport:
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ProtocolError(f"{self.service}: unexpected tracker list for torrent {h}", service=self.service)
+        out = []
+        for r in rows:
+            url = r.get("url")
+            if isinstance(url, str) and url.startswith("** ["):  # DHT, PeX, LSD
+                continue
+            state = TRACKER_STATES.get(to_int(r.get("status")) or 0, TrackerState.UNKNOWN)
+            host = tracker_host(sanitize_tracker(url) or "")
+            out.append(TrackerStatus(host, state, sanitize_tracker_message(r.get("msg"))))
+        return TrackerReport(tuple(out), len(out))
+
     def _bulk(self) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]] | None]:
         resp = self._request("GET", "/api/v2/sync/maindata", params={"rid": 0})
         if resp.status_code != 404:
             data = self._http.expect_json(resp)
             raw = data.get("torrents") if isinstance(data, dict) else None
+            if raw is None and isinstance(data, dict) and data.get("full_update") is True:
+                return [], None  # qBittorrent leaves empty containers out: no torrents
             if isinstance(raw, dict):
-                torrents = [{**t, "hash": h} for h, t in raw.items() if isinstance(t, dict) and h]
+                if data.get("full_update") is not True:
+                    raise ProtocolError(
+                        f"{self.service}: partial torrent list (not a full update)", service=self.service
+                    )
+                torrents = self._rows(({**t, "hash": h} if isinstance(t, dict) else t) for h, t in raw.items())
                 tmap = data.get("trackers")
-                if not isinstance(tmap, dict):
+                if tmap is None:
                     return torrents, None
+                if not isinstance(tmap, dict) or not all(isinstance(v, list) for v in tmap.values()):
+                    raise ProtocolError(f"{self.service}: unexpected tracker map", service=self.service)
                 by_hash: dict[str, list[dict[str, Any]]] = {}
                 for url, hashes in tmap.items():
-                    for h in hashes if isinstance(hashes, list) else []:
+                    for h in hashes:
                         by_hash.setdefault(str(h).lower(), []).append({"url": url})
                 return torrents, by_hash
         data = self._get_json("/api/v2/torrents/info")
         if not isinstance(data, list):
             raise ProtocolError(f"{self.service}: unexpected torrent list", service=self.service)
-        return [t for t in data if isinstance(t, dict) and t.get("hash")], None
+        return self._rows(data), None
 
-    def _trackers_of(self, h: str) -> Any:
-        return self._get_json("/api/v2/torrents/trackers", hash=h)
+    def _rows(self, rows: Iterable[Any]) -> list[dict[str, Any]]:
+        out = []
+        for i, t in enumerate(rows, start=1):
+            if not isinstance(t, dict):
+                raise bad_row(self.service, i, "is not a torrent")
+            h = list_hash(t.get("hash"), service=self.service, row=i)
+            require_fields(t, ("name", "save_path", "state"), ("size",), service=self.service, h=h)
+            out.append({**t, "hash": h})
+        return out
 
-    def _parse(self, t: dict[str, Any], trackers: Any) -> TorrentInfo:
+    def _trackers_of(self, h: str) -> list[Any]:
+        data = self._get_json("/api/v2/torrents/trackers", hash=h)
+        if not isinstance(data, list):
+            raise ProtocolError(f"{self.service}: unexpected tracker list for torrent {h}", service=self.service)
+        return data
+
+    def _parse(self, t: dict[str, Any], trackers: Any, report: TrackerReport | None) -> TorrentInfo:
         h = str(t["hash"]).lower()
         name = str(t.get("name") or h)
         save_path = normalize_path(str(t.get("save_path") or "")) or ""
@@ -243,6 +309,8 @@ class QBittorrentAdapter(AdapterBase):
             tags=tags,
             files=None,
             file_sizes=None,
+            tracker_status=report.status if report is not None else None,
+            tracker_count=report.count if report is not None else to_int(t.get("trackers_count")),
         )
 
     def _require(self, h: str) -> None:
@@ -284,3 +352,15 @@ class QBittorrentAdapter(AdapterBase):
         self._require(h)
         resp = self._post("/api/v2/torrents/addTags", {"hashes": h, "tags": tag})
         self._check_ok(resp)
+
+
+def _listed_status(t: dict[str, Any]) -> TrackerReport | None:
+    """What the listing alone proves: both error flags present and false = no tracker reports an error, status ().
+    Otherwise None: ``fetch_trackers`` has to look.
+
+    The ``tracker`` field never counts as a working tracker: it is the last one that ever worked (libtorrent keeps it
+    when a later announce fails; 5.2 falls back to the first URL), so it still names a tracker that has since removed
+    the torrent."""
+    if any(t.get(k) is not False for k in TRACKER_ERROR_FLAGS):
+        return None
+    return TrackerReport((), to_int(t.get("trackers_count")))

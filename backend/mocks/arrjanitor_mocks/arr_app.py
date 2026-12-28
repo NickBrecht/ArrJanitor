@@ -355,13 +355,20 @@ def queue(arr: ArrState, q: Any, radarr: bool) -> dict[str, Any]:
     items = [i for i in arr.queue if include_unknown or (i.movie_id if radarr else i.episode_id)]
     items.sort(key=lambda i: i.id)
     start = max(0, (page - 1) * size)
+    shown, total = items[start : start + size], len(items)
+    if arr.queue_fault == "short_page" and (page > 1 or total <= size):
+        shown = []
+    elif arr.queue_fault in ("changes_once", "changes_always") and page > 1:
+        total += 1
+        if arr.queue_fault == "changes_once":
+            arr.queue_fault = None
     return {
         "page": page,
         "pageSize": size,
         "sortKey": "timeleft",
         "sortDirection": "descending",
-        "totalRecords": len(items),
-        "records": [queue_json(i, radarr) for i in items[start : start + size]],
+        "totalRecords": total,
+        "records": [queue_json(i, radarr) for i in shown],
     }
 
 

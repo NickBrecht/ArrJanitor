@@ -236,24 +236,57 @@ class ArrClientBase:
         raise NotImplementedError
 
     def fetch_queue_download_ids(self) -> frozenset[str]:
+        """Download ids of every queue record, proven complete against ``totalRecords``.
+
+        An id left out would stop protecting a download the arr still works on, so a short read is never returned.
+        The queue is live: when it changes between pages (another total, a record seen twice, fewer records than
+        announced) it is read once more from the start, then ProtocolError. Residual blind spot: one record gone
+        and one added between the same two page requests can look unchanged."""
         self._check_config()
+        problem = ""
+        for _ in range(2):
+            ids, problem = self._read_queue()
+            if not problem:
+                return frozenset(ids)
+            log.debug("%s: queue read incomplete (%s)", self.service, problem)
+        raise ProtocolError(f"{self.service}: could not read the whole queue ({problem})", service=self.service)
+
+    def _read_queue(self) -> tuple[set[str], str]:
+        """One pass over the queue: (download ids, "" or why the pass is not provably complete)."""
         ids: set[str] = set()
-        page = 1
-        while page <= MAX_PAGES:
+        seen: set[int] = set()
+        count = 0
+        first_total: int | None = None
+        for page in range(1, MAX_PAGES + 1):
             data = self._get_json(
                 f"{API}/queue",
                 params={"page": page, "pageSize": QUEUE_PAGE_SIZE, self.QUEUE_UNKNOWN_PARAM: "true"},
             )
             records, total = self._paged(data, "queue")
+            if first_total is None:
+                first_total = total
+            elif total != first_total:
+                return ids, "it changed while it was read"
+            page_ids: set[int] = set()
             for rec in records:
-                if isinstance(rec, dict):
-                    h = normalize_hash(rec.get("downloadId") if isinstance(rec.get("downloadId"), str) else None)
-                    if h:
-                        ids.add(h)
-            if not records or page * QUEUE_PAGE_SIZE >= total:
-                break
-            page += 1
-        return frozenset(ids)
+                download_id = rec.get("downloadId") if isinstance(rec, dict) else 0
+                if not (download_id is None or isinstance(download_id, str)):
+                    raise ProtocolError(f"{self.service}: unusable record in the queue", service=self.service)
+                h = normalize_hash(download_id)
+                if h:
+                    ids.add(h)
+                rid = to_int(rec.get("id"))
+                if rid is not None:
+                    page_ids.add(rid)
+            if page_ids & seen:
+                return ids, "it changed while it was read"
+            seen |= page_ids
+            count += len(records)
+            if count >= total:
+                return ids, ""
+            if not records:
+                return ids, f"{count} of {total} records"
+        return ids, "too many pages"
 
     def snapshot(self) -> ArrSnapshot:
         fetched_at = self._clock()

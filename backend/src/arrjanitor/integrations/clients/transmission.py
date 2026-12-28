@@ -21,12 +21,17 @@ from arrjanitor.contracts.models import (
     TorrentFiles,
     TorrentInfo,
     TorrentState,
+    TrackerReport,
+    TrackerState,
+    TrackerStatus,
     normalize_path,
+    tracker_host,
 )
+from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import BaseUrl, tag
-from .base import HASH_RE, AdapterBase, file_list
+from .base import HASH_RE, AdapterBase, bad_row, file_list, list_hash, require_fields
 
 log = logging.getLogger("arrjanitor.integrations.transmission")
 
@@ -46,6 +51,7 @@ FIELDS = [
     "uploadRatio",
     "uploadedEver",
     "trackers",
+    "trackerStats",
     "labels",
     "error",
 ]  # list_torrents: one torrent-get, never "files" (SPEC 4.4)
@@ -60,6 +66,7 @@ STATUS = {
     6: TorrentState.SEEDING,
 }
 LOCAL_ERROR = 3
+ANNOUNCING = 3  # announceState: an announce is running right now
 
 
 class TransmissionAdapter(AdapterBase):
@@ -134,8 +141,16 @@ class TransmissionAdapter(AdapterBase):
         return f"{version} (RPC {self._rpc_version})" if self._rpc_version else version
 
     def list_torrents(self) -> list[TorrentInfo]:
-        """Every torrent in one torrent-get; ``files``/``file_sizes`` stay None (see fetch_files)."""
-        return [self._parse(t) for t in self._torrent_get(FIELDS) if isinstance(t, dict) and t.get("hashString")]
+        """Every torrent in one torrent-get; ``files``/``file_sizes`` stay None (see fetch_files). Any unusable
+        row fails the whole listing."""
+        out = []
+        for i, t in enumerate(self._torrent_get(FIELDS), start=1):
+            if not isinstance(t, dict):
+                raise bad_row(self.service, i, "is not a torrent")
+            h = list_hash(t.get("hashString"), service=self.service, row=i)
+            require_fields(t, ("name", "downloadDir"), ("status", "sizeWhenDone"), service=self.service, h=h)
+            out.append(self._parse(t))
+        return out
 
     def fetch_files(self, hashes: Sequence[str]) -> dict[str, TorrentFiles]:
         """File lists for ``hashes``, ``file_chunk`` (<= 100) per torrent-get. Unknown hashes are omitted."""
@@ -148,6 +163,18 @@ class TransmissionAdapter(AdapterBase):
                 if h not in chunk:
                     continue
                 out[h] = file_list(t.get("files"), "name", "length", service=self.service, h=h)
+        return out
+
+    def fetch_trackers(self, hashes: Sequence[str]) -> dict[str, TrackerReport]:
+        """``trackerStats`` of ``hashes``, ``file_chunk`` (<= 100) per torrent-get. Unknown hashes are omitted."""
+        wanted = [h for h in ensure_hashes(hashes) if HASH_RE.fullmatch(h)]
+        out: dict[str, TrackerReport] = {}
+        for i in range(0, len(wanted), self.file_chunk):
+            chunk = wanted[i : i + self.file_chunk]
+            for t in self._torrent_get(["hashString", "trackerStats"], chunk):
+                h = str(t.get("hashString") or "").lower() if isinstance(t, dict) else ""
+                if h in chunk:
+                    out[h] = _tracker_report(t)
         return out
 
     def _torrent_get(self, fields: list[str], ids: list[str] | None = None) -> list[Any]:
@@ -172,6 +199,7 @@ class TransmissionAdapter(AdapterBase):
             size = to_int(t.get("totalSize")) or 0
         ratio = to_float(t.get("uploadRatio"))  # -1 = not available, -2 = infinite (nothing downloaded)
         labels = t.get("labels")
+        report = _tracker_report(t)
         return TorrentInfo(
             client_id=self.config.id,
             hash=h,
@@ -198,6 +226,8 @@ class TransmissionAdapter(AdapterBase):
             tags=tuple(str(x) for x in labels if str(x).strip()) if isinstance(labels, list) else (),
             files=None,
             file_sizes=None,
+            tracker_status=report.status,
+            tracker_count=report.count,
         )
 
     def _get_one(self, h: str, fields: list[str]) -> dict[str, Any]:
@@ -232,3 +262,35 @@ class TransmissionAdapter(AdapterBase):
         if tag in labels:
             return
         self._rpc_call("torrent-set", {"ids": [h], "labels": [*labels, tag]}, idempotent=False)
+
+
+def _tracker_report(t: dict[str, Any]) -> TrackerReport:
+    """One status per tracker. A backup tracker (``isBackup``) has not been asked: Transmission announces to one
+    tracker per tier and uses the others only when that one fails."""
+    stats = t.get("trackerStats")
+    if not isinstance(stats, list):
+        return TrackerReport((), None)
+    out = []
+    for s in stats:
+        if not isinstance(s, dict):
+            out.append(TrackerStatus(None, TrackerState.UNKNOWN))
+            continue
+        host = tracker_host(sanitize_tracker(s.get("announce")) or "")
+        message = ""
+        if s.get("isBackup") is True:
+            state = TrackerState.NOT_CONTACTED
+        elif s.get("hasAnnounced") is not True:
+            state = (
+                TrackerState.UPDATING if to_int(s.get("announceState")) == ANNOUNCING else TrackerState.NOT_CONTACTED
+            )
+        elif s.get("lastAnnounceSucceeded") is True:
+            state = TrackerState.WORKING  # the result is "Success" or the tracker's warning
+            message = (
+                ""
+                if s.get("lastAnnounceResult") == "Success"
+                else sanitize_tracker_message(s.get("lastAnnounceResult"))
+            )
+        else:
+            state, message = TrackerState.ERROR, sanitize_tracker_message(s.get("lastAnnounceResult"))
+        out.append(TrackerStatus(host, state, message))
+    return TrackerReport(tuple(out), len(stats))

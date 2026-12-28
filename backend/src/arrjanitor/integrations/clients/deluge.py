@@ -1,9 +1,9 @@
 """Deluge 2.x Web UI JSON-RPC adapter (POST <base>/json, ``_session_id`` cookie).
 
-Flow: auth.login(password) -> web.connected -> (web.get_hosts + web.get_host_status + web.connect) ->
-daemon.get_version. Remote methods (core.*, daemon.*, label.*) only exist while the web UI is connected to
-a daemon; before that Deluge answers "Unknown method" (error code 2). "Not authenticated" is code 1 and
-triggers one re-login.
+Flow: auth.login(password) -> web.connected -> (web.get_hosts + web.get_host_status + web.connect, only with
+exactly one configured host) -> daemon.get_version. Remote methods (core.*, daemon.*, label.*) only exist while the
+web UI is connected to a daemon; before that Deluge answers "Unknown method" (error code 2). "Not authenticated"
+is code 1 and triggers one re-login.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Any
 from arrjanitor.contracts.download_client import ensure_hashes
 from arrjanitor.contracts.errors import (
     AuthenticationError,
+    IntegrationError,
     ProtocolError,
     ServiceUnreachableError,
     TorrentNotFoundError,
@@ -25,12 +26,17 @@ from arrjanitor.contracts.models import (
     TorrentFiles,
     TorrentInfo,
     TorrentState,
+    TrackerReport,
+    TrackerState,
+    TrackerStatus,
     normalize_path,
+    tracker_host,
 )
+from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase, file_list
+from .base import HASH_RE, AdapterBase, bad_row, file_list, list_hash, require_fields
 
 log = logging.getLogger("arrjanitor.integrations.deluge")
 
@@ -55,6 +61,7 @@ LIST_KEYS = [
     "total_uploaded",
     "label",
     "trackers",
+    "tracker_status",
 ]
 FILE_CHUNK = 100  # hashes per core.get_torrents_status({"id": [...]}, ["files"]) in fetch_files
 
@@ -143,6 +150,13 @@ class DelugeAdapter(AdapterBase):
                 f"{self.service}: the Web UI has no daemon configured: add one in its Connection Manager",
                 service=self.service,
             )
+        if len(hosts) > 1:
+            # Picking one could read (and act on) the wrong daemon: the user decides.
+            raise ServiceUnreachableError(
+                f"{self.service}: the Web UI is not connected to a daemon and has {len(hosts)} configured: open its "
+                "Connection Manager and connect the right one (ArrJanitor does not choose between them)",
+                service=self.service,
+            )
         tried = 0
         for host in hosts:
             if not isinstance(host, list | tuple) or not host:
@@ -161,9 +175,9 @@ class DelugeAdapter(AdapterBase):
                 self._daemon_ready = True
                 return
         raise ServiceUnreachableError(
-            f"{self.service}: the Web UI is not connected to a daemon and none of {len(hosts)} host(s) "
-            f"{'accepted the connection' if tried else 'is online'}: is deluged running? Connect it once in the "
-            "Web UI's Connection Manager",
+            f"{self.service}: the Web UI is not connected to a daemon and its only configured host "
+            f"{'did not accept the connection' if tried else 'is not online'}: is deluged running? "
+            "Connect it once in the Web UI's Connection Manager",
             service=self.service,
         )
 
@@ -219,6 +233,27 @@ class DelugeAdapter(AdapterBase):
             raise ProtocolError(f"{self.service}: Deluge {version} is not supported (need 2.x)", service=self.service)
         return version or "unknown"
 
+    def daemon_identity(self) -> str | None:
+        """``host:port`` of the daemon the Web UI is connected to now, as named in its Connection Manager, or None
+        when the Web UI cannot tell. Compare it between scans: a different value means another daemon.
+
+        ``web.connected`` is only a boolean. ``web.get_host_status`` answers "Connected" for the current host, but
+        Deluge compares the resolved IP with the configured host name, so a host entered by name is reported as
+        merely "Online" and the result is None (unknown, never a guess). Costs 1 + (number of hosts) requests; the
+        Web UI contacts every host that is not the current one, so the first failing answer ends the search."""
+        self._call("daemon.get_version")  # logs in and connects if needed
+        try:
+            hosts = self._raw("web.get_hosts", [], idempotent=True)
+            for host in hosts if isinstance(hosts, list) else []:
+                if not isinstance(host, list | tuple) or len(host) < 3:
+                    continue
+                status = self._raw("web.get_host_status", [host[0]], idempotent=False)
+                if isinstance(status, list | tuple) and len(status) > 1 and str(status[1]).lower() == "connected":
+                    return f"{host[1]}:{host[2]}"
+        except (_RpcError, IntegrationError) as exc:
+            log.debug("%s: daemon identity not available (%s)", self.service, type(exc).__name__)
+        return None
+
     def connection_notes(self) -> list[str]:
         if "label" in self.plugins():
             return []
@@ -234,11 +269,19 @@ class DelugeAdapter(AdapterBase):
         return self._plugins
 
     def list_torrents(self) -> list[TorrentInfo]:
-        """Every torrent in one RPC call; ``files``/``file_sizes`` stay None (see fetch_files)."""
+        """Every torrent in one RPC call; ``files``/``file_sizes`` stay None (see fetch_files). Any unusable row
+        fails the whole listing."""
         result = self._call("core.get_torrents_status", {}, LIST_KEYS)
         if not isinstance(result, dict):
             raise ProtocolError(f"{self.service}: unexpected torrent list", service=self.service)
-        return [self._parse(str(h), st) for h, st in result.items() if isinstance(st, dict)]
+        out = []
+        for i, (key, st) in enumerate(result.items(), start=1):
+            h = list_hash(key, service=self.service, row=i)
+            if not isinstance(st, dict):
+                raise bad_row(self.service, i, "is not a torrent")
+            require_fields(st, ("name", "save_path", "state"), ("total_wanted",), service=self.service, h=h)
+            out.append(self._parse(h, st))
+        return out
 
     def fetch_files(self, hashes: Sequence[str]) -> dict[str, TorrentFiles]:
         """File lists for ``hashes``, ``file_chunk`` (<= 100) torrents per RPC call. Unknown hashes are omitted;
@@ -258,6 +301,24 @@ class DelugeAdapter(AdapterBase):
                 out[h] = file_list(files, "path", "size", service=self.service, h=h)
         return out
 
+    def fetch_trackers(self, hashes: Sequence[str]) -> dict[str, TrackerReport]:
+        """Latest announce result and tracker count of ``hashes`` (see ``_tracker_report``)."""
+        wanted = [h for h in ensure_hashes(hashes) if HASH_RE.fullmatch(h)]
+        out: dict[str, TrackerReport] = {}
+        for i in range(0, len(wanted), self.file_chunk):
+            chunk = wanted[i : i + self.file_chunk]
+            result = self._call("core.get_torrents_status", {"id": chunk}, ["trackers", "tracker_status"])
+            if not isinstance(result, dict):
+                raise ProtocolError(f"{self.service}: unexpected tracker response", service=self.service)
+            for h, st in result.items():
+                h = str(h).lower()
+                if h not in chunk:
+                    continue
+                if not isinstance(st, dict):
+                    raise ProtocolError(f"{self.service}: unexpected tracker answer for {h}", service=self.service)
+                out[h] = _tracker_report(st)
+        return out
+
     def _parse(self, torrent_hash: str, st: dict[str, Any]) -> TorrentInfo:
         name = str(st.get("name") or torrent_hash)
         save_path = normalize_path(str(st.get("save_path") or "")) or ""
@@ -270,6 +331,7 @@ class DelugeAdapter(AdapterBase):
             size = to_int(st.get("total_size")) or 0
         ratio = to_float(st.get("ratio"))
         trackers = _trackers(st)
+        report = _tracker_report(st)
         label = st.get("label")
         return TorrentInfo(
             client_id=self.config.id,
@@ -291,6 +353,8 @@ class DelugeAdapter(AdapterBase):
             tags=(),
             files=None,
             file_sizes=None,
+            tracker_status=report.status,
+            tracker_count=report.count,
         )
 
     def _require(self, h: str) -> None:
@@ -327,6 +391,34 @@ class DelugeAdapter(AdapterBase):
                 if "exists" not in str(exc).lower():
                     raise
         self._call("label.set_torrent", h, label, idempotent=False)
+
+
+def _tracker_report(st: dict[str, Any]) -> TrackerReport:
+    """Deluge keeps ONE text per torrent: the latest announce result of whichever tracker answered last. It is blank
+    until the first announce after a daemon start. The host is known only when the torrent has a single tracker."""
+    trackers = st.get("trackers")
+    count = len(trackers) if isinstance(trackers, list) else None
+    raw = st.get("tracker_status")
+    if count == 0 or not isinstance(raw, str):
+        return TrackerReport((), count)
+    host = None
+    if count == 1 and isinstance(trackers[0], dict):
+        host = tracker_host(sanitize_tracker(trackers[0].get("url")) or "")
+    text = raw.strip()
+    message = ""
+    if not text:
+        state = TrackerState.NOT_CONTACTED
+    elif text == "Announce OK":
+        state = TrackerState.WORKING
+    elif text == "Announce Sent":
+        state = TrackerState.UPDATING
+    elif text.startswith("Warning:"):  # sent along with a successful answer
+        state, message = TrackerState.WORKING, text.removeprefix("Warning:")
+    elif text.startswith("Error:"):
+        state, message = TrackerState.ERROR, text.removeprefix("Error:")
+    else:
+        state, message = TrackerState.UNKNOWN, text
+    return TrackerReport((TrackerStatus(host, state, sanitize_tracker_message(message)),), count)
 
 
 def _trackers(st: dict[str, Any]) -> tuple[str, ...]:

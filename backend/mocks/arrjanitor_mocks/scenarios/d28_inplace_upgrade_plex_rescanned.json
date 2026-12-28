@@ -162,7 +162,8 @@
      }
     }
    ],
-   "queue": []
+   "queue": [],
+   "queue_fault": null
   },
   "sonarr": {
    "kind": "sonarr",
@@ -337,7 +338,8 @@
      }
     }
    ],
-   "queue": []
+   "queue": [],
+   "queue_fault": null
   }
  },
  "clients": {
@@ -371,7 +373,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "944e824b484be93dc6a72ac1271bb669c4d61620",
@@ -397,7 +401,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "7ebcd6c38a720df3f92cf6c23f8b744344d80d76",
@@ -423,7 +429,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "fb8b5e5ebe37a50c77a54144dc4912ae2c589e62",
@@ -449,7 +457,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     }
    ],
    "daemon_connected": false,
@@ -461,6 +471,21 @@
    ],
    "labels": [],
    "max_heavy_torrents": null,
+   "hosts": [
+    {
+     "id": "c4f1d2e3b4a5968778695a4b3c2d1e0f",
+     "host": "127.0.0.1",
+     "port": 58846,
+     "online": true
+    }
+   ],
+   "connected_host": null,
+   "list_fault": null,
+   "load_steps": [],
+   "late_torrents": [],
+   "listings": 0,
+   "ignore_removals": false,
+   "login_204": false,
    "webapi_version": "2.11.2",
    "sync_trackers": true,
    "rpc_version": 17,

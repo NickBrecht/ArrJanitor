@@ -25,6 +25,31 @@ HASH_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 log = logging.getLogger(__name__)
 
 
+def list_hash(value: Any, *, service: str, row: int) -> str:
+    """The info-hash of listing row ``row`` (1-based). A row that cannot be read fails the WHOLE listing: a torrent
+    silently left out would stop protecting the data it shares."""
+    h = value.strip().lower() if isinstance(value, str) else ""
+    if not HASH_RE.fullmatch(h):
+        raise bad_row(service, row, "has no valid info-hash")
+    return h
+
+
+def require_fields(row_data: dict[str, Any], text: tuple[str, ...], number: tuple[str, ...], *, service: str, h: str):  # noqa: ANN201
+    """Fields every real client sends and the safety rules depend on (name, save path, state, size): a row without
+    them is part of a partial reply, so the whole listing fails."""
+    for key in text:
+        if not isinstance(row_data.get(key), str) or not row_data[key].strip():
+            raise ProtocolError(f"{service}: torrent {h} came without '{key}': torrent list unusable", service=service)
+    for key in number:
+        v = row_data.get(key)
+        if isinstance(v, bool) or not isinstance(v, int | float):
+            raise ProtocolError(f"{service}: torrent {h} came without '{key}': torrent list unusable", service=service)
+
+
+def bad_row(service: str, row: int, what: str) -> ProtocolError:
+    return ProtocolError(f"{service}: entry {row} of the torrent list {what}: torrent list unusable", service=service)
+
+
 def file_list(raw: Any, name_key: str, size_key: str, *, service: str, h: str) -> TorrentFiles:
     """A torrent's file list as the client reports it: paths relative to the save path (top folder included for
     multi-file torrents, just the file name for single-file ones; separators unified to "/"), and each file's exact

@@ -14,11 +14,11 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from .clients_common import DELUGE_LABEL_RE, epoch, faulty_files, host_of, new_session
+from .clients_common import DELUGE_LABEL_RE, epoch, faulty_files, faulty_rows, host_of, new_session
 from .hub import MockHub, generic_fault_response, install_control, late_response, strip_url_base
-from .world import ClientState, Torrent
+from .world import ClientState, DaemonHost, Torrent
 
-HOST_ID = "c4f1d2e3b4a5968778695a4b3c2d1e0f"
+HOST_ID = "c4f1d2e3b4a5968778695a4b3c2d1e0f"  # the default world's only Connection Manager entry
 STATE_NAMES = {
     "seeding": "Seeding",
     "downloading": "Downloading",
@@ -84,7 +84,7 @@ def torrent_status(t: Torrent, keys: list[str], label_plugin: bool) -> dict[str,
             for i, u in enumerate(t.trackers)
         ],
         "tracker_host": host_of(t.trackers[0]) if t.trackers else "",
-        "tracker_status": "Announce OK",
+        "tracker_status": t.tracker_status,
         "paused": t.state == "paused",
         "total_seeds": 12,
         "files": faulty_files(t, files, "path", "size"),
@@ -166,6 +166,16 @@ def create_deluge_app(hub: MockHub, name: str, *, url_base: str = "") -> FastAPI
     return app
 
 
+def _host(c: ClientState, params: list[Any]) -> DaemonHost | None:
+    return next((x for x in c.hosts if params and x.id == params[0]), None)
+
+
+def _current_host(c: ClientState) -> DaemonHost | None:
+    if not c.daemon_connected or not c.hosts:
+        return None
+    return next((x for x in c.hosts if x.id == c.connected_host), c.hosts[0])
+
+
 def dispatch(
     hub: MockHub,
     name: str,
@@ -195,15 +205,17 @@ def dispatch(
     if method == "web.connected":
         return c.daemon_connected
     if method == "web.get_hosts":
-        return [[HOST_ID, "127.0.0.1", 58846, "localclient"]]
+        return [[x.id, x.host, x.port, "localclient"] for x in c.hosts]
     if method == "web.get_host_status":
-        if not params or params[0] != HOST_ID:
-            raise RpcError(3, "Exception: Host not found")
-        return [HOST_ID, "Connected" if c.daemon_connected else "Online", c.version]
+        host = _host(c, params)
+        if host is None or not host.online:
+            return [params[0] if params else "", "Offline", ""]
+        return [host.id, "Connected" if host is _current_host(c) else "Online", c.version]
     if method == "web.connect":
-        if not params or params[0] != HOST_ID:
-            raise RpcError(3, "Exception: Host not found")
-        c.daemon_connected = True
+        host = _host(c, params)
+        if host is None or not host.online:
+            return None  # the real Web UI logs the failure and answers null
+        c.daemon_connected, c.connected_host = True, host.id
         return ["core.get_torrents_status", "core.remove_torrent", "daemon.get_version"]
     if method == "web.disconnect":
         c.daemon_connected = False
@@ -219,7 +231,8 @@ def dispatch(
         flt = params[0] if params and isinstance(params[0], dict) else {}
         keys = params[1] if len(params) > 1 and isinstance(params[1], list) else []
         out = {}
-        for t in c.torrents:
+        full_listing = not flt
+        for t in c.listing() if full_listing else c.torrents:
             ids = flt.get("id")
             if ids is not None and t.hash not in ([ids] if isinstance(ids, str) else ids):
                 continue
@@ -230,6 +243,10 @@ def dispatch(
         if c.max_heavy_torrents is not None and heavy and len(out) > c.max_heavy_torrents:
             # what an overloaded daemon looks like through the web UI: the call fails after a long wait
             raise RpcError(3, "Exception: Timed out waiting for the daemon")
+        if full_listing and out and c.list_fault is not None:
+            last = next(reversed(out))
+            row = out.pop(last)
+            out["" if c.list_fault == "missing_hash" else last] = faulty_rows(c, [row], None, "save_path")[0]
         return out
     if method == "core.get_torrent_status":
         t = c.torrent(str(params[0])) if params else None

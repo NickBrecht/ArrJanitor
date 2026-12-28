@@ -1082,7 +1082,8 @@
      "size": 1000000000,
      "sizeleft": 500000000
     }
-   ]
+   ],
+   "queue_fault": null
   },
   "sonarr": {
    "kind": "sonarr",
@@ -2917,7 +2918,8 @@
      }
     }
    ],
-   "queue": []
+   "queue": [],
+   "queue_fault": null
   }
  },
  "clients": {
@@ -2951,7 +2953,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "79b83aa169f01e0b710f10998caf9f2b5dd0826d",
@@ -2977,7 +2981,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "3292d93b61e5b092bd6bd772a656d9ad782bdf9c",
@@ -3003,7 +3009,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "2b8769b7675dafeccbe900b7e5aaf742ce2c0a4c",
@@ -3029,7 +3037,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "e1fe480fc8ce7659d5e31d4817d2d288d04b3a02",
@@ -3055,7 +3065,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "f21b910d21f635dbf56092be8a18c94e6702009c",
@@ -3081,7 +3093,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "366c93764c37c2ccebbfce542c00f2cbd93ec6dd",
@@ -3107,7 +3121,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "cff9700994e6a4b81232c8061abb4cbce1607c5b",
@@ -3133,7 +3149,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "143ae37457f66d8069c028da285185bc53d1e4e3",
@@ -3159,7 +3177,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "1c2002e5b43943f6232cf139e677682b4bf71abe",
@@ -3185,7 +3205,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "ff920e63e96380e2b720549b47932df89562f17a",
@@ -3211,7 +3233,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "f1a8891354f22a2c650b6719d8ad2afdee746742",
@@ -3237,7 +3261,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "afa1c84729f74914a98a96bcaf2dff3b107b1fd4",
@@ -3263,7 +3289,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "790c397aba481f2355eb004d696d4a4bda2ffe94",
@@ -3289,7 +3317,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "524879fe2a9b78a3111c2d043df777e3d96edc07",
@@ -3315,7 +3345,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "1a13055edbffaa21088415d7097fa2c9fcc8f00d",
@@ -3341,7 +3373,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "cb185c60bff2b8e0f805173a5cbb7ea8b0a51cab",
@@ -3367,7 +3401,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "d9ab77fccc1ee4e959c34f803862e8618257b67e",
@@ -3413,7 +3449,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "1ef80eeb7ee8829d982f1f04075d29a9a6b750b8",
@@ -3439,7 +3477,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "1415a908d9d3197312676bb6534a7e45c92f282a",
@@ -3465,7 +3505,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "5e161a5782ded1c3aa9bf7cff42b8619af535fd1",
@@ -3491,7 +3533,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "c0fb4799787635f697c4e0ffad5ef80d89da1305",
@@ -3517,7 +3561,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "111768043a4c24f3abbf93636f9d7f985d28ccb0",
@@ -3543,7 +3589,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "f6f4ef15531966849ec4f60d3a3cbfedc968b712",
@@ -3581,7 +3629,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "62df964c6ecbc037303fe11cab1d3d6db4fee336",
@@ -3619,7 +3669,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "594d2e35a42343137c7f99d91a77897cdf32e6d3",
@@ -3645,7 +3697,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "38efa84b2be9cf340740223cdf38609b2cb6292f",
@@ -3671,7 +3725,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     }
    ],
    "daemon_connected": false,
@@ -3688,6 +3744,21 @@
     "tv-sonarr"
    ],
    "max_heavy_torrents": null,
+   "hosts": [
+    {
+     "id": "c4f1d2e3b4a5968778695a4b3c2d1e0f",
+     "host": "127.0.0.1",
+     "port": 58846,
+     "online": true
+    }
+   ],
+   "connected_host": null,
+   "list_fault": null,
+   "load_steps": [],
+   "late_torrents": [],
+   "listings": 0,
+   "ignore_removals": false,
+   "login_204": false,
    "webapi_version": "2.11.2",
    "sync_trackers": true,
    "rpc_version": 17,
@@ -3726,7 +3797,9 @@
      ],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     }
    ],
    "daemon_connected": false,
@@ -3738,6 +3811,21 @@
    ],
    "labels": [],
    "max_heavy_torrents": null,
+   "hosts": [
+    {
+     "id": "c4f1d2e3b4a5968778695a4b3c2d1e0f",
+     "host": "127.0.0.1",
+     "port": 58846,
+     "online": true
+    }
+   ],
+   "connected_host": null,
+   "list_fault": null,
+   "load_steps": [],
+   "late_torrents": [],
+   "listings": 0,
+   "ignore_removals": false,
+   "login_204": false,
    "webapi_version": "2.11.2",
    "sync_trackers": true,
    "rpc_version": 17,
@@ -3776,7 +3864,9 @@
      ],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     }
    ],
    "daemon_connected": false,
@@ -3788,6 +3878,21 @@
    ],
    "labels": [],
    "max_heavy_torrents": null,
+   "hosts": [
+    {
+     "id": "c4f1d2e3b4a5968778695a4b3c2d1e0f",
+     "host": "127.0.0.1",
+     "port": 58846,
+     "online": true
+    }
+   ],
+   "connected_host": null,
+   "list_fault": null,
+   "load_steps": [],
+   "late_torrents": [],
+   "listings": 0,
+   "ignore_removals": false,
+   "login_204": false,
    "webapi_version": "2.11.2",
    "sync_trackers": true,
    "rpc_version": 17,

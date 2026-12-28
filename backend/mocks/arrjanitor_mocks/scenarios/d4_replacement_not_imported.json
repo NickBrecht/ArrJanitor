@@ -383,7 +383,8 @@
      "size": 1000000000,
      "sizeleft": 500000000
     }
-   ]
+   ],
+   "queue_fault": null
   }
  },
  "clients": {
@@ -417,7 +418,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "00edbdddb1aced5c730242df3124ca73a76ce016",
@@ -443,7 +446,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "a85f30d4ea2f2ddae74788fc4e804e22733a13c8",
@@ -469,7 +474,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "83621127c2266cb7284021684fe8edf7318c8a9a",
@@ -495,7 +502,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "36a606d48276fde5df563d82dcbe8eb03f70634e",
@@ -521,7 +530,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     },
     {
      "hash": "8ee44ec64674e8f53824fdcff7e9a005011f87a9",
@@ -547,7 +558,9 @@
      "tags": [],
      "error": false,
      "file_fault": null,
-     "file_fault_index": 0
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
     }
    ],
    "daemon_connected": false,
@@ -561,6 +574,21 @@
     "radarr"
    ],
    "max_heavy_torrents": null,
+   "hosts": [
+    {
+     "id": "c4f1d2e3b4a5968778695a4b3c2d1e0f",
+     "host": "127.0.0.1",
+     "port": 58846,
+     "online": true
+    }
+   ],
+   "connected_host": null,
+   "list_fault": null,
+   "load_steps": [],
+   "late_torrents": [],
+   "listings": 0,
+   "ignore_removals": false,
+   "login_204": false,
    "webapi_version": "2.11.2",
    "sync_trackers": true,
    "rpc_version": 17,

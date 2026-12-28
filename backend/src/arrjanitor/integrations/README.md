@@ -31,8 +31,14 @@ documentation and not yet seen in a real response.
   history; ArrJanitor sees it through the series statistics (file count/size) or the 6-hour full refresh.
 
 ### Deluge
-- Web UI JSON-RPC (`/json`, port 8112). The Web UI must be connected to a daemon; ArrJanitor connects it to the first
-  online host if needed.
+- Web UI JSON-RPC (`/json`, port 8112). The Web UI must be connected to a daemon; when it is
+  disconnected, ArrJanitor connects it only if exactly one daemon is configured. With several it refuses and asks you
+  to connect the right one in the Connection Manager.
+- **Tracker messages**: part of the listing. Deluge keeps one text per torrent, the latest announce result of whichever
+  tracker answered last; the host is known only when the torrent has one tracker. Blank after a daemon restart until
+  the first announce.
+- After a daemon restart Deluge adds its torrents one by one, and its API has no "still loading" sign: a listing
+  taken meanwhile is short but looks normal.
 - **Listing**: one `core.get_torrents_status` call; file lists only on demand, at most 100 torrents per call.
 - **Writes**: `core.remove_torrent(hash, delete_data)`, `core.pause_torrent(hash)`, labels via the **Label plugin**
   (`label.add` if missing, then `label.set_torrent`). Without the plugin, tag/label actions fail (Test says so).
@@ -40,9 +46,12 @@ documentation and not yet seen in a real response.
 - Labels must be lowercase `a-z 0-9 _ -`.
 
 ### qBittorrent
-- Web API v2 (`/api/v2`, port 8080), cookie login.
+- Web API v2 (`/api/v2`, port 8080), cookie login (5.2+: empty 204 answer on success, 401 on failure).
 - **Listing**: one `/sync/maindata` request (torrents + tracker map). Older builds without the tracker map: one
   `/torrents/trackers` request per torrent (logged as a warning).
+- **Tracker messages**: one `/torrents/trackers` request **per torrent**. From Web API 2.11.7 the listing flags torrents
+  with a tracker error, so only those need it; older versions give no hint (their `tracker` field is the last tracker
+  that ever worked, not one that works now), so every torrent has to be asked.
 - **File lists**: one `/torrents/files` request **per torrent** (qBittorrent has no bulk endpoint). The runner asks
   only for the few torrents it needs.
 - **Writes**: `/torrents/delete` (deleteFiles), `/torrents/stop` (5.x) or `/torrents/pause` (4.x, detected),
@@ -52,6 +61,7 @@ documentation and not yet seen in a real response.
 ### Transmission
 - RPC at `<web address>/transmission/rpc` (port 9091), with the 409 session-id handshake; optional basic auth.
 - **Listing**: one `torrent-get`; file lists on demand, at most 100 torrents per call.
+- **Tracker messages**: `trackerStats` in the listing, one state per tracker. Backup trackers have not been asked.
 - **Writes**: `torrent-remove` (delete-local-data), `torrent-stop`, labels via `torrent-set` (read, append, write;
   RPC 16+ only). Transmission has no categories.
 - **Transmission 4.1+ builds that accept only JSON-RPC 2.0** are reported clearly by Test and are not supported yet.
@@ -72,6 +82,11 @@ documentation and not yet seen in a real response.
 - Writes act on exactly one torrent: the hash must be 40 or 64 hex characters (so client wildcards such as `all`,
   `a|b` or `recently-active` can never reach the client), the torrent must exist (otherwise "not found", nothing
   written), and a write is retried only when the request never reached the client.
+- Torrent lists and the Sonarr/Radarr queue are complete or an error. One unreadable torrent row (not an object, no
+  info-hash, name, save path or size), a partial qBittorrent update, or a queue that ends before its own
+  `totalRecords` fails the read (the queue is read once more first, because it may change meanwhile).
+- Tracker messages lose URLs, addresses, passkeys and long tokens inside the adapter; the raw text is never logged,
+  raised or returned. What a message means is not decided here.
 - File lists (all three clients): each file's path relative to the save path (top folder included for multi-file
   torrents, only the file name for single-file torrents, `\` turned into `/`) and its **exact size in bytes**, as
   the client reports it (Deluge `files[].size`, qBittorrent `/torrents/files` `size`, Transmission `files[].length`;
@@ -103,7 +118,10 @@ Read the message first: it names the problem and the setting to check. By messag
 | **Label plugin is not enabled** (Deluge, Test still passes) | Preferences > Plugins > Label, if you use tag/label actions. |
 | **username or password rejected** (qBittorrent) | Tools > Options > Web UI > Authentication. |
 | **banned this IP** (qBittorrent) | Too many failed logins: wait for the ban or restart qBittorrent, then fix the password. |
-| **login rejected (HTTP 401) without a qBittorrent answer** | Not the qBittorrent Web UI address, or (behind a reverse proxy) Host header validation / CSRF protection; adjust them in Options > Web UI. |
+| **login rejected (HTTP 401)** (qBittorrent) | 5.2+ answers this for a wrong username or password; behind a reverse proxy also for Host header validation / CSRF protection (Options > Web UI). |
+| **has N configured** (Deluge) | The Web UI knows several daemons and is connected to none: connect the right one in its Connection Manager. |
+| **torrent list unusable** | The client sent a row ArrJanitor cannot read; nothing is acted on. Check that torrent in the client. |
+| **could not read the whole queue** (Sonarr/Radarr) | The queue kept changing or ended early; the next scan tries again. |
 | **rpc-username / rpc-password** (Transmission) | Credentials in Transmission's `settings.json` (or the GUI's remote access settings). |
 | **rpc-whitelist** (Transmission) | Add ArrJanitor's IP to `rpc-whitelist` or turn off `rpc-whitelist-enabled`. |
 | **only accepts JSON-RPC 2.0** (Transmission) | Not supported yet; re-enable the legacy RPC if your build allows it. |

@@ -1,0 +1,386 @@
+{
+ "anchor": "2026-12-01T12:00:00Z",
+ "cursor": "2026-11-11T13:00:00Z",
+ "instances": {
+  "radarr": {
+   "kind": "radarr",
+   "api_key": "mock-radarr-key",
+   "version": "7.0.3.9950",
+   "series": [],
+   "episodes": [],
+   "movies": [
+    {
+     "id": 100,
+     "title": "Amber Coast",
+     "year": 2019,
+     "path": "/media/movies/Amber Coast (2019)",
+     "file_id": 5001
+    }
+   ],
+   "files": [
+    {
+     "id": 5001,
+     "path": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+     "size": 48318382080,
+     "date_added": "2026-11-11T13:00:00Z",
+     "quality": "Remux-2160p",
+     "release_group": "GRPB",
+     "scene_name": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "series_id": null,
+     "season": null,
+     "movie_id": 100
+    }
+   ],
+   "history": [
+    {
+     "id": 1000,
+     "event_type": "grabbed",
+     "date": "2026-10-02T12:00:00Z",
+     "source_title": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "085DBCECE02CCE25D17F460641B3641F4B558457",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPA",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-10-02T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "4812345678",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-085dbcece02cce25d17f460641b3641f4b558457",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "085DBCECE02CCE25D17F460641B3641F4B558457",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1001,
+     "event_type": "downloadFolderImported",
+     "date": "2026-10-02T13:00:00Z",
+     "source_title": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "download_id": "085DBCECE02CCE25D17F460641B3641F4B558457",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "fileId": "5000",
+      "droppedPath": "/downloads/complete/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "importedPath": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPA",
+      "customFormatScore": "0",
+      "size": "4812345678",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1002,
+     "event_type": "grabbed",
+     "date": "2026-11-11T12:00:00Z",
+     "source_title": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "D0BD5BFD689D40DD7A35371F0A70AA96050346B4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "indexer": "MockIndexer (Prowlarr)",
+      "nzbInfoUrl": "https://indexer.example.org/details/1",
+      "releaseGroup": "GRPB",
+      "age": "0",
+      "ageHours": "1.5",
+      "ageMinutes": "90",
+      "publishedDate": "2026-11-11T11:00:00Z",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "size": "48318382080",
+      "downloadUrl": "https://indexer.example.org/download/1",
+      "guid": "mock-d0bd5bfd689d40dd7a35371f0a70aa96050346b4",
+      "protocol": "2",
+      "customFormatScore": "0",
+      "releaseSource": "Rss",
+      "indexerFlags": "0",
+      "torrentInfoHash": "D0BD5BFD689D40DD7A35371F0A70AA96050346B4",
+      "tmdbId": "1",
+      "imdbId": "tt0000001",
+      "movieMatchType": "Id",
+      "indexerId": "1"
+     }
+    },
+    {
+     "id": 1003,
+     "event_type": "movieFileDeleted",
+     "date": "2026-11-11T12:59:59Z",
+     "source_title": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv.mkv",
+     "download_id": null,
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "WEBDL-1080p",
+     "data": {
+      "reason": "Upgrade",
+      "releaseGroup": "GRPA",
+      "size": "4812345678",
+      "indexerFlags": "0"
+     }
+    },
+    {
+     "id": 1004,
+     "event_type": "downloadFolderImported",
+     "date": "2026-11-11T13:00:00Z",
+     "source_title": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "download_id": "D0BD5BFD689D40DD7A35371F0A70AA96050346B4",
+     "episode_id": null,
+     "series_id": null,
+     "movie_id": 100,
+     "quality": "Remux-2160p",
+     "data": {
+      "fileId": "5001",
+      "droppedPath": "/downloads/complete/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "importedPath": "/media/movies/Amber Coast (2019)/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+      "downloadClient": "Deluge",
+      "downloadClientName": "Deluge",
+      "releaseGroup": "GRPB",
+      "customFormatScore": "0",
+      "size": "48318382080",
+      "indexerFlags": "0"
+     }
+    }
+   ],
+   "queue": [],
+   "queue_fault": null
+  }
+ },
+ "clients": {
+  "deluge": {
+   "kind": "deluge",
+   "username": null,
+   "password": "mock-deluge",
+   "version": "2.1.1",
+   "torrents": [
+    {
+     "hash": "085dbcece02cce25d17f460641b3641f4b558457",
+     "name": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Amber.Coast.2019.1080p.WEB-DL.DDP5.1.H.264-GRPA.mkv",
+       "size": 4812345678
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-10-02T12:00:00Z",
+     "completed_at": "2026-10-02T12:05:00Z",
+     "seeding_time_s": 5183700,
+     "ratio": 1.3,
+     "uploaded": 6256049381,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
+    },
+    {
+     "hash": "d0bd5bfd689d40dd7a35371f0a70aa96050346b4",
+     "name": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB/Amber.Coast.2019.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-GRPB.mkv",
+       "size": 48318382080
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-11-11T12:00:00Z",
+     "completed_at": "2026-11-11T12:05:00Z",
+     "seeding_time_s": 1727700,
+     "ratio": 0.2,
+     "uploaded": 9663676416,
+     "trackers": [
+      "https://tracker-a.example.org/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "radarr",
+     "tags": [],
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
+    },
+    {
+     "hash": "408752fd18a09219b018880898fea139b20bb121",
+     "name": "Open.Dataset.01.tar",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Open.Dataset.01.tar/Open.Dataset.01.tar.mkv",
+       "size": 1000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-02T12:00:00Z",
+     "completed_at": "2026-09-02T12:05:00Z",
+     "seeding_time_s": 7775700,
+     "ratio": 1.5,
+     "uploaded": 1500000000,
+     "trackers": [
+      "https://tracker-c.example.com/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "manual",
+     "tags": [],
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
+    },
+    {
+     "hash": "f4305e866ca63ceef72c3dfff801ce1dd1b4d14e",
+     "name": "Open.Dataset.02.tar",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Open.Dataset.02.tar/Open.Dataset.02.tar.mkv",
+       "size": 2000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-02T12:00:00Z",
+     "completed_at": "2026-09-02T12:05:00Z",
+     "seeding_time_s": 7775700,
+     "ratio": 1.5,
+     "uploaded": 3000000000,
+     "trackers": [
+      "https://tracker-c.example.com/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "manual",
+     "tags": [],
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
+    },
+    {
+     "hash": "d771b3f4f7c524273e28068d8091045452326abe",
+     "name": "Open.Dataset.03.tar",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Open.Dataset.03.tar/Open.Dataset.03.tar.mkv",
+       "size": 3000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-02T12:00:00Z",
+     "completed_at": "2026-09-02T12:05:00Z",
+     "seeding_time_s": 7775700,
+     "ratio": 1.5,
+     "uploaded": 4500000000,
+     "trackers": [
+      "https://tracker-c.example.com/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "manual",
+     "tags": [],
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
+    },
+    {
+     "hash": "3d422d702cfa26214a1c294c6ef727a688b08c49",
+     "name": "Open.Dataset.04.tar",
+     "save_path": "/downloads/complete",
+     "files": [
+      {
+       "path": "Open.Dataset.04.tar/Open.Dataset.04.tar.mkv",
+       "size": 4000000000
+      }
+     ],
+     "state": "seeding",
+     "progress": 1.0,
+     "added_at": "2026-09-02T12:00:00Z",
+     "completed_at": "2026-09-02T12:05:00Z",
+     "seeding_time_s": 7775700,
+     "ratio": 1.5,
+     "uploaded": 6000000000,
+     "trackers": [
+      "https://tracker-c.example.com/0f1e2d3c4b5a69788796a5b4c3d2e1f0/announce"
+     ],
+     "label": "manual",
+     "tags": [],
+     "error": false,
+     "file_fault": null,
+     "file_fault_index": 0,
+     "tracker_status": "Announce OK",
+     "tracker_status_index": 0
+    }
+   ],
+   "daemon_connected": false,
+   "plugins": [
+    "Label",
+    "Scheduler",
+    "Stats",
+    "ltConfig"
+   ],
+   "labels": [
+    "radarr",
+    "manual",
+    "cross-seed"
+   ],
+   "max_heavy_torrents": null,
+   "hosts": [
+    {
+     "id": "c4f1d2e3b4a5968778695a4b3c2d1e0f",
+     "host": "127.0.0.1",
+     "port": 58846,
+     "online": true
+    }
+   ],
+   "connected_host": null,
+   "list_fault": null,
+   "load_steps": [],
+   "late_torrents": [],
+   "listings": 0,
+   "ignore_removals": true,
+   "login_204": false,
+   "webapi_version": "2.11.2",
+   "sync_trackers": true,
+   "rpc_version": 17,
+   "rpc_dialect": "legacy",
+   "deleted_data": []
+  }
+ },
+ "plex": [],
+ "roles": {
+  "original": "085dbcece02cce25d17f460641b3641f4b558457",
+  "upgrade": "d0bd5bfd689d40dd7a35371f0a70aa96050346b4"
+ },
+ "notes": "Deluge answers the removal of the original with OK, but keeps listing it. Expected: the removal is not reported as done and no space is counted as freed."
+}
