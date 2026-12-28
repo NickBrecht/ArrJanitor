@@ -16,7 +16,7 @@ PY="${AJ_PYTHON:-$repo/backend/.venv/bin/python}"
 N="aj-scale-$$"
 W="$(mktemp -d "${TMPDIR:-/tmp}/aj-scale.XXXXXX")"
 stop() {
-	docker rm -f "$N" "$N-mocks" >/dev/null 2>&1 || true
+	docker rm -f -v "$N" "$N-mocks" >/dev/null 2>&1 || true
 	docker volume rm "$N" >/dev/null 2>&1 || true
 }
 cleanup() {

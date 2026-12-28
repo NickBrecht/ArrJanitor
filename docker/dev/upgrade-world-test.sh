@@ -25,7 +25,7 @@ fail() {
 	exit 1
 }
 cleanup() {
-	docker rm -f "$N" "$N-mocks" >/dev/null 2>&1 || true
+	docker rm -f -v "$N" "$N-mocks" >/dev/null 2>&1 || true
 	docker volume rm "$N" >/dev/null 2>&1 || true
 	docker network rm "$N" >/dev/null 2>&1 || true
 	docker rmi "$N-mocks:tmp" >/dev/null 2>&1 || true
