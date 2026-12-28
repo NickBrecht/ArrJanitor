@@ -38,6 +38,16 @@ AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```
 
+## Release scripts (docs/RELEASING.md)
+
+```bash
+docker/dev/release-check.sh [vX.Y.Z[-rc.N]]   # every version file agrees (+ equals the tag); CI runs it on every push
+docker/dev/release-notes.sh X.Y.Z[-rc.N]      # the notes the release job puts in the draft GitHub Release
+docker/dev/verify-published.sh X.Y.Z[-rc.N] [sha256:INDEX]   # after a tag run: anonymous pull, both arches, labels,
+                                              # moving tags, smoke test by digest; exit 2 = not fetchable (private?)
+AJ_IMAGE=127.0.0.1:PORT/arrjanitor docker/dev/verify-published.sh ...   # against a local test registry
+```
+
 ## Lint exactly like CI
 
 ```bash

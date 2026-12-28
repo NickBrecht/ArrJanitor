@@ -19,7 +19,7 @@ echo "== shellcheck 0.9.0 (workflow command)"
 echo "== hadolint"
 "$HADOLINT" Dockerfile || rc=1
 echo "== actionlint"
-"$ACTIONLINT" || rc=1
+"$ACTIONLINT" -shellcheck="$SHELLCHECK" || rc=1
 echo "== Unraid template"
 python3 unraid/validate_template.py unraid/arrjanitor.xml || rc=1
 if [ "$rc" = 0 ]; then echo "ci-lint ok"; else echo "ci-lint FAILED"; fi

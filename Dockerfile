@@ -48,7 +48,7 @@ FROM ${PYTHON_IMAGE} AS runtime
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="ArrJanitor" \
       org.opencontainers.image.description="Removes superseded Sonarr/Radarr torrents once private-tracker rules allow it." \
-      org.opencontainers.image.source="https://github.com/nickbrecht/arrjanitor" \
+      org.opencontainers.image.source="https://github.com/NickBrecht/ArrJanitor" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}"
 

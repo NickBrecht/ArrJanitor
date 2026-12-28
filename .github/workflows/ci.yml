@@ -1,7 +1,12 @@
 # CI for ArrJanitor v2 (GitHub Actions). Every job's steps were run locally before the first push.
 # - every push / PR: backend lint + tests (incl. e2e), OpenAPI drift check, frontend lint + tests + build,
-#   packaging lint (shellcheck, hadolint, Unraid template check), multi-arch image build WITHOUT push.
-# - tags v*: the same, and the amd64+arm64 image is pushed to ghcr.io/nickbrecht/arrjanitor.
+#   packaging lint (shellcheck, hadolint, Unraid template check, version files agree), multi-arch image build
+#   WITHOUT push.
+# - tags v*: the same, the tag must equal the version in the files (docker/dev/release-check.sh), the amd64+arm64
+#   image is pushed to ghcr.io/nickbrecht/arrjanitor as :X.Y.Z[-rc.N], :sha-<short> and the moving :rc (rc and final
+#   tags); a final release also gets :X.Y, :X (from 1.x on) and :latest, a pre-release never does. Then a DRAFT GitHub release is created from
+#   docs/releases/<version>.md or the CHANGELOG section (pre-release for -rc/-beta/-alpha); publishing it is manual.
+#   Steps for a release: docs/RELEASING.md.
 # Third-party actions are pinned to commit SHAs (tag in the trailing comment).
 name: ci
 
@@ -86,6 +91,10 @@ jobs:
           "$RUNNER_TEMP/hadolint" Dockerfile
       - name: Unraid template
         run: python3 unraid/validate_template.py unraid/arrjanitor.xml
+      - name: Version files agree (and equal the tag on v* tags)
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: docker/dev/release-check.sh "$TAG"
 
   image:
     needs: [backend, frontend, packaging]
@@ -93,9 +102,13 @@ jobs:
     permissions:
       contents: read
       packages: write # used only when pushing on a v* tag
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     env:
       IMAGE: ghcr.io/nickbrecht/arrjanitor
       PUSH: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # OCI annotations on the platform manifests and on the index (ghcr shows the index's description/source).
+      DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,12 +122,32 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
+          # latest only through the explicit rule below (final releases), never implicitly.
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+            # Moving tag for the Unraid template while it tracks release candidates (Unraid only offers an update
+            # when the digest of the SAME tag changes): every -rc.N, and every final release too, so a container on
+            # :rc lands on the final release instead of staying on the last candidate.
+            type=raw,value=rc,enable=${{ startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-rc.') || !contains(github.ref, '-')) }}
             type=sha,format=short
+          # Fixed values instead of the repository's About box (empty description, licence detection).
+          labels: |
+            org.opencontainers.image.title=ArrJanitor
+            org.opencontainers.image.description=Removes superseded Sonarr/Radarr torrents once private-tracker rules allow it.
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.source=https://github.com/NickBrecht/ArrJanitor
+            org.opencontainers.image.url=https://github.com/NickBrecht/ArrJanitor
+          annotations: |
+            org.opencontainers.image.title=ArrJanitor
+            org.opencontainers.image.description=Removes superseded Sonarr/Radarr torrents once private-tracker rules allow it.
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.source=https://github.com/NickBrecht/ArrJanitor
+            org.opencontainers.image.url=https://github.com/NickBrecht/ArrJanitor
       - name: Build amd64 image locally for the smoke test
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -142,8 +175,55 @@ jobs:
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           build-args: VERSION=${{ steps.meta.outputs.version }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Published image
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Published ${IMAGE}@${DIGEST}"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+            echo "Verify: docker/dev/verify-published.sh ${GITHUB_REF_NAME#v} ${DIGEST}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    # Draft GitHub release for a v* tag, after the image is pushed. The owner reviews and publishes it.
+    needs: [image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Draft release from docs/releases/<version>.md or CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          ver="${TAG#v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::release $TAG exists already; left unchanged"
+            exit 0
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          docker/dev/release-notes.sh "$ver" > "$notes"
+          printf '\n---\nImage: %s, index digest %s (linux/amd64, linux/arm64).\n' \
+            "\`ghcr.io/nickbrecht/arrjanitor:$ver\`" "\`$DIGEST\`" >> "$notes"
+          case "$ver" in
+            *-*) set -- --prerelease --latest=false ;;
+            *) set -- --latest ;;
+          esac
+          gh release create "$TAG" --verify-tag --draft "$@" --title "ArrJanitor $ver" --notes-file "$notes"

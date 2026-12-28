@@ -57,8 +57,9 @@ KNOWN = set(REQUIRED) | {
     "License",
     "Licence",
 }
-# v1-era, CA-managed, or deprecated (Donate* moved to CA maintainer profiles in 2021).
-DEPRECATED = {"Beta", "Date", "Base", "Description", "DonateText", "DonateLink", "DonateImg"}
+# v1-era, CA-managed, or deprecated (Donate* moved to CA maintainer profiles in 2021). <Beta> is current: the CA
+# field reference uses it to mark a template as a beta/pre-release channel (checked against the Repository tag below).
+DEPRECATED = {"Date", "Base", "Description", "DonateText", "DonateLink", "DonateImg"}
 CATEGORIES = {
     "Backup:",
     "Cloud:",
@@ -125,7 +126,7 @@ def check(path: Path) -> list[str]:
     for tag in REQUIRED:
         if root.find(tag) is None or not text(tag):
             errs.append(f"missing or empty <{tag}>")
-    for tag in {c.tag for c in root if c.tag not in {"Config", "Branch"}}:
+    for tag in {c.tag for c in root if c.tag not in {"Config", "Branch", "Screenshot"}}:
         if len(root.findall(tag)) > 1:
             errs.append(f"duplicate <{tag}>")
 
@@ -142,9 +143,24 @@ def check(path: Path) -> list[str]:
     icon = text("Icon")
     if not icon.startswith("https://") or not icon.lower().endswith((".png", ".jpg", ".jpeg")):
         errs.append("Icon must be an https URL to a PNG/JPG")
-    for tag in ("Support", "Project", "TemplateURL", "Registry"):
+    for tag in ("Support", "Project", "TemplateURL", "Registry", "ReadMe"):
         if text(tag) and not text(tag).startswith("https://"):
             errs.append(f"{tag} must be https")
+    for shot in root.findall("Screenshot"):
+        u = (shot.text or "").strip()
+        if not u.startswith("https://") or not u.lower().endswith((".png", ".jpg", ".jpeg")):
+            errs.append(f"Screenshot {u!r} must be an https URL to a PNG/JPG")
+    if text("Beta") not in {"", "true", "false"}:
+        errs.append("Beta must be true or false")
+    # A moving pre-release tag is a beta channel; a beta template must not track latest (and vice versa).
+    tag = repo.rsplit(":", 1)[1] if ":" in repo.rsplit("/", 1)[-1] else "latest"
+    if tag == "rc" and text("Beta") != "true":
+        errs.append("Repository tag :rc needs <Beta>true</Beta>")
+    if tag == "latest" and text("Beta") == "true":
+        errs.append("Repository tag :latest (stable) must not be <Beta>true</Beta>")
+    for empty in ("MyIP", "PostArgs", "CPUset", "DateInstalled", "Requires"):
+        if root.find(empty) is not None and not text(empty):
+            errs.append(f"empty <{empty}/>: dockerMan writes it itself, leave it out")
     overview = text("Overview")
     if overview and (len(overview) < 50 or re.search(r"<[a-z]+[ >/]", overview)):
         errs.append("Overview should be plain text of reasonable length")
@@ -178,6 +194,8 @@ def check(path: Path) -> list[str]:
             errs.append(f"Config {name!r}: duplicate Target {a.get('Target')}")
         targets.add(key)
         value = (cfg.text or "").strip()
+        if value:
+            errs.append(f"Config {name!r}: put the value in Default and leave the element empty (CA convention)")
         if a.get("Required") == "true" and not value and not a.get("Default"):
             errs.append(f"Config {name!r}: required but no value/default")
         if t == "Variable" and a.get("Mask") == "false" and re.search(r"(?i)key|pass|secret|token", a["Target"]):
