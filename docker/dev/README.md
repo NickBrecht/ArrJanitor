@@ -24,16 +24,20 @@ docker version
 docker/dev/build.sh                            # build arrjanitor:dev from HEAD (+ uncommitted packaging files)
 docker/smoke-test.sh                           # health, uid 99:100, /config ownership + UMASK, restart, PUID=0 refused
 docker/dev/upgrade-test.sh OLD NEW             # empty-ish config on OLD, then NEW: migration, backup, settings kept
-docker/dev/upgrade-world-test.sh OLD NEW       # owner demo world on OLD, then NEW: same results, reset-password while
-                                               # serving the just-migrated database, integrity check (resets the demo)
+docker/dev/upgrade-world-test.sh OLD NEW       # owner world on OLD, then NEW: same results, history and decisions kept,
+                                               # nothing newly ready; an approval given on OLD is executed as given;
+                                               # own containers and volume, the demo is not touched
 docker/dev/upgrade-hostile-test.sh OLD NEW [CASE...]  # OLD's database while NEW starts: reset-password during the
                                                # migration, readers while serving, kill -9 at several delays, corrupt
                                                # database (must refuse and name the backup), backups/ full, /config full
                                                # (AJ_FULL_FREE_PCT, AJ_KILL_DELAYS); port 18497, throwaway volumes
 docker/dev/recovery-test.sh OLD NEW [CASE...]  # rc.3+: stops the 0008 migration half way every time (injected exit),
                                                # recovery, rc.2 half-migrated /config (AJ_RC2_IMAGE), exit-4 refusals,
-                                               # restart loop, restore-backup, false-positive hunt; port 18495
-AJ_VIA=VIA docker/dev/upgrade-world-test.sh OLD NEW  # OLD -> VIA (migrates, report mode) -> NEW without any migration
+                                               # restart loop, restore-backup, false-positive hunt; port 18495;
+                                               # last-release: AJ_LAST_IMAGE stopped at 4 points of the new migration
+AJ_VIA=VIA docker/dev/upgrade-world-test.sh OLD NEW  # OLD -> VIA -> NEW (same revision: NEW must not migrate)
+docker/dev/scale-compare.sh OLD NEW            # 3,700 torrents: scan time and Deluge calls per run, old against new
+AJ_E2E_REQUIRE_ALL=1 pytest -m e2e             # in backend/, release runs: no test may skip or be expected to fail
 AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/dev/scale_measure.py TOKEN [--clean-cross-seeds]
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```

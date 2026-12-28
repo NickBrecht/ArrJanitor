@@ -10,13 +10,17 @@
 # objects (rc.2's half migration, or 0008's objects added by hand after the injected exit: make_half) is restored.
 # Cases: interrupted, twice, rc2-half, half-restore, changed-settings, changed-history, backup-missing, backup-corrupt,
 #   kill-retry, restart-loop, guard-loop, restore-cli, stale-marker, fresh, user-objects, hand-restored,
-#   marker-variants, rollback-forgot-marker, foreign-marker, rc2-clean-stop (default: all). Publishes on 127.0.0.1 only; throwaway volumes named aj-rec-<pid>-*; talks to no service.
+#   marker-variants, rollback-forgot-marker, foreign-marker, rc2-clean-stop, last-release (default: all).
+# last-release: the upgrade from the last published release (AJ_LAST_IMAGE, default arrjanitor:2.0.0-rc.4) stopped at
+#   several points of the newest migration, the last one right before its version stamp.
+#   Publishes on 127.0.0.1 only; throwaway volumes named aj-rec-<pid>-*; talks to no service.
 set -eu
 OLD="${1:?old image}"
 NEW="${2:?new image}"
 RC2="${AJ_RC2_IMAGE:-arrjanitor:2.0.0-rc.2}"
+LAST="${AJ_LAST_IMAGE:-arrjanitor:2.0.0-rc.4}"
 shift 2
-CASES="${*:-interrupted twice rc2-half half-restore changed-settings changed-history backup-missing backup-corrupt kill-retry restart-loop guard-loop restore-cli stale-marker fresh user-objects hand-restored marker-variants rollback-forgot-marker foreign-marker rc2-clean-stop}"
+CASES="${*:-interrupted twice rc2-half half-restore changed-settings changed-history backup-missing backup-corrupt kill-retry restart-loop guard-loop restore-cli stale-marker fresh user-objects hand-restored marker-variants rollback-forgot-marker foreign-marker rc2-clean-stop last-release}"
 P="aj-rec-$$"
 PORT="${AJ_REC_PORT:-18495}"
 BASE="http://127.0.0.1:$PORT/api/v1"
@@ -32,8 +36,21 @@ cleanup() {
 trap cleanup EXIT
 cat >"$INJ/sitecustomize.py" <<'PY'
 import os
-_at = os.environ.get("AJ_INJECT_DIE_AT")  # "<Operations method>:<first argument>", e.g. create_index:ix_audit_group
-if _at:
+# "<Operations method>:<first argument>", e.g. create_index:ix_audit_group, or "stamp:<revision>" (all of a revision's
+# statements done, its version number not written yet)
+_at = os.environ.get("AJ_INJECT_DIE_AT")
+if _at and _at.startswith("stamp:"):
+    from alembic.runtime.migration import HeadMaintainer
+    _upd = HeadMaintainer.update_to_step
+    def _die_stamp(self, step):
+        db = self.context.connection.engine.url.database
+        if db not in (None, "", ":memory:") and _at[6:] in str(getattr(step, "to_revisions", "")):
+            import sys
+            print(f"INJECTED EXIT at {_at}", file=sys.stderr, flush=True)
+            os._exit(137)
+        return _upd(self, step)
+    HeadMaintainer.update_to_step = _die_stamp
+elif _at:
     from alembic.operations import Operations
     _name, _, _arg = _at.partition(":")
     _orig = getattr(Operations, _name)
@@ -123,6 +140,13 @@ no_restore() { # LABEL: the last container's log shows no restore and no recover
 	return 0
 }
 
+HEAD="$(docker run --rm --entrypoint python "$NEW" -c 'import arrjanitor, glob, os
+print(max(os.path.basename(f)[:4] for f in glob.glob(os.path.dirname(arrjanitor.__file__) + "/db/migrations/versions/0*.py")))')"
+[ -n "$HEAD" ] || {
+	fail "no head revision in $NEW"
+	exit 1
+}
+
 # ---- seed on OLD: setup, report mode kept, settings, instance, rule, 3000 audit rows; snapshot = SEED (0006)
 SEED="$P-seed"
 docker volume create "$SEED" >/dev/null
@@ -140,7 +164,7 @@ api POST /rules '{"name":"PrivateHD","priority":10,"tracker_patterns":["tracker.
 docker stop "$P" >/dev/null
 py "$SEED" 'import sqlite3
 c = sqlite3.connect("/config/arrjanitor.db")
-cols = ",".join(r[1] for r in c.execute("pragma table_info(audit_log)") if r[1] not in ("id", "message"))
+cols = ",".join(chr(34) + r[1] + chr(34) for r in c.execute("pragma table_info(audit_log)") if r[1] not in ("id", "message"))
 for i in range(3000):
     c.execute(f"insert into audit_log ({cols}, message) select {cols}, ? from audit_log order by id limit 1", ("pad " * 200,))
 c.commit()' >/dev/null || fail "audit padding"
@@ -196,7 +220,7 @@ for c in $CASES; do
 		consistent_resumed "$c"
 		logs | grep -q 'database backed up to /config/backups/arrjanitor-0007-' || fail "$c: no fresh 0007 backup before migrating on"
 		st2="$(state "$V")"
-		echo "$st2" | grep -q 'rev=0009 data_group=True cross_seed_link=True integrity=ok marker=None' || fail "$c: after recovery: $st2"
+		echo "$st2" | grep -q "rev=$HEAD data_group=True cross_seed_link=True integrity=ok marker=None" || fail "$c: after recovery: $st2"
 		same_as_ref "$V" "$c"
 		echo "ok   $c: files after recovery: $(files "$V")"
 		docker start "$P" >/dev/null 2>&1 || true
@@ -265,7 +289,7 @@ cp -a /config/. /out/' 2>&1)"
 			logs | grep -o -E '(database .* is at revision .*|a migration .* did not finish .*)' | cut -c1-300 | sed 's/^/     /'
 			docker stop "$P" >/dev/null 2>&1 || true
 			st2="$(state "$V")"
-			echo "$st2" | grep -q 'rev=0009 data_group=True cross_seed_link=True integrity=ok marker=None' || fail "$c $free%: after recovery: $st2"
+			echo "$st2" | grep -q "rev=$HEAD data_group=True cross_seed_link=True integrity=ok marker=None" || fail "$c $free%: after recovery: $st2"
 			same_as_ref "$V" "$c $free%"
 		done
 		;;
@@ -383,7 +407,7 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 	stale-marker)
 		copy_vol "$REF" "$V"
 		bk="$(py "$V" 'import glob; print(sorted(glob.glob("/config/backups/arrjanitor-0006-*.db"))[0])')"
-		py "$V" "import json; json.dump({'from_rev': '0006', 'to_rev': '0009', 'backup': '$bk', 'attempt': 1, 'started_at': '2026-12-27T00:00:00+00:00', 'reason': 'migration'}, open('/config/arrjanitor.db.migrating', 'w'))" >/dev/null
+		py "$V" "import json; json.dump({'from_rev': '0006', 'to_rev': '$HEAD', 'backup': '$bk', 'attempt': 1, 'started_at': '2026-12-27T00:00:00+00:00', 'reason': 'migration'}, open('/config/arrjanitor.db.migrating', 'w'))" >/dev/null
 		before="$(digest "$V")"
 		start "$NEW" "$V"
 		o="$(outcome)"
@@ -413,7 +437,7 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		;;
 	user-objects)
 		# Objects a user might add with sqlite3: an index and a table, on the 0006 database before the upgrade and on
-		# the 0009 database after it. Neither may look like a half migration.
+		# the migrated database after it. Neither may look like a half migration.
 		copy_vol "$SEED" "$V"
 		py "$V" 'import sqlite3; c = sqlite3.connect("/config/arrjanitor.db"); c.execute("create index my_audit_idx on audit_log(actor, ts)"); c.execute("create table my_notes (id integer primary key, note text)"); c.commit()' >/dev/null
 		start "$NEW" "$V"
@@ -426,13 +450,13 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		start "$NEW" "$V"
 		o="$(outcome)"
 		docker stop "$P" >/dev/null 2>&1 || true
-		[ "$o" = healthy ] || fail "$c 0009: $o"
-		no_restore "$c 0009" || true
+		[ "$o" = healthy ] || fail "$c $HEAD: $o"
+		no_restore "$c $HEAD" || true
 		[ "$before" = "$(digest "$V")" ] || fail "$c: database changed on a start at head"
 		echo "ok   $c: user index + table before and after the upgrade: normal migration, no restore, objects kept"
 		;;
 	hand-restored)
-		# A healthy 0009 database replaced by hand with its 0006 backup (no marker): a normal migration, no restore.
+		# A healthy database at head replaced by hand with its 0006 backup (no marker): a normal migration, no restore.
 		copy_vol "$REF" "$V"
 		py "$V" 'import glob, os, shutil
 b = sorted(glob.glob("/config/backups/arrjanitor-0006-*.db"))[0]
@@ -443,7 +467,7 @@ shutil.copy(b, "/config/arrjanitor.db")' >/dev/null
 		o="$(outcome)"
 		[ "$o" = healthy ] || fail "$c: $o"
 		no_restore "$c" || true
-		logs | grep -q 'database migrated 0006 -> 0009' || fail "$c: no normal migration"
+		logs | grep -q "database migrated 0006 -> $HEAD" || fail "$c: no normal migration"
 		docker stop "$P" >/dev/null
 		same_as_ref "$V" "$c"
 		;;
@@ -455,7 +479,7 @@ shutil.copy(b, "/config/arrjanitor.db")' >/dev/null
 			bk="$(py "$V" 'import glob; print(sorted(glob.glob("/config/backups/arrjanitor-0006-*.db"))[0])')"
 			py "$V" "import json
 m = '/config/arrjanitor.db.migrating'
-d = {'from_rev': '0006', 'to_rev': '0009', 'backup': '$bk', 'attempt': 1, 'started_at': '2026-12-27T00:00:00+00:00', 'reason': 'migration'}
+d = {'from_rev': '0006', 'to_rev': '$HEAD', 'backup': '$bk', 'attempt': 1, 'started_at': '2026-12-27T00:00:00+00:00', 'reason': 'migration'}
 v = '$mv'
 if v == 'empty': open(m, 'w').close()
 elif v == 'garbage': open(m, 'w').write('{not json')
@@ -521,7 +545,7 @@ os.makedirs('/config/backups', exist_ok=True)
 f = '/config/backups/arrjanitor-0006-20990101T000000Z.db'
 shutil.copy('/config/arrjanitor.db', f)
 c = sqlite3.connect(f); c.execute(\"update settings set value = 1 where key = 'max_actions_per_run'\"); c.execute('delete from audit_log'); c.commit(); c.close()
-json.dump({'from_rev': '0006', 'to_rev': '0009', 'backup': f, 'attempt': 1, 'started_at': '2099-01-01T00:00:00+00:00'}, open('/config/arrjanitor.db.migrating', 'w'))" >/dev/null || fail "$c: setup"
+json.dump({'from_rev': '0006', 'to_rev': '$HEAD', 'backup': f, 'attempt': 1, 'started_at': '2099-01-01T00:00:00+00:00'}, open('/config/arrjanitor.db.migrating', 'w'))" >/dev/null || fail "$c: setup"
 		start "$NEW" "$V"
 		o="$(outcome)"
 		[ "$o" = healthy ] || fail "$c: $o"
@@ -541,9 +565,45 @@ json.dump({'from_rev': '0006', 'to_rev': '0009', 'backup': f, 'attempt': 1, 'sta
 		o="$(outcome)"
 		[ "$o" = healthy ] || fail "$c: $o"
 		no_restore "$c" || true
-		logs | grep -q 'database migrated 0008 -> 0009' || fail "$c: no normal 0008 -> 0009 migration"
+		logs | grep -q "database migrated 0008 -> $HEAD" || fail "$c: no normal 0008 -> $HEAD migration"
 		docker stop "$P" >/dev/null
 		same_as_ref "$V" "$c"
+		;;
+	last-release)
+		copy_vol "$SEED" "$V-from"
+		start "$LAST" "$V-from"
+		[ "$(outcome)" = healthy ] || fail "$c: $LAST not healthy"
+		docker stop "$P" >/dev/null
+		from="$(state "$V-from" | sed 's/^rev=\([0-9]*\) .*/\1/')"
+		[ "$from" != "$HEAD" ] || {
+			echo "skip $c: $LAST is at the head revision $HEAD already"
+			continue
+		}
+		before="$(digest "$V-from")"
+		copy_vol "$V-from" "$V-ref"
+		start "$NEW" "$V-ref"
+		[ "$(outcome)" = healthy ] || fail "$c: uninterrupted $LAST -> $NEW"
+		no_restore "$c uninterrupted" || true
+		logs | grep -q "database migrated $from -> $HEAD" || fail "$c: no migration $from -> $HEAD"
+		docker stop "$P" >/dev/null
+		REF_TABLES="$(digest_tables "$V-ref")"
+		for at in ${AJ_LAST_STOPS:-create_table: create_table:tracker_message_mark batch_alter_table:candidate stamp:$HEAD}; do
+			v="$V-$(echo "$at" | tr -c 'a-z0-9\n' '-')"
+			copy_vol "$V-from" "$v"
+			inject_start "$NEW" "$v" "$at"
+			o="$(outcome)"
+			logs | grep -q 'INJECTED EXIT' || fail "$c $at: injection did not fire ($o)"
+			[ "$before" = "$(digest "$v")" ] || fail "$c $at: the stopped migration left something behind: $(state "$v")"
+			state "$v" | grep -q "rev=$from .*marker={" || fail "$c $at: no marker or another revision: $(state "$v")"
+			start "$NEW" "$v"
+			o="$(outcome)"
+			[ "$o" = healthy ] || fail "$c $at: next start: $o"
+			consistent_resumed "$c $at"
+			n="$(files "$v" | tr ' ' '\n' | grep -c "backups/arrjanitor-$from-")"
+			[ "$n" = 2 ] || fail "$c $at: expected the backup of each attempt, found $n"
+			docker stop "$P" >/dev/null
+			same_as_ref "$v" "$c stopped at $at"
+		done
 		;;
 	*) fail "unknown case $c" ;;
 	esac

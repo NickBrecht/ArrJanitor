@@ -1,9 +1,16 @@
-"""Helper of upgrade-world-test.sh (API only, demo app on 127.0.0.1:18484, demo mocks on the container network).
+"""Helper of upgrade-world-test.sh (API only; app and mocks in containers, reached on 127.0.0.1).
 
 upgrade_world.py seed TOKEN DIR       setup, every demo source, a rule, a label exclusion, manual mode cap 4,
-                                      index file lists, approve one candidate (executed), skip one, exclude one
-upgrade_world.py snap DIR OUT [--scan]  optionally scan, then dump torrents, candidates, settings, rules, sources
-upgrade_world.py cmp OLD NEW          exit 1 unless both dumps give the same results (new fields must be empty)
+                                      index file lists, approve one candidate (executed), skip one, exclude one; one
+                                      torrent leaves its client and comes back (final "gone" before rc.5); then cap 0
+                                      and one approval, which therefore stays open (DIR/expect.json names both)
+upgrade_world.py snap DIR OUT [--scan]  optionally scan, then dump torrents, candidates, settings, rules, sources,
+                                      runs, audit entries and what the clients were told to do
+upgrade_world.py cmp OLD NEW [DIR]    exit 1 unless both dumps give the same results: new fields empty, history kept,
+                                      nothing newly ready; with DIR the returned torrent may start over (SPEC 6.6)
+upgrade_world.py finish DIR OLD       cap 4 and a scan: exactly the approval given on the old version is executed,
+                                      with the data handling it was given for
+Environment: AJ_BASE (app), AJ_MOCKS (mock host as the app sees it), AJ_CTL "deluge=URL qbittorrent=URL" (control API).
 """
 
 import json
@@ -13,9 +20,11 @@ import time
 
 import httpx
 
-BASE = "http://127.0.0.1:18484/api/v1"
+BASE = os.environ.get("AJ_BASE", "http://127.0.0.1:18484/api/v1")
 KEYF = ""
-M = "http://aj-demo-mocks"
+M = os.environ.get("AJ_MOCKS", "http://aj-demo-mocks")
+CTL = dict(x.split("=", 1) for x in os.environ.get("AJ_CTL", "").split())
+READY = {"eligible", "pending_approval", "approved"}
 
 
 def client(key=None):
@@ -52,7 +61,35 @@ def page(c, path, **p):
         n += 1
 
 
-def seed(token):
+def ctl(kind, method, path, **kw):
+    return ok(httpx.request(method, f"{CTL[kind]}/__mock__{path}", timeout=60, trust_env=False, **kw))
+
+
+def removals():
+    """[hash, delete data] of every removal the client mocks were asked for."""
+    out = [[c["params"][0], bool(c["params"][1])] for c in ctl("deluge", "GET", "/calls") if "remove" in c["method"]]
+    for c in ctl("qbittorrent", "GET", "/calls"):
+        if c["method"] == "torrents/delete":
+            data = str(c["params"].get("deleteFiles")).lower() == "true"
+            out += [[h, data] for h in c["params"]["hashes"].split("|")]
+    return out
+
+
+def leave_and_return(c, h):
+    """The torrent is gone for one scan. Before rc.5 its candidate then stays "gone" for good."""
+    world = ctl("deluge", "GET", "/world")
+    ts = world["clients"]["deluge"]["torrents"]
+    without = json.loads(json.dumps(world))
+    without["clients"]["deluge"]["torrents"] = [t for t in ts if t["hash"] != h]
+    assert len(without["clients"]["deluge"]["torrents"]) == len(ts) - 1
+    for w in (without, world):
+        ctl("deluge", "PUT", "/world", json=w)
+        scan(c)
+    x = next(x for x in page(c, "/candidates") if x["hash"] == h)
+    assert x["status"] == "gone", x["status"]
+
+
+def seed(token, out):
     c = client()
     s = ok(c.post("/auth/setup", json={"username": "owner", "password": "demo-owner-pw", "setup_token": token}))
     key = ok(c.post("/settings/api-key/regenerate", headers={"X-CSRF-Token": s["csrf_token"]}))["api_key"]
@@ -120,7 +157,17 @@ def seed(token):
     ok(c.post(f"/candidates/{cands[1]['id']}/skip"))
     ok(c.post(f"/candidates/{cands[2]['id']}/exclude"))
     scan(c)
-    print("seeded; audit entries", len(page(c, "/audit")))
+    deluge = next(d["id"] for d in ok(c.get("/download-clients")) if d["kind"] == "deluge")
+    returned = next(x for x in cands[3:] if x["client_id"] == deluge)
+    leave_and_return(c, returned["hash"])
+    ok(c.patch("/settings", json={"max_actions_per_run": 0}))
+    left = [x for x in page(c, "/candidates") if x["status"] == "pending_approval"]
+    keep = next((x for x in left if x["delete_data"]), left[0])
+    wait_run(c, ok(c.post(f"/candidates/{keep['id']}/approve"))["apply_run_id"])
+    keep = ok(c.get(f"/candidates/{keep['id']}"))
+    assert keep["status"] == "approved", keep["status"]
+    json.dump({"returned": returned["hash"], "approved": keep["hash"]}, open(os.path.join(out, "expect.json"), "w"))
+    print("seeded; audit entries", len(page(c, "/audit")), "removals", removals())
 
 
 def snap(out, do_scan):
@@ -147,6 +194,10 @@ def snap(out, do_scan):
             "rule": x["rule_name"],
             "codes": [r["code"] for r in x["reasons"]],
             "group": x.get("data_group", []),
+            "decided": [x["decided_by"], x["decided_at"]],
+            "vanished": x.get("shares_data_with_vanished", []),
+            "kind": None if x.get("kind") == "superseded" else x.get("kind"),
+            "unregistered": x.get("unregistered"),
         }
         for x in page(c, "/candidates")
     }
@@ -171,7 +222,13 @@ def snap(out, do_scan):
                 x["name"]
                 for x in ok(c.get("/instances")) + ok(c.get("/download-clients")) + ok(c.get("/media-servers"))
             ],
-            "audit_n": len(page(c, "/audit")),
+            "audit": [
+                [a[k] for k in ("id", "ts", "event", "actor", "result", "hash", "message")]
+                for a in page(c, "/audit", include_dry_run="true")
+            ],
+            "runs": [[r[k] for k in ("id", "status", "trigger", "started_at")] for r in page(c, "/runs")],
+            "removals": removals(),
+            "rc5": {k: st[k] for k in st if "unregistered" in k},
         },
         open(out, "w"),
         indent=1,
@@ -180,10 +237,39 @@ def snap(out, do_scan):
     print("snap", out, len(t), "torrents", len(cd), "candidates")
 
 
-def compare(pa, pb):
+NEW_FIELDS = ("cross", "parents", "group", "vanished", "kind", "unregistered")
+
+
+def compare(pa, pb, d=None):
     a, b = (json.load(open(p)) for p in (pa, pb))
-    print("settings after the upgrade:", b["settings"])
+    print("settings after the upgrade:", b["settings"], b["rc5"])
     diff = 0
+    if b["rc5"] not in ({}, a["rc5"]) and b["rc5"] != {
+        "clean_unregistered": False,
+        "unregistered_min_scans": 3,
+        "unregistered_min_hours": 48,
+    }:
+        print("DIFF new settings not at their defaults", b["rc5"])
+        diff += 1
+    returned = json.load(open(os.path.join(d, "expect.json")))["returned"] if d else None
+    ready = {h for h, x in b["candidates"].items() if x["status"] in READY}
+    fresh = ready - {h for h, x in a["candidates"].items() if x["status"] in READY}
+    if fresh:
+        print("DIFF newly ready", fresh)
+        diff += 1
+    if returned:
+        x, y = a["candidates"].pop(returned), b["candidates"].pop(returned)
+        print("returned torrent:", x["status"], "->", y["status"], y["codes"])
+        if x["status"] != "gone" or y["status"] not in ("gone", "waiting"):
+            diff += 1
+    for k in ("audit", "runs"):  # history is only ever added to
+        lost = [e for e in a[k] if e not in b[k]]
+        if lost:
+            print("DIFF", k, "entries lost or changed", len(lost), lost[:2])
+            diff += 1
+    if a["removals"] != b["removals"]:
+        print("DIFF removals", a["removals"], b["removals"])
+        diff += 1
     for sec in ("torrents", "candidates"):
         ka, kb = set(a[sec]), set(b[sec])
         if ka != kb:
@@ -191,7 +277,7 @@ def compare(pa, pb):
             diff += 1
         for h in ka & kb:
             x, y = dict(a[sec][h]), dict(b[sec][h])
-            for k in ("cross", "parents", "group"):
+            for k in NEW_FIELDS:
                 if k in y and y[k] not in (False, [], None):
                     print("NEW FIELD SET", sec, h, k, y[k])
                     diff += 1
@@ -207,7 +293,7 @@ def compare(pa, pb):
         if a[k] != b[k]:
             print("DIFF", k, a[k], b[k])
             diff += 1
-    print("audit entries", a["audit_n"], "->", b["audit_n"])
+    print("audit entries", len(a["audit"]), "->", len(b["audit"]), "runs", len(a["runs"]), "->", len(b["runs"]))
     print(
         "RESULT",
         "identical" if diff == 0 else f"{diff} differences",
@@ -219,12 +305,25 @@ def compare(pa, pb):
     return diff
 
 
+def finish(d, old):
+    c = client(open(KEYF).read().strip())
+    old, h = json.load(open(old)), json.load(open(os.path.join(d, "expect.json")))["approved"]
+    ok(c.patch("/settings", json={"max_actions_per_run": 4}))
+    run = scan(c)
+    new = [x for x in removals() if x not in old["removals"]]
+    if new != [[h, old["candidates"][h]["delete_data"]]]:
+        raise SystemExit(f"expected only {h} (data {old['candidates'][h]['delete_data']}), got {new}; run {run}")
+    print("approval from before the upgrade executed:", new)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "cmp":
-        sys.exit(1 if compare(sys.argv[2], sys.argv[3]) else 0)
+        sys.exit(1 if compare(*sys.argv[2:5]) else 0)
     KEYF = os.path.join(sys.argv[3] if sys.argv[1] == "seed" else sys.argv[2], "key")
     if sys.argv[1] == "seed":
-        seed(sys.argv[2])
+        seed(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "finish":
+        finish(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "mode":  # mode DIR MODE: e.g. report, as the owner runs it
         ok(client(open(KEYF).read().strip()).patch("/settings", json={"mode": sys.argv[3]}))
     else:

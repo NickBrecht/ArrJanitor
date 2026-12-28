@@ -8,11 +8,13 @@ Every test checks what the API reports and which write calls the mocks received.
 from __future__ import annotations
 
 import importlib
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from .harness import Stack, remove_calls
+from .safety import shift_back
 from .test_scenarios import assert_no_writes
 
 ACTIVE = {"eligible", "pending_approval", "approved", "waiting"}
@@ -328,6 +330,11 @@ def test_d41_parent_removed_by_hand_then_upgraded_becomes_a_candidate(stack, moc
     assert s.torrents()[x]["headline_reason"] == "cross_seed_parent_not_superseded"
     stage2 = scenario(mocks_mod, "d41_parent_removed_by_hand_then_upgraded_stage2").rebased(s.mocks.world.anchor)
     s.mocks.set_world(stage2)
+    s.scan()
+    # rc.5: the parent left the list just now and has the same data, so deleting waits a day (SPEC 6.4c)
+    c = s.candidates()[x]
+    assert c["status"] == "waiting" and "vanished_sharer" in codes(c), c
+    shift_back(s, "vanished_torrent", "vanished_at", timedelta(hours=25))
     s.scan()
     c = s.candidates()[x]
     assert c["status"] == "eligible", c

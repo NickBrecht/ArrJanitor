@@ -80,7 +80,8 @@ def test_hole1_unindexed_sharer_blocks_data_delete_then_keeps_data(stack, new_wo
         removes = remove_calls(s)
         assert (a, True) not in removes, removes  # data is never deleted out from under X
         prog = indexing(s)
-        assert prog == ([] if run_no == 3 else [prog[0] | {"indexed": run_no, "total": 3}]), prog
+        # a run that is about to act lists the client again and may use the budget once more (SPEC 7)
+        assert prog == [] or (run_no == 2 and (prog[0]["indexed"], prog[0]["total"]) == (2, 3)), prog
         if removes:  # only possible once X's list is known: the engine then sees X uses A's files
             assert b.h["xseed"] in s.candidates()[a]["shares_data_with"]
     # every file-list call respected the batch size, including the refetch right before acting

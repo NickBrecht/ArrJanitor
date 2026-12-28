@@ -97,7 +97,7 @@ api POST /rules '{"name":"PrivateHD","priority":10,"tracker_patterns":["tracker.
 docker stop "$P" >/dev/null
 py "$SEED" 'import sqlite3
 c = sqlite3.connect("/config/arrjanitor.db")
-cols = ",".join(r[1] for r in c.execute("pragma table_info(audit_log)") if r[1] not in ("id", "message"))
+cols = ",".join(chr(34) + r[1] + chr(34) for r in c.execute("pragma table_info(audit_log)") if r[1] not in ("id", "message"))
 for i in range(3000):
     c.execute(f"insert into audit_log ({cols}, message) select {cols}, ? from audit_log order by id limit 1", ("pad " * 200,))
 c.commit()' || fail "audit padding"

@@ -212,7 +212,9 @@ class Stack:
         return next(r for r in self.api.get("/rules") if r["is_default"])
 
     # ---------------------------------------------------------------------------------------- runs
-    def wait_run(self, run_id: int, timeout: float = 30.0) -> dict[str, Any]:
+    def wait_run(self, run_id: int, timeout: float = 240.0) -> dict[str, Any]:
+        """Runs that act list every client again (SPEC 4.6 L4): 5 s apart, 30 s while a known torrent is missing, up
+        to 4 lists, then confirm each removal. Hence the long default."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             run = self.api.get(f"/runs/{run_id}")
