@@ -126,7 +126,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "59315e5e0f3384eb36abb6b6b815f31721e05802",
@@ -154,7 +156,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     }
    ],
    "daemon_connected": false,

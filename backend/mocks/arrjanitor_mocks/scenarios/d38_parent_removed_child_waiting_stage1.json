@@ -199,7 +199,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "f40dc908a39140c89b480e9c5aeee97bf56eb968",
@@ -227,7 +229,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "a2ee5ebf54ec1c5138855192f277f9925e6fe050",
@@ -255,7 +259,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     }
    ],
    "daemon_connected": false,

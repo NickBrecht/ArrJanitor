@@ -2955,7 +2955,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "79b83aa169f01e0b710f10998caf9f2b5dd0826d",
@@ -2983,7 +2985,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "3292d93b61e5b092bd6bd772a656d9ad782bdf9c",
@@ -3011,7 +3015,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "2b8769b7675dafeccbe900b7e5aaf742ce2c0a4c",
@@ -3039,7 +3045,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "e1fe480fc8ce7659d5e31d4817d2d288d04b3a02",
@@ -3067,7 +3075,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "f21b910d21f635dbf56092be8a18c94e6702009c",
@@ -3095,7 +3105,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "366c93764c37c2ccebbfce542c00f2cbd93ec6dd",
@@ -3123,7 +3135,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "cff9700994e6a4b81232c8061abb4cbce1607c5b",
@@ -3151,7 +3165,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "143ae37457f66d8069c028da285185bc53d1e4e3",
@@ -3179,7 +3195,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "1c2002e5b43943f6232cf139e677682b4bf71abe",
@@ -3207,7 +3225,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "ff920e63e96380e2b720549b47932df89562f17a",
@@ -3235,7 +3255,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "f1a8891354f22a2c650b6719d8ad2afdee746742",
@@ -3263,7 +3285,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "afa1c84729f74914a98a96bcaf2dff3b107b1fd4",
@@ -3291,7 +3315,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "790c397aba481f2355eb004d696d4a4bda2ffe94",
@@ -3319,7 +3345,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "524879fe2a9b78a3111c2d043df777e3d96edc07",
@@ -3347,7 +3375,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "1a13055edbffaa21088415d7097fa2c9fcc8f00d",
@@ -3375,7 +3405,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "cb185c60bff2b8e0f805173a5cbb7ea8b0a51cab",
@@ -3403,7 +3435,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "d9ab77fccc1ee4e959c34f803862e8618257b67e",
@@ -3451,7 +3485,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "1ef80eeb7ee8829d982f1f04075d29a9a6b750b8",
@@ -3479,7 +3515,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "1415a908d9d3197312676bb6534a7e45c92f282a",
@@ -3507,7 +3545,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "5e161a5782ded1c3aa9bf7cff42b8619af535fd1",
@@ -3535,7 +3575,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "c0fb4799787635f697c4e0ffad5ef80d89da1305",
@@ -3563,7 +3605,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "111768043a4c24f3abbf93636f9d7f985d28ccb0",
@@ -3591,7 +3635,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "f6f4ef15531966849ec4f60d3a3cbfedc968b712",
@@ -3631,7 +3677,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "62df964c6ecbc037303fe11cab1d3d6db4fee336",
@@ -3671,7 +3719,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "594d2e35a42343137c7f99d91a77897cdf32e6d3",
@@ -3699,7 +3749,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     },
     {
      "hash": "38efa84b2be9cf340740223cdf38609b2cb6292f",
@@ -3727,7 +3779,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     }
    ],
    "daemon_connected": false,
@@ -3799,7 +3853,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     }
    ],
    "daemon_connected": false,
@@ -3866,7 +3922,9 @@
      "file_fault": null,
      "file_fault_index": 0,
      "tracker_status": "Announce OK",
-     "tracker_status_index": 0
+     "tracker_status_index": 0,
+     "has_metadata": true,
+     "files_skipped": false
     }
    ],
    "daemon_connected": false,

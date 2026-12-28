@@ -36,12 +36,16 @@ def qbit_state(t: Torrent, v5: bool) -> str:
     done = t.progress >= 1.0
     if t.error:
         return "error"
+    if t.state == "moving":
+        return "moving"
     if t.state == "paused":
         return ("stoppedUP" if done else "stoppedDL") if v5 else ("pausedUP" if done else "pausedDL")
     if t.state == "queued":
         return "queuedUP" if done else "queuedDL"
     if t.state == "checking":
         return "checkingUP" if done else "checkingDL"
+    if not t.has_metadata:
+        return "metaDL"
     if t.state == "downloading" or not done:
         return "downloading"
     return "stalledUP"
@@ -59,7 +63,7 @@ def info_json(t: Torrent, v5: bool) -> dict[str, Any]:
         "category": t.label or "",
         "completed": int(t.size * t.progress),
         "completion_on": epoch(t.completed_at) if done and t.completed_at else -1,
-        "content_path": content,
+        "content_path": content if t.has_metadata else "",
         "dl_limit": -1,
         "dlspeed": 0,
         "download_path": "",
@@ -68,7 +72,7 @@ def info_json(t: Torrent, v5: bool) -> dict[str, Any]:
         "eta": 8640000,
         "f_l_piece_prio": False,
         "force_start": False,
-        "has_metadata": True,
+        "has_metadata": t.has_metadata,
         "hash": t.hash,
         "inactive_seeding_time_limit": -2,
         "infohash_v1": t.hash,
@@ -96,12 +100,12 @@ def info_json(t: Torrent, v5: bool) -> dict[str, Any]:
         "seeding_time_limit": -2,
         "seen_complete": epoch(t.completed_at),
         "seq_dl": False,
-        "size": t.size,
+        "size": t.wanted,
         "state": qbit_state(t, v5),
         "super_seeding": False,
         "tags": ", ".join(t.tags),
         "time_active": t.seeding_time_s + 600,
-        "total_size": t.size,
+        "total_size": t.size if t.has_metadata else -1,
         "tracker": t.trackers[0] if t.trackers else "",
         "trackers_count": len(t.trackers),
         "up_limit": -1,
@@ -288,7 +292,7 @@ def route(hub: MockHub, name: str, c: ClientState, path: str, request: Request, 
                     "piece_range": [0, 1],
                     "availability": 1,
                 }
-                for i, f in enumerate(t.files)
+                for i, f in enumerate(t.files if t.has_metadata else [])
             ]
             return JSONResponse(faulty_files(t, entries, "name", "size", not_a_list={}))
         return JSONResponse({"save_path": t.save_path, "seeding_time": t.seeding_time_s})

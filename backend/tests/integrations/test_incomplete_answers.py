@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from arrjanitor.contracts.errors import AuthenticationError, ProtocolError, ServiceUnreachableError
-from arrjanitor.contracts.models import ClientKind, DownloadClientConfig
+from arrjanitor.contracts.models import ClientKind, DownloadClientConfig, TorrentState
 from arrjanitor.integrations.clients import QBittorrentAdapter
 from arrjanitor_mocks import MockWorld, scenario_path, start_mocks
 from arrjanitor_mocks.safety_scenarios import SAFETY_SCENARIOS
@@ -99,6 +99,49 @@ def test_qbittorrent_per_torrent_tracker_answer_must_be_a_list() -> None:
     )
     with pytest.raises(ProtocolError, match="tracker list"):
         ad.list_torrents()
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_magnets_and_busy_torrents_are_normal_rows(client: str, caplog: pytest.LogCaptureFixture) -> None:
+    w = MockWorld.from_file(scenario_path("safety_unfinished_torrents"))
+    role = {r.removeprefix(f"{client}_"): h for r, h in w.roles.items() if r.startswith(f"{client}_")}
+    with caplog.at_level("WARNING"), start_mocks(w, kinds=(client,)) as m:
+        ad = make_client(m, client)
+        ts = {t.hash: t for t in ad.list_torrents()}
+        files = ad.fetch_files(list(ts))
+    assert len(ts) == len(w.clients[client].torrents) and set(files) == set(ts)
+    for r in ("magnet_hash_only", "magnet_named", "magnet_paused"):
+        t = ts[role[r]]
+        assert t.size_bytes == 0 and not t.is_complete and t.save_path == "/downloads/complete"
+        assert t.content_path == f"/downloads/complete/{t.name}"
+        assert files[t.hash].files == () and "no files yet" in (files[t.hash].problem or "")
+    assert ts[role["magnet_hash_only"]].name == role["magnet_hash_only"]
+    assert ts[role["checking"]].state is TorrentState.CHECKING and not ts[role["checking"]].is_complete
+    assert ts[role["error"]].state is TorrentState.ERROR and not ts[role["error"]].is_complete
+    if client != "transmission":  # it has no such state
+        assert ts[role["moving"]].state is TorrentState.CHECKING and not ts[role["moving"]].is_complete
+    # deselected files: the full size where the client still tells it
+    assert ts[role["all_files_skipped"]].size_bytes == 1_000_000_000
+    assert all(files[role[r]].problem is None for r in ("checking", "moving", "error", "all_files_skipped"))
+    assert not [r for r in caplog.records if r.name.startswith("arrjanitor")]
+
+
+def test_qbittorrent_metadata_row_as_in_its_source() -> None:
+    """size 0, total_size -1, no content path, save path set, every state such a torrent can be in."""
+    for state in ("metaDL", "forcedMetaDL", "stoppedDL", "pausedDL", "queuedDL", "error", "checkingResumeData"):
+        row = {**ROW, "name": H, "size": 0, "total_size": -1, "content_path": "", "state": state, "progress": 0}
+        (t,) = qbit(
+            {"/api/v2/sync/maindata": {"full_update": True, "torrents": {H: row}, "trackers": {}}}
+        ).list_torrents()
+        assert (t.name, t.size_bytes, t.content_path, t.is_complete) == (H, 0, f"/d/{H}", False)
+
+
+@pytest.mark.parametrize("field", ["name", "save_path", "state", "size"])
+@pytest.mark.parametrize("bad", [None, "", True, []], ids=repr)
+def test_rows_no_healthy_client_sends_still_fail(field: str, bad: object) -> None:
+    row = {**ROW, field: bad}
+    with pytest.raises(ProtocolError, match="torrent list unusable"):
+        qbit({"/api/v2/sync/maindata": {"full_update": True, "torrents": {H: row}, "trackers": {}}}).list_torrents()
 
 
 # ------------------------------------------------------------------------------------- Deluge daemons
@@ -227,6 +270,7 @@ def test_safety_scenarios_through_the_adapters(name: str) -> None:
     expected = {
         "safety_empty_list": [0, 0, 0],
         "safety_half_loaded_list": [2, 4, 7],
+        "safety_unfinished_torrents": [14, 14, 14],
         "safety_row_missing_once": [6, 7, 7],
         "safety_cross_seed_added_late": [6, 7, 7],
         "safety_removal_ignored": [6, 6, 6],

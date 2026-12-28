@@ -31,7 +31,7 @@ from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import BaseUrl, tag
-from .base import HASH_RE, AdapterBase, bad_row, file_list, list_hash, require_fields
+from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields
 
 log = logging.getLogger("arrjanitor.integrations.transmission")
 
@@ -194,9 +194,7 @@ class TransmissionAdapter(AdapterBase):
         local_error = to_int(t.get("error")) == LOCAL_ERROR
         pct = min(1.0, max(0.0, to_float(t.get("percentDone")) or 0.0))
         left = to_int(t.get("leftUntilDone"))
-        size = to_int(t.get("sizeWhenDone"))
-        if size is None:
-            size = to_int(t.get("totalSize")) or 0
+        size = known_size(t.get("sizeWhenDone"), t.get("totalSize"))
         ratio = to_float(t.get("uploadRatio"))  # -1 = not available, -2 = infinite (nothing downloaded)
         labels = t.get("labels")
         report = _tracker_report(t)

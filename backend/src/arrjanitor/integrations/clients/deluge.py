@@ -36,7 +36,7 @@ from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase, bad_row, file_list, list_hash, require_fields
+from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields
 
 log = logging.getLogger("arrjanitor.integrations.deluge")
 
@@ -326,9 +326,7 @@ class DelugeAdapter(AdapterBase):
         progress = (to_float(st.get("progress")) or 0.0) / 100.0  # Deluge reports percent
         progress = min(1.0, max(0.0, progress))
         finished = st.get("is_finished") is True
-        size = to_int(st.get("total_wanted"))
-        if size is None:
-            size = to_int(st.get("total_size")) or 0
+        size = known_size(st.get("total_wanted"), st.get("total_size"))
         ratio = to_float(st.get("ratio"))
         trackers = _trackers(st)
         report = _tracker_report(st)

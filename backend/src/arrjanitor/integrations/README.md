@@ -85,6 +85,8 @@ documentation and not yet seen in a real response.
 - Torrent lists and the Sonarr/Radarr queue are complete or an error. One unreadable torrent row (not an object, no
   info-hash, name, save path or size), a partial qBittorrent update, or a queue that ends before its own
   `totalRecords` fails the read (the queue is read once more first, because it may change meanwhile).
+- A magnet still fetching its metadata is a normal row: named after its display name or info-hash, size 0 (unknown),
+  no files yet. So are torrents that are checking, moving or in error.
 - Tracker messages lose URLs, addresses, passkeys and long tokens inside the adapter; the raw text is never logged,
   raised or returned. What a message means is not decided here.
 - File lists (all three clients): each file's path relative to the save path (top folder included for multi-file

@@ -239,3 +239,33 @@ def test_unusable_list_cross_seed_is_kept_with_a_reason(client: str, fault: str)
     found, _ = run_engine(w, clean_cross_seeds=True)
     assert not found[x].superseded
     assert {r.code for r in found[x].reasons} & {ReasonCode.FILE_LIST_UNUSABLE, ReasonCode.CROSS_SEED_UNMATCHED}
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_magnet_at_the_same_path_keeps_the_data(client: str) -> None:
+    """A magnet without metadata (size and files unknown) that points at the candidate's data protects it."""
+    w = MockWorld()
+    _, a, _ = _single_movie(
+        w, "Fable Vale", 2016, size=3_111_222_333, old_age=60 * DAY, new_age=20 * DAY, client=client
+    )
+    original = w.torrent(client, a)
+    _, before = run_engine(w, clean_cross_seeds=False)
+    assert before[a].delete_data
+    x = w.add_magnet(client, original.name, save_path=original.save_path, added_at=w.anchor)
+    _, decided = run_engine(w, clean_cross_seeds=False)
+    assert not decided[a].delete_data and x in decided[a].shares_data_with
+
+
+@pytest.mark.xfail(
+    reason="the engine compares total size 0 as a different size instead of an unknown one", strict=False
+)
+@pytest.mark.parametrize("client", CLIENTS)
+def test_magnet_with_the_same_name_in_another_client_keeps_the_data(client: str) -> None:
+    other = "transmission" if client != "transmission" else "deluge"
+    w = MockWorld()
+    _, a, _ = _single_movie(
+        w, "Gravel Tide", 2016, size=3_222_333_444, old_age=60 * DAY, new_age=20 * DAY, client=other
+    )
+    x = w.add_magnet(client, w.torrent(other, a).name, save_path="/elsewhere", added_at=w.anchor)
+    _, decided = run_engine(w, clean_cross_seeds=False)
+    assert (CLIENT_IDS[client], x) in decided[a].shares_data_with_other_clients and not decided[a].delete_data

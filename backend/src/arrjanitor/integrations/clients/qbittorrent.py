@@ -33,7 +33,7 @@ from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase, bad_row, file_list, list_hash, require_fields
+from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields
 
 log = logging.getLogger("arrjanitor.integrations.qbittorrent")
 
@@ -281,9 +281,7 @@ class QBittorrentAdapter(AdapterBase):
         content = normalize_path(str(t.get("content_path") or "")) or normalize_path(f"{save_path}/{name}") or name
         state_raw = str(t.get("state") or "unknown").lower()
         progress = min(1.0, max(0.0, to_float(t.get("progress")) or 0.0))
-        size = to_int(t.get("size"))
-        if size is None or size < 0:
-            size = to_int(t.get("total_size")) or 0
+        size = known_size(t.get("size"), t.get("total_size"))
         tracker_urls = [x.get("url") for x in trackers if isinstance(x, dict)] if isinstance(trackers, list) else []
         tags_raw = t.get("tags")
         tags = tuple(x.strip() for x in str(tags_raw).split(",") if x.strip()) if tags_raw else ()

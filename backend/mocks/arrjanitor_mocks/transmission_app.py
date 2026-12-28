@@ -17,7 +17,14 @@ from .hub import MockHub, generic_fault_response, install_control, late_response
 from .world import ClientState, Torrent
 
 SESSION_HEADER = "X-Transmission-Session-Id"
-STATUS = {"paused": 0, "checking": 2, "queued": 3, "downloading": 4, "seeding": 6}
+STATUS = {
+    "paused": 0,
+    "checking": 2,
+    "queued": 3,
+    "downloading": 4,
+    "seeding": 6,
+    "moving": 6,
+}  # Transmission has no "moving"
 
 
 def _tracker_stats(t: Torrent, i: int, url: str) -> dict[str, Any]:
@@ -48,7 +55,7 @@ def tr_fields(t: Torrent, tid: int, rpc_version: int) -> dict[str, Any]:
         "name": t.name,
         "downloadDir": t.save_path,
         "totalSize": t.size,
-        "sizeWhenDone": t.size,
+        "sizeWhenDone": t.wanted,
         "status": status,
         "percentDone": t.progress,
         "leftUntilDone": int(round(t.size * (1 - t.progress))),
@@ -73,7 +80,10 @@ def tr_fields(t: Torrent, tid: int, rpc_version: int) -> dict[str, Any]:
         "trackerStats": [_tracker_stats(t, i, u) for i, u in enumerate(t.trackers)],
         "files": faulty_files(
             t,
-            [{"name": f.path, "length": f.size, "bytesCompleted": int(f.size * t.progress)} for f in t.files],
+            [
+                {"name": f.path, "length": f.size, "bytesCompleted": int(f.size * t.progress)}
+                for f in (t.files if t.has_metadata else [])
+            ],
             "name",
             "length",
         ),

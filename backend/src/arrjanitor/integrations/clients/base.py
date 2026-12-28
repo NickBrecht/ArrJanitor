@@ -18,6 +18,7 @@ from arrjanitor.contracts.models import (
     normalize_path,
 )
 
+from ..common import to_int
 from ..diagnose import explain
 from ..http import BaseUrl, HttpSession, RetryPolicy, parse_base_url
 
@@ -35,15 +36,29 @@ def list_hash(value: Any, *, service: str, row: int) -> str:
 
 
 def require_fields(row_data: dict[str, Any], text: tuple[str, ...], number: tuple[str, ...], *, service: str, h: str):  # noqa: ANN201
-    """Fields every real client sends and the safety rules depend on (name, save path, state, size): a row without
-    them is part of a partial reply, so the whole listing fails."""
+    """Fields the safety rules depend on and that every client fills for every torrent (checked in the sources of Deluge
+    2.1.1, qBittorrent 4.6/5.2 and Transmission 4.0), also while it fetches metadata, checks, moves or is in error: a
+    row without them is part of a partial reply, so the whole listing fails.
+
+    A magnet without metadata is a normal row: its name is the magnet's display name or the info-hash, its size is
+    0 (qBittorrent's total_size -1). The value of a number is therefore not judged here, only that there is one."""
     for key in text:
-        if not isinstance(row_data.get(key), str) or not row_data[key].strip():
+        if not isinstance(row_data.get(key), str) or not row_data[key]:
             raise ProtocolError(f"{service}: torrent {h} came without '{key}': torrent list unusable", service=service)
     for key in number:
         v = row_data.get(key)
         if isinstance(v, bool) or not isinstance(v, int | float):
             raise ProtocolError(f"{service}: torrent {h} came without '{key}': torrent list unusable", service=service)
+
+
+def known_size(*values: Any) -> int:
+    """The first positive byte count, else 0. ``TorrentInfo.size_bytes == 0`` means unknown: no metadata yet, or every
+    file deselected. No torrent with data is 0 bytes long, so a size of 0 must never count as "a different size"."""
+    for v in values:
+        n = to_int(v)
+        if n is not None and n > 0:
+            return n
+    return 0
 
 
 def bad_row(service: str, row: int, what: str) -> ProtocolError:
@@ -60,10 +75,15 @@ def file_list(raw: Any, name_key: str, size_key: str, *, service: str, h: str) -
       * a file whose size is missing, negative or not a whole number keeps its name with size ``None`` (unknown);
       * a file without a usable name, or no list at all, makes the whole list unusable: ``TorrentFiles((), (),
         problem=...)``; a file that cannot be placed on disk makes every path check for it unknowable.
+      * an empty list is what every client sends while a magnet still fetches its metadata: also a ``problem``
+        (the files are unknown, not absent), but a normal one, so it is not logged as a warning.
     One warning per torrent and call names the hash and the file index, never a file name."""
     if not isinstance(raw, list):
         log.warning("%s: torrent %s: no file list in the answer; its file list is unusable", service, h)
         return TorrentFiles((), (), problem=f"{service} reported no file list")
+    if not raw:
+        log.debug("%s: torrent %s: no files listed (metadata not fetched yet?)", service, h)
+        return TorrentFiles((), (), problem=f"{service} lists no files yet (metadata still missing?)")
     names: list[str] = []
     sizes: list[int | None] = []
     unsized: list[int] = []

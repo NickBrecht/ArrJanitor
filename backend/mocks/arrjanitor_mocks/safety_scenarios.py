@@ -88,6 +88,38 @@ def malformed_row() -> MockWorld:
     return w
 
 
+def unfinished_torrents() -> MockWorld:
+    w = _base()
+    now = w.anchor
+    for client in ("deluge", "qbittorrent", "transmission"):
+        roles = {"magnet_hash_only": w.add_magnet(client, added_at=now - DAY)}
+        roles["magnet_named"] = w.add_magnet(client, "Open.Lecture.Series.2024", added_at=now - DAY)
+        roles["magnet_paused"] = w.add_magnet(client, "Open.Lecture.Archive", added_at=now - DAY, state="paused")
+        for role, state, progress in (
+            ("checking", "checking", 0.4),
+            ("moving", "moving", 1.0),
+            ("error", "paused", 1.0),
+        ):
+            roles[role] = w.add_torrent(
+                client,
+                f"Open.Dataset.{role.title()}.tar",
+                size=GB,
+                state=state,  # type: ignore[arg-type]
+                progress=progress,
+                added_at=now - 5 * DAY,
+            )
+        w.torrent(client, roles["error"]).error = True
+        roles["all_files_skipped"] = w.add_torrent(client, "Open.Dataset.Skipped.tar", size=GB, added_at=now - 5 * DAY)
+        w.torrent(client, roles["all_files_skipped"]).files_skipped = True
+        w.roles |= {f"{client}_{role}": h for role, h in roles.items()}
+    w.notes = (
+        "Every client also holds magnets without metadata (size 0 and no files; one shows only its hash) and torrents "
+        "that are checking, moving, in error or have every file deselected. Expected: every list reads normally, none "
+        "of these is a candidate, and everything else is handled as without them."
+    )
+    return w
+
+
 def two_deluge_hosts() -> MockWorld:
     w = _base()
     w.clients["deluge"].hosts = [
@@ -195,6 +227,7 @@ SAFETY_SCENARIOS = {
     "safety_half_loaded_list": half_loaded_list,
     "safety_row_missing_once": row_missing_once,
     "safety_malformed_row": malformed_row,
+    "safety_unfinished_torrents": unfinished_torrents,
     "safety_two_deluge_hosts": two_deluge_hosts,
     "safety_short_queue_page": short_queue_page,
     "safety_cross_seed_added_late": cross_seed_added_late,

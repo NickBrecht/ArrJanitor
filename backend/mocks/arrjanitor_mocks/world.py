@@ -3,7 +3,8 @@
 All five mocks share one world so hashes line up across them. Build it in code with the builder methods
 (``add_series``, ``add_episode``, ``add_movie``, ``add_torrent``, ``add_cross_seed``, ``remove_torrent``, ``grab``,
 ``import_``, ``rename``, ``move_file``, ``delete_file``, ``remove_media``, ``fail_download``, ``ignore_download``,
-``queue``, ``advance``, ``break_file_list``) or load it from a scenario file with ``MockWorld.from_file``.
+``queue``, ``advance``, ``add_magnet``, ``break_file_list``) or load it from a scenario file
+with ``MockWorld.from_file``.
 
 Broken file lists (SPEC 4.4 unknown sizes / unusable lists): ``world.break_file_list(client, hash, fault,
 index=0)`` or, while running, ``POST <client mock>/__mock__/break_files {"hash", "fault", "index"}`` (fault null
@@ -37,7 +38,7 @@ from pydantic import BaseModel, Field
 
 ArrKindName = Literal["sonarr", "radarr"]
 ClientKindName = Literal["deluge", "qbittorrent", "transmission"]
-TorrentStateName = Literal["seeding", "downloading", "paused", "queued", "checking", "error"]
+TorrentStateName = Literal["seeding", "downloading", "paused", "queued", "checking", "moving", "error"]
 # What a full torrent listing answers instead of the truth (single-torrent lookups stay correct): no torrents at all,
 # or the last torrent as an unreadable row / a row without its hash / a row without its save path.
 ListFault = Literal["empty", "malformed_row", "missing_hash", "missing_save_path"]
@@ -202,10 +203,18 @@ class Torrent(BaseModel):
     # announce fine (qBittorrent and Transmission report each tracker, Deluge only this one text).
     tracker_status: str = "Announce OK"
     tracker_status_index: int = 0
+    # False: a magnet still fetching its metadata. ``name`` is its display name (or the hash) and ``files`` what it will
+    # turn out to hold; clients report size 0 and no files until then
+    has_metadata: bool = True
+    files_skipped: bool = False  # every file deselected: complete, wanted size 0
 
     @property
     def size(self) -> int:
-        return sum(f.size for f in self.files)
+        return sum(f.size for f in self.files) if self.has_metadata else 0
+
+    @property
+    def wanted(self) -> int:
+        return 0 if self.files_skipped else self.size
 
 
 class DaemonHost(BaseModel):
@@ -610,6 +619,26 @@ class MockWorld(BaseModel):
         if t is None:
             raise KeyError(f"torrent {h} not in client {client}")
         return t
+
+    def add_magnet(
+        self, client: str, name: str | None = None, *, save_path: str = "/downloads/complete", **kw: Any
+    ) -> str:
+        """A magnet that has no metadata yet; without ``name`` the client shows its info-hash."""
+        h = self.add_torrent(
+            client,
+            name or "magnet",
+            files=[("data.bin", 1_000_000_000)],
+            save_path=save_path,
+            state=kw.pop("state", "downloading"),
+            progress=0.0,
+            ratio=None,
+            **kw,
+        )
+        t = self.torrent(client, h)
+        t.has_metadata, t.tracker_status = False, ""
+        t.name = name or h
+        t.files = [TorrentFile(path=f"{t.name}/data.bin", size=1_000_000_000)]
+        return h
 
     def set_tracker_status(self, client: str, h: str, status: str, *, index: int = 0) -> None:
         """Latest announce result of torrent ``h`` in Deluge's wording (see Torrent.tracker_status)."""
