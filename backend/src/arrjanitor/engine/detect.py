@@ -7,6 +7,7 @@ Anything ambiguous is kept with a reason.
 
 from __future__ import annotations
 
+import dataclasses
 import posixpath
 from collections import defaultdict
 from collections.abc import Callable
@@ -19,6 +20,9 @@ from arrjanitor.contracts.engine import (
     MediaServerMatch,
     Reason,
     TorrentAssessment,
+    TorrentKey,
+    TrackerObservation,
+    UnregisteredAssessment,
 )
 from arrjanitor.contracts.models import (
     ArrHistoryEvent,
@@ -33,13 +37,18 @@ from arrjanitor.contracts.models import (
     ReasonCode,
     ScanSnapshot,
     TorrentInfo,
+    TrackerClass,
+    TrackerWatch,
     apply_path_mappings,
     normalize_hash,
     normalize_path,
+    tracker_host,
 )
+from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from . import cross_seed as xs
 from ._common import as_utc, fmt_dt, fold_name, noun, require_aware, title_list, torrent_files
+from .trackers import classify_trackers, watch_of, watches_by_key
 
 IMPORT_MATCH_TOLERANCE = timedelta(seconds=120)
 
@@ -422,7 +431,7 @@ def _assess_torrent(
 
 def detect(snapshot: ScanSnapshot, now: datetime) -> list[TorrentAssessment]:
     """Superseded detection, SPEC section 5. One assessment per torrent in every client snapshot, sorted by key."""
-    require_aware(now, "now")
+    now = require_aware(now, "now")
     indexes = [_InstanceIndex.build(s) for s in snapshot.arr]
     queued: frozenset[str] = frozenset(
         h for s in snapshot.arr for h in (normalize_hash(x) for x in s.queue_download_ids) if h
@@ -447,7 +456,64 @@ def detect(snapshot: ScanSnapshot, now: datetime) -> list[TorrentAssessment]:
         # A client listing the same hash twice: the non-superseded view wins (protective).
         if prev is None or (prev.superseded and not a.superseded):
             out[a.key] = a
+    if snapshot.unregistered is not None:  # SPEC 5.7; None = off, nothing below runs
+        _unregistered(out, entries, snapshot, indexes, servers, now)
     return [out[k] for k in sorted(out)]
+
+
+def _unregistered_assessment(o: TrackerObservation, t: TorrentInfo, w: TrackerWatch) -> UnregisteredAssessment:
+    said = next((s for s, c in o.statuses if c is TrackerClass.UNREGISTERED), None)
+    if said is not None:
+        host, message = said.host, said.message
+    else:  # not read in this run: only which tracker it was is known
+        host = next((x for x in (tracker_host(u) for u in t.trackers) if x), None)
+        message = ""
+    return UnregisteredAssessment(
+        host, sanitize_tracker_message(message), as_utc(w.since), max(0, w.scans), o.all_trackers
+    )
+
+
+def _unregistered(
+    out: dict[TorrentKey, TorrentAssessment],
+    entries: list[tuple[TorrentInfo, TorrentAssessment]],
+    snapshot: ScanSnapshot,
+    indexes: list[_InstanceIndex],
+    servers: list[_ServerIndex],
+    now: datetime,
+) -> None:
+    """SPEC 5.7: mark the torrents their trackers call unregistered (or whose running streak could not be confirmed
+    in this run) and fill in the facts U7 needs. Never changes ``superseded``, ``superseded_at`` or ``reasons``."""
+    assert snapshot.unregistered is not None
+    watches = watches_by_key(snapshot)
+    torrents: dict[TorrentKey, list[TorrentInfo]] = defaultdict(list)
+    for t, a in entries:
+        torrents[a.key].append(t)
+    for o in classify_trackers(snapshot, snapshot.unregistered.marks):
+        pending = o.overall is TrackerClass.NOT_OBSERVED and o.key in watches
+        if o.overall is not TrackerClass.UNREGISTERED and not pending:
+            continue
+        a = out[o.key]
+        ts = torrents[o.key]
+        media = a.media or _own_media(o.key[1], indexes)
+        checks = a.media_server_checks
+        if servers and not checks:  # not checked above: only superseded torrents are (5.5)
+            hashes = [o.key[1], *(p.key[1] for p in a.cross_seed_parents)]
+            paths, current = _server_inputs(hashes, indexes, list(media))
+            files = [f for t in ts for f in _media_server_files(t)]
+            checks = tuple(srv.check(paths, files, current)[0] for srv in servers)
+        ua = _unregistered_assessment(o, ts[0], watch_of(watches, o.key, now))
+        out[o.key] = dataclasses.replace(a, unregistered=ua, media=media, media_server_checks=checks)
+
+
+def _own_media(h: str, indexes: list[_InstanceIndex]) -> tuple[MediaAssessment, ...]:
+    """Items an arr imported from ``h`` without having grabbed it (Q2): they may use it all the same."""
+    found: list[MediaAssessment] = []
+    for ix in indexes:
+        per_media: dict[MediaRef, list[_Ev]] = defaultdict(list)
+        for e in ix.imports_from.get(h, ()):
+            per_media[e.media].append(e)
+        found += [_assess_media(ix, h, m, own) for m, own in per_media.items()]
+    return tuple(sorted(found, key=lambda a: a.media))
 
 
 def _make_assess(

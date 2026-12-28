@@ -13,7 +13,7 @@ from arrjanitor.contracts.engine import (
     Reason,
     TorrentKey,
 )
-from arrjanitor.contracts.models import DecisionStatus, Mode, ReasonCode, RuleAction, normalize_hash
+from arrjanitor.contracts.models import CandidateKind, DecisionStatus, Mode, ReasonCode, RuleAction, normalize_hash
 
 from ._common import as_utc
 
@@ -24,8 +24,20 @@ def _norm_key(key: TorrentKey) -> TorrentKey:
     return (key[0], normalize_hash(key[1]) or "")
 
 
+def _since(d: CandidateDecision) -> datetime | None:
+    """When the torrent became a candidate: the start of its unregistered streak, or when it was superseded."""
+    if d.kind is CandidateKind.UNREGISTERED:
+        return d.assessment.unregistered.since if d.assessment.unregistered is not None else None
+    return d.assessment.superseded_at if d.assessment.superseded else None
+
+
+def _needs_approval(d: CandidateDecision, mode: Mode) -> bool:
+    """Unregistered torrents need the owner's approval in every mode (SPEC 5.7 U8)."""
+    return mode is not Mode.AUTO or d.requires_approval is not False or d.kind is not CandidateKind.SUPERSEDED
+
+
 def _order(d: CandidateDecision) -> tuple[datetime, TorrentKey]:
-    at = d.assessment.superseded_at
+    at = _since(d)
     return (as_utc(at) if at else as_utc(_FAR_FUTURE), d.assessment.key)
 
 
@@ -37,7 +49,8 @@ def plan(
     max_actions: int,
 ) -> ActionPlan:
     """REPORT: no actions, every ELIGIBLE deferred REPORT_MODE. MANUAL: only ELIGIBLE keys in ``approved``;
-    the rest NOT_APPROVED. AUTO: every ELIGIBLE. Then cap at max_actions (CAP_REACHED)."""
+    the rest NOT_APPROVED. AUTO: every ELIGIBLE, except that a decision that requires approval (every unregistered
+    torrent) needs its key in ``approved`` as in MANUAL. Then cap at max_actions (CAP_REACHED)."""
     mode = Mode(mode)
     approved_keys = {_norm_key(k) for k in approved}
     seen: set[TorrentKey] = set()
@@ -47,7 +60,7 @@ def plan(
         if key in seen:  # never plan the same torrent twice
             continue
         seen.add(key)
-        if d.status is DecisionStatus.ELIGIBLE and d.action is not None and d.assessment.superseded:
+        if d.status is DecisionStatus.ELIGIBLE and d.action is not None and _since(d) is not None:
             eligible.append(d)
 
     units = _units(eligible)
@@ -66,7 +79,7 @@ def plan(
             for d in unit:
                 deferred.append(DeferredAction(d.assessment.key, Reason(ReasonCode.GROUP_INCOMPLETE, unit.why)))
             continue
-        missing = [d for d in unit if mode is Mode.MANUAL and _norm_key(d.assessment.key) not in approved_keys]
+        missing = [d for d in unit if _needs_approval(d, mode) and _norm_key(d.assessment.key) not in approved_keys]
         if missing:
             n = len(unit)
             for d in unit:
@@ -174,7 +187,8 @@ def _covered_later(d: CandidateDecision, later: list[CandidateDecision]) -> bool
 
 
 def _planned(d: CandidateDecision, group: str | None, keep_data: bool = False) -> PlannedAction:
-    assert d.action is not None and d.assessment.superseded_at is not None
+    since = _since(d)
+    assert d.action is not None and since is not None
     delete_data = d.action is RuleAction.REMOVE_WITH_DATA and d.delete_data and not keep_data
     action = RuleAction.REMOVE_KEEP_DATA if keep_data and d.action is RuleAction.REMOVE_WITH_DATA else d.action
     return PlannedAction(
@@ -186,6 +200,6 @@ def _planned(d: CandidateDecision, group: str | None, keep_data: bool = False) -
         size_bytes=d.assessment.size_bytes,
         reclaimable_bytes=d.reclaimable_bytes if delete_data else 0,
         rule_id=d.rule_id,
-        superseded_at=d.assessment.superseded_at,
+        superseded_at=since,
         group=group,
     )

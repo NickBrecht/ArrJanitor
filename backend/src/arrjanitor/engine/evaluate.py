@@ -1,4 +1,6 @@
-"""Safety rules (SPEC section 6.1, 6.2, 6.4): rule selection, exclusions, grace, seeding, shared data."""
+"""Safety rules (SPEC section 6.1, 6.2, 6.4): rule selection, exclusions, grace, seeding, shared data.
+
+Unregistered torrents (SPEC 5.7) are decided in ``unregistered.py`` with the shared-data index of this module."""
 
 from __future__ import annotations
 
@@ -6,7 +8,7 @@ import bisect
 import math
 import posixpath
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -23,6 +25,7 @@ from arrjanitor.contracts.models import (
     SeedRequirement,
     TorrentInfo,
     UnreadClient,
+    VanishedTorrent,
     normalize_hash,
     normalize_path,
     tracker_host,
@@ -187,6 +190,67 @@ class _UnreadIndex:
         return "data may be used by " + " and ".join(parts)
 
 
+def _ancestors_of(path: str) -> Iterator[str]:
+    parent = posixpath.dirname(path)
+    while parent and parent != path:
+        yield parent
+        path, parent = parent, posixpath.dirname(parent)
+
+
+class _VanishedIndex:
+    """SPEC 6.4c: torrents that left a client's list recently. Never candidates; one that may use the same data makes
+    a data delete wait. Both rules of 6.4 apply: path overlap in the same client, and the cross-client rule (which
+    also finds a linked copy in another directory of the same client)."""
+
+    def __init__(
+        self, vanished: Sequence[VanishedTorrent], clients: Mapping[int, str], listed: set[TorrentKey]
+    ) -> None:
+        self.by_key: dict[TorrentKey, VanishedTorrent] = {}
+        self.client_names = clients
+        per: dict[int, list[TorrentInfo]] = defaultdict(list)
+        self.exact: dict[tuple[int, str], set[TorrentKey]] = defaultdict(set)
+        self.under: dict[tuple[int, str], set[TorrentKey]] = defaultdict(set)
+        for v in vanished:
+            t = v.torrent
+            key = (t.client_id, normalize_hash(t.hash) or "")
+            if key in listed:  # it is back: judged as a listed torrent
+                continue
+            prev = self.by_key.get(key)
+            if prev is None or as_utc(prev.hold_until) < as_utc(v.hold_until):
+                self.by_key[key] = v
+            per[t.client_id].append(t)
+            for p in _data_paths(t):
+                self.exact[(t.client_id, p)].add(key)
+                for a in _ancestors_of(p):
+                    self.under[(t.client_id, a)].add(key)
+        self.files = _UnreadIndex([UnreadClient(c, "", "vanished", None, tuple(ts)) for c, ts in sorted(per.items())])
+
+    def matches(
+        self, key: TorrentKey, t: TorrentInfo, paths: set[str], sigs: frozenset[tuple[str, int | None]], now: datetime
+    ) -> tuple[VanishedTorrent, ...]:
+        if not self.by_key:
+            return ()
+        found = set(self.files.matches(t, sigs))
+        for p in paths:
+            found |= self.exact.get((key[0], p), set())
+            found |= self.under.get((key[0], p), set())
+            for a in _ancestors_of(p):
+                found |= self.exact.get((key[0], a), set())
+        hits = (self.by_key[k] for k in sorted(found))
+        return tuple(v for v in hits if now < as_utc(v.hold_until))
+
+    def reason(self, vs: Sequence[VanishedTorrent]) -> Reason:
+        last = max(vs, key=lambda v: as_utc(v.hold_until))
+        t = last.torrent
+        client = self.client_names.get(t.client_id) or f"client {t.client_id}"
+        more = f" (+{len(vs) - 1} more)" if len(vs) > 1 else ""
+        return Reason(
+            ReasonCode.VANISHED_SHARER,
+            f"'{t.name}'{more} has the same data and left {client}'s list after {fmt_dt(last.last_seen_at)}; data is "
+            f"deleted from {fmt_dt(last.hold_until)} on if it stays away",
+        )
+
+
 class _SharedDataIndex:
     """Finds torrents whose data overlaps: equal paths, or one path inside the other (SPEC 6.4).
 
@@ -226,6 +290,9 @@ class _SharedDataIndex:
                 self.sigs.setdefault(key, sigs)  # the first listing wins, as for self.torrents
                 self.files.add(key, sigs)
         self.unread = _UnreadIndex(snapshot.unread_clients)
+        self.vanished = _VanishedIndex(
+            snapshot.vanished, {cs.client_id: cs.name for cs in snapshot.clients}, set(self.torrents)
+        )
 
     def _ancestors(self, path: str) -> tuple[str, ...]:
         """Ancestors of ``path``, nearest first; memoised per run (files of one torrent share directories)."""
@@ -256,6 +323,13 @@ class _SharedDataIndex:
         if t is None or not self.unread.clients:
             return ()
         return self.unread.matches(t, self.sigs[key])
+
+    def vanished_matches(self, key: TorrentKey, now: datetime) -> tuple[VanishedTorrent, ...]:
+        """Torrents that left a client's list recently and may use ``key``'s data (SPEC 6.4c), sorted by key."""
+        t = self.torrents.get(key)
+        if t is None:
+            return ()
+        return self.vanished.matches(key, t, self.paths[key], self.sigs[key], now)
 
     def _name_size_matches(self, key: TorrentKey) -> set[TorrentKey]:
         """Torrents in any client with the same torrent name + total size, or a matching file (F3 rules)."""
@@ -404,6 +478,7 @@ class _Own:
     now: datetime
     unread: tuple[TorrentKey, ...] = ()  # torrents of unread clients that may use this data (6.4b)
     unread_text: str = ""
+    vanished: tuple[VanishedTorrent, ...] = ()  # torrents that left the list and may use this data (6.4c)
 
     @property
     def deletes_alone(self) -> bool:
@@ -412,14 +487,25 @@ class _Own:
         return not self.t.file_list_problem and not self.unread
 
     @property
+    def hold_end(self) -> datetime | None:
+        return max((as_utc(v.hold_until) for v in self.vanished), default=None)
+
+    @property
     def eligible_at(self) -> datetime | None:
         if not self.wait:
             return self.grace_end
+        if self.tracker is None:  # 6.1: no rule can be chosen
+            return None
         at: datetime | None = self.grace_end
         if self.seed.reasons:
             seed_end = None if self.seed.remaining_time is None else self.now + self.seed.remaining_time
             at = None if seed_end is None else max(d for d in (self.grace_end, seed_end) if d is not None)
         return at
+
+
+def _not_before(at: datetime | None, end: datetime | None) -> datetime | None:
+    """``at``, but no earlier than ``end``; an unknown time stays unknown."""
+    return at if at is None or end is None else max(at, end)
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +526,7 @@ def _own(
     default: Rule,
     shared: _SharedDataIndex,
     now: datetime,
+    reappeared: Mapping[TorrentKey, datetime],
 ) -> _Own:
     hosts: list[str] = []
     for url in t.trackers:
@@ -449,24 +536,27 @@ def _own(
     rule, tracker = select_rule(rules, default, hosts)
     rule_note = f"rule '{rule.name}'"
 
-    keep: list[Reason] = []
+    keep = _exclusions(a.key, t, policy)
     wait: list[Reason] = []
+    if tracker is None:  # 6.1: the default rule is only shown; a stricter tracker rule may apply
+        wait.append(
+            Reason(
+                ReasonCode.NO_TRACKER_HOST,
+                "The client reports no tracker for this torrent, so no tracker rule can be chosen. It is never removed "
+                "automatically: remove it by hand in the client, or exclude it.",
+            )
+        )
 
-    # 1. exclusions
-    labels = {e.value.strip().lower() for e in policy.exclusions if e.kind is ExclusionKind.LABEL and e.value.strip()}
-    hashes = {normalize_hash(e.value) for e in policy.exclusions if e.kind is ExclusionKind.HASH}
-    hit = _label_excluded(t, labels)
-    if hit is not None:
-        keep.append(Reason(ReasonCode.EXCLUDED_LABEL, f"Excluded by label '{hit}'"))
-    if a.key[1] in hashes:
-        keep.append(Reason(ReasonCode.EXCLUDED_HASH, "This torrent is excluded"))
-
-    # 2. grace, counted from superseded_at
+    # 2. grace, counted from superseded_at, or from the reappearance if that is later (6.6)
     superseded_at = as_utc(a.superseded_at) if a.superseded_at else None
-    grace_end = superseded_at + rule.grace if superseded_at else None
+    back = reappeared.get(a.key)
+    start = superseded_at if superseded_at is None or back is None else max(superseded_at, back)
+    grace_end = start + rule.grace if start else None
     if grace_end is None or now < grace_end:
         when = fmt_dt(grace_end) if grace_end else "unknown"
         wait.append(Reason(ReasonCode.GRACE_NOT_ELAPSED, f"Grace period of {rule_note} ends {when}"))
+    elif back is not None and now <= back:
+        wait.append(_BACK_NOW)
 
     # 3. seeding
     seed = _check_seed(rule, t, now)
@@ -478,10 +568,28 @@ def _own(
     has_path = bool(normalize_path(t.content_path))
     unread = shared.unread_matches(a.key)
     text = shared.unread.text(unread) if unread else ""
-    return _Own(a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now, unread, text)
+    gone = shared.vanished_matches(a.key, now)
+    return _Own(
+        a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now, unread, text, gone
+    )
 
 
-def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
+_BACK_NOW = Reason(ReasonCode.GRACE_NOT_ELAPSED, "The torrent came back in this scan; needs one more scan")
+
+
+def _exclusions(key: TorrentKey, t: TorrentInfo, policy: Policy) -> list[Reason]:
+    keep: list[Reason] = []
+    labels = {e.value.strip().lower() for e in policy.exclusions if e.kind is ExclusionKind.LABEL and e.value.strip()}
+    hashes = {normalize_hash(e.value) for e in policy.exclusions if e.kind is ExclusionKind.HASH}
+    hit = _label_excluded(t, labels)
+    if hit is not None:
+        keep.append(Reason(ReasonCode.EXCLUDED_LABEL, f"Excluded by label '{hit}'"))
+    if key[1] in hashes:
+        keep.append(Reason(ReasonCode.EXCLUDED_HASH, "This torrent is excluded"))
+    return keep
+
+
+def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIndex) -> CandidateDecision:
     """Shared data (6.4, or the X9 group outcome) and the final status."""
     a, t, rule, same, other, linked = o.a, o.t, o.rule, o.same, o.other, o.linked
     keep, wait, info = list(o.keep), list(o.wait), list(o.info)
@@ -550,6 +658,10 @@ def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
             info.append(Reason(ReasonCode.UNREAD_CLIENT_DATA_KEPT, f"{msg}; removed without data"))
 
     delete_data = action is RuleAction.REMOVE_WITH_DATA
+    # 4e. torrents that left the list recently (6.4c) may still use this data: wait until that is settled
+    held = o.vanished if delete_data and not keep else ()
+    if held:
+        wait.append(shared.vanished.reason(held))
     reclaimable = t.size_bytes if delete_data else 0
     space_note = ""
     if delete_data and linked and (hardlinks or not whole):
@@ -575,6 +687,7 @@ def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
         "data_group": group.members if group is not None else (),
         "group_waiting_for": group.waiting_for if whole and group is not None else (),
         "shares_data_with_unread": unread,
+        "shares_data_with_vanished": _keys_of(held),
     }
 
     tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None
@@ -588,6 +701,8 @@ def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
         eligible_at = o.eligible_at
         if whole and group is not None and group.waiting_for:
             eligible_at = group.eligible_at
+        if held:
+            eligible_at = _not_before(eligible_at, o.hold_end)
         return CandidateDecision(
             a, DecisionStatus.WAITING, rule.id, rule.name, o.tracker, action, delete_data, tuple(same), reclaimable,
             eligible_at, tuple(wait + info), tag, others, **extra,
@@ -601,26 +716,16 @@ def _finish(o: _Own, policy: Policy, group: _Group | None) -> CandidateDecision:
     )  # fmt: skip
 
 
+def _keys_of(vs: Sequence[VanishedTorrent]) -> tuple[TorrentKey, ...]:
+    return tuple((v.torrent.client_id, normalize_hash(v.torrent.hash) or "") for v in vs)
+
+
 def _missing(a: TorrentAssessment, default: Rule) -> CandidateDecision:
     """Superseded assessment without a torrent in the snapshot: nothing to judge, keep."""
     return CandidateDecision(
         a, DecisionStatus.KEEP, default.id, default.name, None, None, False, (), 0, None,
         (Reason(ReasonCode.SEED_DATA_UNKNOWN, "Torrent is not in the client snapshot"),),
     )  # fmt: skip
-
-
-def _decide(
-    a: TorrentAssessment,
-    t: TorrentInfo | None,
-    policy: Policy,
-    rules: list[Rule],
-    default: Rule,
-    shared: _SharedDataIndex,
-    now: datetime,
-) -> CandidateDecision:
-    if t is None:
-        return _missing(a, default)
-    return _finish(_own(a, t, policy, rules, default, shared, now), policy, None)
 
 
 def _neighbours(
@@ -688,8 +793,8 @@ def _groups(owns: dict[TorrentKey, _Own], shared: _SharedDataIndex, policy: Poli
         if not whole or not edges:
             continue
         ordered = sorted(seen)
-        waiting = [k for k in ordered if owns[k].wait]
-        ats = [owns[k].eligible_at for k in seen]
+        waiting = [k for k in ordered if owns[k].wait or owns[k].vanished]
+        ats = [_not_before(owns[k].eligible_at, owns[k].hold_end) for k in seen]
         at = None if any(x is None for x in ats) else max(x for x in ats if x is not None)
         for i, k in enumerate(ordered):
             members = (*ordered[:i], *ordered[i + 1 :])
@@ -712,17 +817,14 @@ def evaluate(
     policy: Policy,
     now: datetime,
 ) -> list[CandidateDecision]:
-    """Safety rules, SPEC section 6, for assessments with superseded=True. Sorted by key."""
+    """Safety rules, SPEC section 6, for assessments that are superseded or unregistered (5.7). Sorted by key."""
+    from .unregistered import UnregisteredRules, merge  # here: that module builds on this one
+
     now = require_aware(now, "now")
     rules, default = _ordered_rules(policy)
     shared = _SharedDataIndex(snapshot)
+    reappeared = {(cid, normalize_hash(h) or ""): as_utc(at) for (cid, h), at in snapshot.reappeared.items()}
     out: dict[TorrentKey, CandidateDecision] = {}
-    if policy.clean_cross_seeds is not True:  # rc.1 path, unchanged
-        for a in assessments:
-            if not a.superseded or a.key in out:
-                continue
-            out[a.key] = _decide(a, shared.torrents.get(a.key), policy, rules, default, shared, now)
-        return [out[k] for k in sorted(out)]
     owns: dict[TorrentKey, _Own] = {}
     for a in assessments:
         if not a.superseded or a.key in out or a.key in owns:
@@ -731,10 +833,20 @@ def evaluate(
         if t is None:
             out[a.key] = _missing(a, default)
         else:
-            owns[a.key] = _own(a, t, policy, rules, default, shared, now)
-    groups = _groups(owns, shared, policy)
+            owns[a.key] = _own(a, t, policy, rules, default, shared, now, reappeared)
+    # SPEC 5.6 X9; without clean_cross_seeds there are no groups and 6.4 alone decides (rc.1)
+    groups = _groups(owns, shared, policy) if policy.clean_cross_seeds is True else {}
     for k, o in owns.items():
-        out[k] = _finish(o, policy, groups.get(k))
+        out[k] = _finish(o, policy, groups.get(k), shared)
+    if snapshot.unregistered is not None:  # SPEC 5.7; None = off
+        marked = [a for a in assessments if a.unregistered is not None]
+        if marked:
+            decide = UnregisteredRules(snapshot, policy, shared, now, reappeared)
+            done: set[TorrentKey] = set()
+            for a in marked:
+                if a.key not in done:
+                    done.add(a.key)
+                    out[a.key] = merge(out.get(a.key), decide(a))
     return [out[k] for k in sorted(out)]
 
 
