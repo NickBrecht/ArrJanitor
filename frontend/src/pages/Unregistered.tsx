@@ -1,22 +1,26 @@
 // Parts of the UI that exist only for unregistered torrents (SPEC 5.7).
 import { useState } from 'react'
 import { api } from '../api/endpoints'
-import type { Candidate, Settings, TrackerHold, Torrent } from '../api/types'
+import type { Candidate, Settings, TrackerHealth, Torrent } from '../api/types'
 import { CheckField, NumberField } from '../components/fields'
-import { Badge, Callout, Panel, QueryView, Spinner } from '../components/ui'
+import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/ui'
 import { useFeedback } from '../lib/ctx'
-import { formatDate, formatRelative, plural } from '../lib/format'
+import { formatCount, formatDate, formatRelative, plural } from '../lib/format'
 import { Link } from '../lib/router'
-import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText } from '../lib/unregistered'
+import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, HOLD_LABEL, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, TRACKERS_HELP, trackerState, unaccountedText } from '../lib/unregistered'
 import { useApi } from '../lib/useApi'
 
 type Cand = Pick<Candidate, 'unregistered' | 'delete_data' | 'reasons'>
 
-/** Trackers whose torrents wait because too many were reported as deleted at once (U5), each with a release button. */
-export function TrackerHolds({ holds, onChanged }: { holds: TrackerHold[]; onChanged: () => void }) {
+const MAX_NOTES = 3
+
+/** One note per tracker whose reported torrents wait (U5, U5b), with a release button where the hold can be released. */
+export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[]; onChanged: () => void }) {
   const { confirm, toast } = useFeedback()
   const [busy, setBusy] = useState<string | null>(null)
-  const release = async (h: TrackerHold) => {
+  // The server keeps showing the hold until the next scan.
+  const [released, setReleased] = useState<string[]>([])
+  const release = async (h: TrackerHealth) => {
     const ok = await confirm({
       title: `Release the hold on ${h.tracker_host}?`,
       body: (
@@ -31,7 +35,8 @@ export function TrackerHolds({ holds, onChanged }: { holds: TrackerHold[]; onCha
     setBusy(h.tracker_host)
     try {
       const r = await api.unregistered.releaseHold(h.tracker_host)
-      toast(`${plural(r.released, 'torrent')} released. The next scan checks ${r.released === 1 ? 'it' : 'them'} again.`)
+      setReleased((x) => [...x, h.tracker_host])
+      toast(`Hold released for ${plural(r.released, 'torrent')}. It counts from the next scan.`)
     } catch (e) {
       toast((e as Error).message, 'danger')
     } finally {
@@ -39,18 +44,106 @@ export function TrackerHolds({ holds, onChanged }: { holds: TrackerHold[]; onCha
       onChanged()
     }
   }
+  const note = (h: TrackerHealth) => (
+    <Callout key={h.tracker_host} tone="warn" title={`${HOLD_LABEL[h.hold!] ?? 'On hold'}: ${h.tracker_host}.`}>
+      {trackerHoldText(h).map((t) => (
+        <p key={t}>{t}</p>
+      ))}
+      {h.can_release &&
+        (released.includes(h.tracker_host) ? (
+          <p>You released this hold. It counts from the next scan.</p>
+        ) : (
+          <>
+            <p>{releaseHelp(h.held)}</p>
+            <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void release(h)}>
+              {busy === h.tracker_host && <Spinner small />} Release hold
+            </button>
+          </>
+        ))}
+    </Callout>
+  )
+  const holds = trackers.filter((h) => h.hold !== null && h.held > 0)
+  // A few notes are readable; a long row of them would push the torrents off the page.
+  const shown = holds.length > MAX_NOTES ? holds.slice(0, MAX_NOTES - 1) : holds
+  const rest = holds.slice(shown.length)
   return (
     <>
-      {holds.map((h) => (
-        <Callout key={h.tracker_host} tone="warn" title={`On hold: ${h.tracker_host}.`}>
-          <p>{trackerHoldText(h)}</p>
-          <p>{releaseHelp(h.held)}</p>
-          <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void release(h)}>
-            {busy === h.tracker_host && <Spinner small />} Release hold
-          </button>
-        </Callout>
-      ))}
+      {shown.map(note)}
+      {rest.length > 0 && (
+        <details className="more-holds">
+          <summary>
+            {rest.length} more trackers on hold: {rest.slice(0, 3).map((h) => h.tracker_host).join(', ')}
+            {rest.length > 3 && ' …'}
+          </summary>
+          {rest.map(note)}
+        </details>
+      )}
     </>
+  )
+}
+
+/** Every tracker in the last scan: how many torrents work, fail or are reported as deleted (U5b). */
+export function TrackerTable({ trackers }: { trackers: TrackerHealth[] }) {
+  return (
+    <Panel title="Trackers in the last scan" bodyless>
+      <p className="small muted panel-text">{TRACKERS_HELP}</p>
+      {trackers.length === 0 ? (
+        <Empty icon="info" title="No tracker checked yet">
+          The next scan fills this list.
+        </Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="table cards">
+            <thead>
+              <tr>
+                <th scope="col">Tracker</th>
+                <th scope="col">State</th>
+                <th scope="col" className="num">Work</th>
+                <th scope="col" className="num">Problems</th>
+                <th scope="col" className="num">Reported deleted</th>
+                <th scope="col" className="num">No answer</th>
+                <th scope="col" className="num">On hold</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trackers.map((h) => {
+                const st = trackerState(h)
+                return (
+                  <tr key={h.tracker_host}>
+                    <td className="primary-cell name">
+                      {h.tracker_host}
+                      <span className="secondary">{plural(h.torrents, 'torrent')}</span>
+                    </td>
+                    <td data-label="State">
+                      <Badge tone={st.tone}>{st.label}</Badge>
+                    </td>
+                    <td data-label="Work" className="num">{formatCount(h.working)}</td>
+                    <td data-label="Problems" className={`num${h.problems && h.healthy === false ? ' text-danger' : ''}`}>{formatCount(h.problems)}</td>
+                    <td data-label="Reported deleted" className="num">{formatCount(h.unregistered)}</td>
+                    <td data-label="No answer" className="num">{formatCount(h.silent)}</td>
+                    <td data-label="On hold" className={`num${h.held ? ' text-warn' : ''}`}>
+                      {formatCount(h.held)}
+                      {h.until && <div className="small muted">until {formatDate(h.until)}</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+/** SPEC 5.8: approving may delete the only copy of these videos. */
+export function NeverImported({ c }: { c: Pick<Candidate, 'unaccounted_files' | 'reasons' | 'delete_data' | 'status'> }) {
+  const text = unaccountedText(c)
+  if (!text || c.status === 'done' || c.status === 'gone') return null
+  return (
+    <Callout tone="danger" title={text}>
+      They may be your only copy. {c.delete_data ? 'Approving deletes them with everything else in the torrent.' : 'The files stay on disk with the action planned now.'} Look at the files in your download client before you decide.
+    </Callout>
   )
 }
 
@@ -61,6 +154,7 @@ export function UnregisteredDetail({ c, now, torrent }: { c: Cand; now: number; 
   const p = persistence(u, now)
   const files = filesPlan(c)
   const trackers = torrent?.tracker_status ?? []
+  const paused = c.reasons.some((r) => r.code === 'unregistered_tracker_unhealthy')
   return (
     <>
       <h3 className="section-title">What the tracker says</h3>
@@ -69,7 +163,7 @@ export function UnregisteredDetail({ c, now, torrent }: { c: Cand; now: number; 
       </blockquote>
       <div className="req-grid">
         <div className="req">
-          <div className="label">First seen</div>
+          <div className="label">Reported since</div>
           <div className="value">{formatRelative(u.since, now)}</div>
           <div className="vs">{formatDate(u.since)}</div>
         </div>
@@ -77,13 +171,13 @@ export function UnregisteredDetail({ c, now, torrent }: { c: Cand; now: number; 
           <div className="label">Seen in</div>
           <div className="value">{plural(u.scans, 'scan')}</div>
           <div className="vs">
-            needs {u.required_scans} · {p.scansLeft ? <span className="text-warn">{p.scansLeft} to go</span> : <span className="text-ok">met</span>}
+            {paused ? <span className="text-warn">paused</span> : <>needs {u.required_scans} · {p.scansLeft ? <span className="text-warn">{p.scansLeft} to go</span> : <span className="text-ok">met</span>}</>}
           </div>
         </div>
         <div className="req">
           <div className="label">Waiting time</div>
-          <div className="value">{p.hoursLeft ? formatRelative(u.confirmed_from, now) : 'Over'}</div>
-          <div className="vs">{p.hoursLeft ? `until ${formatDate(u.confirmed_from)}` : <span className="text-ok">met</span>}</div>
+          <div className="value">{paused ? 'Starts again' : p.hoursLeft ? formatRelative(u.confirmed_from, now) : 'Over'}</div>
+          <div className="vs">{paused ? 'when the tracker works again' : p.hoursLeft ? `until ${formatDate(u.confirmed_from)}` : <span className="text-ok">met</span>}</div>
         </div>
         <div className="req">
           <div className="label">If you approve</div>
@@ -149,7 +243,7 @@ export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unre
             <NumberField label="And for at least this many hours" value={hours} onValue={setHours} error={errors.hours} min={1} max={720} step={1} />
           </div>
           <p className="small muted m0">
-            Trackers sometimes give a wrong answer for a while. A torrent counts only when both numbers are reached. {s.clean_unregistered && <Link to="/candidates?view=messages">See what your trackers say</Link>}
+            Trackers sometimes give a wrong answer for a while. A torrent counts only when both numbers are reached. {s.clean_unregistered && <Link to="/candidates?view=trackers">See what your trackers say</Link>}
           </p>
         </>
       )}

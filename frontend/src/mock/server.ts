@@ -135,7 +135,7 @@ function finishRun(run: Run) {
     }
   }
   const sup = fx.candidates.filter((c) => c.kind === 'superseded' && c.status !== 'not_superseded' && c.status !== 'gone')
-  run.stats = { ...run.stats, torrents_seen: 412, arr_grabbed: 377, superseded: sup.length, eligible: fx.candidates.filter((c) => ['eligible', 'pending_approval'].includes(c.status)).length, waiting: fx.candidates.filter((c) => c.status === 'waiting').length, actions_planned: ok, actions_ok: ok, actions_dry_run: run.dry_run ? 6 : 0, bytes_freed: freed, bytes_reclaimable: sup.reduce((s, c) => s + c.reclaimable_bytes, 0), evaluated: true, cross_seeds: fx.candidates.filter((c) => c.is_cross_seed).length, unregistered: unregisteredNow().length, tracker_holds: fx.trackerHolds, kept_by_media_server: keptByMedia(), waiting_for_indexing: fx.candidates.filter(isHeld).length }
+  run.stats = { ...run.stats, torrents_seen: 412, arr_grabbed: 377, superseded: sup.length, eligible: fx.candidates.filter((c) => ['eligible', 'pending_approval'].includes(c.status)).length, waiting: fx.candidates.filter((c) => c.status === 'waiting').length, actions_planned: ok, actions_ok: ok, actions_dry_run: run.dry_run ? 6 : 0, bytes_freed: freed, bytes_reclaimable: sup.reduce((s, c) => s + c.reclaimable_bytes, 0), evaluated: true, cross_seeds: fx.candidates.filter((c) => c.is_cross_seed).length, unregistered: unregisteredNow().length, tracker_holds: fx.trackerHolds(), kept_by_media_server: keptByMedia(), waiting_for_indexing: fx.candidates.filter(isHeld).length }
   run.status = 'succeeded'
   run.finished_at = nowIso()
   runningRun = null
@@ -220,7 +220,8 @@ function dashboard() {
     freed_bytes_total: freed + 212 * 1024 ** 3,
     candidate_counts: counts,
     unregistered_pending: fx.candidates.filter((c) => c.kind === 'unregistered' && c.status === 'pending_approval').length,
-    tracker_holds: fx.settings.clean_unregistered ? fx.trackerHolds : [],
+    tracker_holds: fx.settings.clean_unregistered ? fx.trackerHolds() : [],
+    unregistered_counts: fx.candidates.filter((c) => c.kind === 'unregistered').reduce<Record<string, number>>((n, c) => ({ ...n, [c.status]: (n[c.status] ?? 0) + 1 }), {}),
     client_list_holds: fx.clients.filter((c) => c.list_hold).map((c) => ({ client_id: c.id, client_name: c.name, hold: c.list_hold! })),
     last_run: last,
     next_run_at: fx.settings.scheduler_enabled && !NO_SCHEDULER ? nextRunAt : null,
@@ -420,6 +421,7 @@ const routes: Route[] = [
     },
   },
   { method: 'GET', re: /^\/unregistered\/messages$/, fn: () => fx.trackerMessages },
+  { method: 'GET', re: /^\/unregistered\/trackers$/, fn: () => (fx.settings.clean_unregistered ? fx.trackers : []) },
   { method: 'GET', re: /^\/unregistered\/marks$/, fn: () => fx.messageMarks },
   {
     method: 'POST', re: /^\/unregistered\/marks$/, status: 201, fn: (_m, _q, b) => {
@@ -448,16 +450,18 @@ const routes: Route[] = [
   },
   {
     method: 'POST', re: /^\/unregistered\/holds\/release$/, fn: (_m, _q, b) => {
-      const i = fx.trackerHolds.findIndex((h) => h.tracker_host === b.tracker_host)
-      if (i < 0) throw notFound('hold')
-      const [h] = fx.trackerHolds.splice(i, 1)
+      const h = fx.trackers.find((x) => x.tracker_host === b.tracker_host && x.hold)
+      if (!h) throw notFound('hold')
+      if (!h.can_release) throw conflict('this hold ends when the tracker works again')
+      const released = h.held
+      Object.assign(h, { hold: null, held: 0, since: null, until: null, can_release: false })
       for (const c of fx.candidates) {
         if (c.tracker_host !== h.tracker_host || c.status !== 'waiting') continue
         c.reasons = c.reasons.filter((x) => x.code !== 'unregistered_tracker_hold')
         c.status = fx.settings.mode === 'report' ? 'eligible' : 'pending_approval'
         c.decision = 'eligible'
       }
-      return { released: h.held }
+      return { released }
     },
   },
   {

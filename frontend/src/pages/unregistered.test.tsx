@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import type { Candidate, CandidateBulkOut, ClientListHold, TrackerMessage } from '../api/types'
+import type { Candidate, CandidateBulkOut, ClientListHold, TrackerHealth, TrackerMessage } from '../api/types'
 import { FeedbackProvider } from '../components/feedback'
 import { ListHoldBanner } from '../components/ListHolds'
 import type { FeedbackCtx } from '../lib/ctx'
@@ -10,7 +10,7 @@ import { click, render, type } from '../test/render'
 import { runVerb, verbConfirm, filesChoiceConfirm } from './candidateActions'
 import { StateNotes, SummaryAndNotes } from './CandidateDetail'
 import { MessageLists } from './TrackerMessages'
-import { TrackerHolds, UnregisteredDetail, UnregisteredForm } from './Unregistered'
+import { NeverImported, TrackerHolds, TrackerTable, UnregisteredDetail, UnregisteredForm } from './Unregistered'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -26,7 +26,7 @@ const button = (text: string, root: ParentNode = document) => [...root.querySele
 function cand(id: number, over: Partial<Candidate> = {}): Candidate {
   return {
     id, name: `T${id}`, client_name: 'Deluge', kind: 'unregistered', requires_approval: true, status: 'pending_approval', planned_action: 'remove_keep_data', delete_data: false,
-    size_bytes: GB, reclaimable_bytes: 0, reasons: [], unregistered: { tracker_host: 'tracker.example.org', message: 'Unregistered torrent', since: at(-20), scans: 2, required_scans: 3, confirmed_from: at(28), data_choice: 'keep', delete_data_chosen: null }, ...over,
+    size_bytes: GB, reclaimable_bytes: 0, reasons: [], unaccounted_files: 0, unregistered: { tracker_host: 'tracker.example.org', message: 'Unregistered torrent', since: at(-20), scans: 2, required_scans: 3, confirmed_from: at(28), data_choice: 'keep', delete_data_chosen: null }, ...over,
   } as Candidate
 }
 const feedback = (answer: boolean) => ({ confirm: vi.fn(async () => answer), toast: vi.fn() }) satisfies FeedbackCtx
@@ -42,7 +42,7 @@ describe('approving several', () => {
     const o = (fb.confirm.mock.calls as unknown as [Parameters<FeedbackCtx['confirm']>[0]][])[0][0]
     const { container } = await render(o.body)
     const rows = [...container.querySelectorAll('.approve-totals > div')].map((d) => d.textContent)
-    expect(rows).toEqual(['Remove the torrent only, files stay1 (5 GiB)', 'Remove the torrent and delete its files1 (3 GiB)'])
+    expect(rows).toEqual(['Remove the torrent only, files stay1 (5 GiB)', 'Remove the torrent and delete its files1 (up to 3 GiB)'])
     expect(container.textContent).toContain('1 selected torrent cannot be approved now and is left out')
     expect(o.acknowledge).toContain('3 GiB')
   })
@@ -119,21 +119,45 @@ describe('client list hold', () => {
   })
 })
 
+const tracker = (over: Partial<TrackerHealth> = {}): TrackerHealth => ({ tracker_host: 'a.example', torrents: 5, working: 2, problems: 0, unregistered: 3, silent: 0, healthy: true, hold: 'share', held: 3, since: at(-60), until: at(140), can_release: true, ...over })
 describe('tracker hold', () => {
+  it('has no release button while the tracker has problems, and no note for one that works', async () => {
+    const { container } = await wrap(<TrackerHolds trackers={[tracker({ hold: 'unhealthy', healthy: false, problems: 9, can_release: false }), tracker({ tracker_host: 'fine.example', hold: null, held: 0 })]} onChanged={() => undefined} />)
+    expect(container.textContent).toContain('Has problems: a.example.')
+    expect(button('Release hold', container)).toBeNull()
+    expect(container.textContent).not.toContain('fine.example')
+  })
+  it('folds a long row of notes, all of them still there', async () => {
+    const many = Array.from({ length: 16 }, (_, i) => tracker({ tracker_host: `t${i}.example` }))
+    const { container } = await wrap(<TrackerHolds trackers={many} onChanged={() => undefined} />)
+    expect(container.querySelector('summary')!.textContent).toBe('14 more trackers on hold: t2.example, t3.example, t4.example …')
+    expect(container.querySelectorAll('.callout')).toHaveLength(16)
+    expect(container.querySelectorAll('details .callout')).toHaveLength(14)
+    const three = await wrap(<TrackerHolds trackers={many.slice(0, 3)} onChanged={() => undefined} />)
+    expect(three.container.querySelector('details')).toBeNull()
+  })
+  it('lists every tracker with its counts', async () => {
+    const { container } = await render(<TrackerTable trackers={[tracker(), tracker({ tracker_host: 'b.example', torrents: 214, working: 205, problems: 3, unregistered: 4, silent: 2, hold: null, held: 0, until: null })]} />)
+    const rows = [...container.querySelectorAll('tbody tr')].map((x) => [...x.querySelectorAll('td')].map((d) => d.textContent))
+    expect(rows[1]).toEqual(['b.example214 torrents', 'Works', '205', '3', '4', '2', '0'])
+    expect(rows[0].slice(0, 6)).toEqual(['a.example5 torrents', 'On hold', '2', '0', '3', '0'])
+  })
   it('releases one tracker after a confirmation', async () => {
     const rel = vi.spyOn(api.unregistered, 'releaseHold').mockResolvedValue({ released: 3 })
-    await wrap(<TrackerHolds holds={[{ tracker_host: 'a.example', kind: 'share', held: 3, unregistered: 3, total: 5, since: at(-60), until: null }]} onChanged={() => undefined} />)
+    await wrap(<TrackerHolds trackers={[tracker()]} onChanged={() => undefined} />)
     await click(button('Release hold'))
     expect(rel).not.toHaveBeenCalled()
     expect(document.querySelector('dialog')!.textContent).toContain('Releasing removes nothing. The 3 torrents on hold go back to the normal checks, and each one still needs your approval.')
     await click(button('Release hold', document.querySelector('dialog')!))
     expect(rel).toHaveBeenCalledWith('a.example')
+    expect(document.body.textContent).toContain('You released this hold. It counts from the next scan.')
+    expect(button('Release hold')).toBeNull()
   })
 })
 
 describe('tracker messages', () => {
-  const m = (message: string, tracker_host: string, torrents: number, over: Partial<TrackerMessage> = {}): TrackerMessage => ({ message, message_key: message.toLowerCase(), tracker_host, torrents, tracker_class: 'unknown_error', builtin_class: 'unknown_error', mark_id: null, can_mark_removed: true, ...over })
-  const rows = [m('Season pack', 'a.example', 23), m('Season pack', 'b.example', 5), m('Timed out', 'a.example', 17, { tracker_class: 'tracker_problem', builtin_class: 'tracker_problem', can_mark_removed: false }), m('Pruned', 'a.example', 2, { mark_id: 9, tracker_class: 'unregistered' })]
+  const m = (message: string, tracker_host: string, torrents: number, over: Partial<TrackerMessage> = {}): TrackerMessage => ({ message, message_key: message.toLowerCase(), tracker_host, torrents, torrents_all_trackers: torrents, tracker_class: 'unknown_error', builtin_class: 'unknown_error', mark_id: null, can_mark_removed: true, ...over })
+  const rows = [m('Season pack', 'a.example', 23, { torrents_all_trackers: 28 }), m('Season pack', 'b.example', 5, { torrents_all_trackers: 28 }), m('Timed out', 'a.example', 17, { tracker_class: 'tracker_problem', builtin_class: 'tracker_problem', can_mark_removed: false }), m('Pruned', 'a.example', 2, { mark_id: 9, tracker_class: 'unregistered' })]
   const marks = [{ id: 9, message: 'Pruned', message_key: 'pruned', tracker_host: null, meaning: 'removed' as const, created_at: at(-9) }]
   it('shows how many torrents a choice affects before saving, per tracker or for all', async () => {
     const mark = vi.spyOn(api.unregistered, 'mark').mockResolvedValue({} as never)
@@ -219,5 +243,36 @@ describe('setting', () => {
     await click(button('Save', container))
     expect(container.textContent).toContain('A whole number from 2 to 100.')
     expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('video files that were never imported', () => {
+  const pack = cand(1, { kind: 'superseded', unregistered: null, planned_action: 'remove_with_data', delete_data: true, reclaimable_bytes: 4 * GB, size_bytes: 4 * GB, unaccounted_files: 2 })
+  it('are named on top of the detail', async () => {
+    const { container } = await render(<NeverImported c={pack} />)
+    expect(container.querySelector('.callout')!.className).toContain('tone-danger')
+    expect(container.textContent).toMatch(/This torrent holds 2 video files that were never imported\. They may be your only copy\. Approving deletes them/)
+    const none = await render(<NeverImported c={cand(2)} />)
+    expect(none.container.textContent).toBe('')
+  })
+  it('are named in the confirmation of one, and in what the owner ticks', async () => {
+    const o = verbConfirm('approve', [pack])!
+    const { container } = await render(o.body)
+    expect(container.textContent).toMatch(/holds 2 video files that were never imported\. They may be your only copy\. Approving deletes them/)
+    expect(o.acknowledge).toBe('I understand that 4 GiB of files will be deleted, including videos that were never imported.')
+  })
+  it('are named per torrent in the confirmation of several', async () => {
+    const o = verbConfirm('approve', [pack, cand(2), cand(3, { unaccounted_files: 1 })])!
+    const { container } = await render(o.body)
+    expect(container.textContent).toContain('2 of these torrents hold video files that were never imported.')
+    expect([...container.querySelectorAll('.callout li')].map((x) => x.textContent)).toEqual(['T1: 2 video files', 'T3: 1 video file, files stay'])
+  })
+  it('are repeated when the owner chooses to delete the files too', async () => {
+    const { container } = await render(filesChoiceConfirm(cand(3, { unaccounted_files: 1 }), true).body)
+    expect(container.textContent).toContain('This torrent holds 1 video file that was never imported.')
+  })
+  it('never suggests that a removal can be taken back', async () => {
+    const { container } = await render(verbConfirm('approve', [cand(2)])!.body)
+    expect(container.textContent).toContain('ArrJanitor cannot put a removed torrent back.')
   })
 })

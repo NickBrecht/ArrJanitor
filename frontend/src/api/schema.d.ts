@@ -679,7 +679,7 @@ export interface paths {
         put?: never;
         /**
          * Release the torrents of one tracker from the outage hold
-         * @description 404 when the tracker is not held. Every torrent still needs its own approval.
+         * @description 404 when the tracker is not held. Takes effect with the next scan; every torrent still needs its approval.
          */
         post: operations["release_tracker_hold_api_v1_unregistered_holds_release_post"];
         delete?: never;
@@ -701,7 +701,7 @@ export interface paths {
         /**
          * Mark a message as 'removed' or 'ignore', for one tracker or all; replaces an existing mark
          * @description 409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next
-         *     scan; the waiting time of a torrent starts then.
+         *     scan; a torrent that already shows the message counts from when it was first seen.
          */
         post: operations["create_message_mark_api_v1_unregistered_marks_post"];
         delete?: never;
@@ -739,6 +739,26 @@ export interface paths {
          * @description Every distinct error message with how it is classified; unknown ones first, then by number of torrents.
          */
         get: operations["list_tracker_messages_api_v1_unregistered_messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unregistered/trackers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every tracker in the last scan
+         * @description How each tracker answered, and whether its unregistered torrents are held back. Held ones first.
+         */
+        get: operations["list_trackers_api_v1_unregistered_trackers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -785,7 +805,7 @@ export interface components {
          * AuditEvent
          * @enum {string}
          */
-        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "client_list_held" | "client_list_accepted" | "auth";
+        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "tracker_hold_started" | "tracker_hold_ended" | "removal_confirmed" | "client_list_held" | "client_list_accepted" | "auth";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["RuleAction"] | null;
@@ -1049,6 +1069,11 @@ export interface components {
             superseded_at: string;
             /** Tracker Host */
             tracker_host: string | null;
+            /**
+             * Unaccounted Files
+             * @default 0
+             */
+            unaccounted_files: number;
             unregistered?: components["schemas"]["UnregisteredOut"] | null;
             /**
              * Updated At
@@ -1329,6 +1354,13 @@ export interface components {
              * @default []
              */
             tracker_holds: components["schemas"]["TrackerHoldOut"][];
+            /**
+             * Unregistered Counts
+             * @default {}
+             */
+            unregistered_counts: {
+                [key: string]: number;
+            };
             /**
              * Unregistered Pending
              * @default 0
@@ -1838,7 +1870,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -2381,10 +2413,45 @@ export interface components {
          */
         TrackerClass: "ok" | "unregistered" | "tracker_problem" | "unknown_error" | "blank" | "not_observed";
         /**
+         * TrackerHealthOut
+         * @description SPEC 5.7 U5b: one tracker in the last evaluated scan. Every torrent is in exactly one of the four counts.
+         */
+        TrackerHealthOut: {
+            /** Can Release */
+            can_release: boolean;
+            /** Healthy */
+            healthy: boolean | null;
+            /** Held */
+            held: number;
+            /** Hold */
+            hold: string | null;
+            /** Problems */
+            problems: number;
+            /** Silent */
+            silent: number;
+            /** Since */
+            since: string | null;
+            /** Torrents */
+            torrents: number;
+            /** Tracker Host */
+            tracker_host: string;
+            /** Unregistered */
+            unregistered: number;
+            /** Until */
+            until: string | null;
+            /** Working */
+            working: number;
+        };
+        /**
          * TrackerHoldOut
          * @description SPEC 5.7 U5: a tracker whose unregistered torrents are held back because too many of them turned up at once.
          */
         TrackerHoldOut: {
+            /**
+             * Can Release
+             * @default true
+             */
+            can_release: boolean;
             /** Held */
             held: number;
             /** Kind */
@@ -2429,6 +2496,8 @@ export interface components {
             message_key: string;
             /** Torrents */
             torrents: number;
+            /** Torrents All Trackers */
+            torrents_all_trackers: number;
             tracker_class: components["schemas"]["TrackerClass"];
             /** Tracker Host */
             tracker_host: string | null;
@@ -2479,7 +2548,7 @@ export interface components {
              * Format: date-time
              */
             confirmed_from: string;
-            data_choice: components["schemas"]["DataChoice"];
+            data_choice: components["schemas"]["DataChoice"] | null;
             /** Delete Data Chosen */
             delete_data_chosen?: boolean | null;
             /** Message */
@@ -6930,6 +6999,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackerMessageOut"][];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_trackers_api_v1_unregistered_trackers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerHealthOut"][];
                 };
             };
             /** @description unauthorized / setup_required */

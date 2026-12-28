@@ -74,8 +74,9 @@ export const STATUS_HELP: Record<CandidateStatus, string> = {
   kept: 'Kept by an exclusion or the cross-seed policy.',
 }
 /** Status help that depends on the mode (SPEC 6.6): what happens next to an eligible / pending candidate. */
-export function statusHelp(status: CandidateStatus, mode: Mode | null, kind: CandidateKind = 'superseded'): string {
+export function statusHelp(status: CandidateStatus, mode: Mode | null, kind: CandidateKind = 'superseded', requiresApproval = false): string {
   if (kind === 'unregistered') return unregisteredStatusHelp(status, mode)
+  if (status === 'pending_approval' && mode === 'auto' && requiresApproval) return 'Passes every safety rule, but needs your approval, in automatic mode too.'
   if (status === 'eligible') {
     if (mode === 'auto') return 'Passes every safety rule. Automatic mode: its action runs in the next scan.'
     if (mode === 'manual') return 'Passes every safety rule. Manual approval mode: it moves to Pending approval when the queue is refreshed.'
@@ -162,6 +163,8 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   unregistered: 'Unregistered',
   unregistered_not_persistent: 'Not confirmed for long enough yet',
   unregistered_tracker_hold: 'On hold: the tracker may have a problem',
+  unregistered_tracker_unhealthy: 'The tracker has problems',
+  unaccounted_files: 'Video files never imported',
   unregistered_other_trackers: 'Other trackers may still have it',
   unregistered_not_confirmed: 'Tracker not checked in this scan',
   unregistered_data_kept: 'Files kept',
@@ -186,8 +189,10 @@ const BLOCKING: ReasonCode[] = [
   'vanished_sharer',
   'unregistered_not_persistent',
   'unregistered_tracker_hold',
+  'unregistered_tracker_unhealthy',
   'unregistered_other_trackers',
   'unregistered_not_confirmed',
+  'unaccounted_files',
 ]
 export function reasonTone(code: ReasonCode): Tone {
   if (code === 'eligible' || code === 'unregistered' || code === 'superseded' || code === 'superseded_cross_seed') return 'accent'
@@ -234,6 +239,9 @@ export const EVENT_LABEL: Record<AuditEvent, string> = {
   group_aborted: 'Group stopped',
   client_list_held: 'Client list on hold',
   client_list_accepted: 'Client list accepted',
+  tracker_hold_started: 'Tracker on hold',
+  tracker_hold_ended: 'Tracker hold ended',
+  removal_confirmed: 'Removal checked',
   auth: 'Auth',
 }
 export const ALL_EVENTS = Object.keys(EVENT_LABEL) as AuditEvent[]
@@ -250,7 +258,7 @@ export function mediaServerHeadline(c: Candidate): string | null {
 export function candidateHeadline(c: Candidate): string | null {
   const ms = mediaServerHeadline(c)
   if (ms) return ms
-  for (const code of ['no_tracker_host', 'vanished_sharer', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed'] as const)
+  for (const code of ['no_tracker_host', 'vanished_sharer', 'unregistered_tracker_unhealthy', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed'] as const)
     if (c.reasons.some((r) => r.code === code)) return REASON_LABEL[code]
   if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
   if (c.reasons.some((r) => r.code === 'group_waiting')) return REASON_LABEL.group_waiting
@@ -294,12 +302,12 @@ export function resultTone(result: string | null | undefined): Tone {
 
 /**
  * Verbs the UI offers per status (SPEC 6.6). The server is the authority and answers 409 otherwise.
- * approve: pending_approval/failed, manual mode only (unregistered torrents: in automatic mode too). reset: skipped/approved/excluded (removes the hash exclusion).
+ * approve: pending_approval/failed, manual mode only (with `requires_approval`: in automatic mode too). reset: skipped/approved/excluded (removes the hash exclusion).
  */
 const STICKY: CandidateStatus[] = ['skipped', 'excluded', 'done', 'gone']
-export function allowedVerbs(status: CandidateStatus, mode: Mode, kind: CandidateKind = 'superseded'): CandidateVerb[] {
+export function allowedVerbs(status: CandidateStatus, mode: Mode, requiresApproval = false): CandidateVerb[] {
   const v: CandidateVerb[] = []
-  if ((mode === 'manual' || (mode === 'auto' && kind === 'unregistered')) && (status === 'pending_approval' || status === 'failed')) v.push('approve')
+  if ((mode === 'manual' || (mode === 'auto' && requiresApproval)) && (status === 'pending_approval' || status === 'failed')) v.push('approve')
   if (!STICKY.includes(status)) v.push('skip')
   if (status !== 'excluded' && status !== 'done' && status !== 'gone') v.push('exclude')
   if (status === 'skipped' || status === 'approved' || status === 'excluded') v.push('reset')

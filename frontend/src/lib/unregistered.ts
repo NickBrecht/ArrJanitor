@@ -1,5 +1,5 @@
 // Wording and small calculations for unregistered torrents (SPEC 5.7) and client list holds (SPEC 4.6).
-import type { Candidate, ClientListHold, TrackerClass, TrackerHold, TrackerMessage } from '../api/types'
+import type { Candidate, ClientListHold, TrackerClass, TrackerHealth, TrackerMessage } from '../api/types'
 import { formatCount, formatDate, formatHours, plural } from './format'
 
 /** "1 torrent", "3,400 torrents" */
@@ -36,7 +36,8 @@ export function filesPlan(c: Pick<Candidate, 'delete_data' | 'reasons' | 'unregi
       label: 'Files deleted too',
       why: chosen ? 'You chose to delete the files too.' : 'Sonarr/Radarr imported these files and replaced all of them with newer ones.',
     }
-  const reason = c.reasons.find((r) => r.code === 'unregistered_data_kept')?.message
+  // The label already says that the files are kept.
+  const reason = c.reasons.find((r) => r.code === 'unregistered_data_kept')?.message.replace(/^The data is kept: (.)/, (_m, x: string) => x.toUpperCase())
   return {
     deleted: false,
     label: 'Files kept',
@@ -44,21 +45,48 @@ export function filesPlan(c: Pick<Candidate, 'delete_data' | 'reasons' | 'unregi
   }
 }
 
-type HoldFacts = Pick<TrackerHold, 'tracker_host' | 'kind' | 'unregistered' | 'total' | 'held' | 'until'>
-/** Why a tracker is on hold and when that ends (SPEC 5.7 U5). `held` leaves out torrents the owner released before; a
- * "burst" hold also leaves out torrents that were reported earlier, so it can be smaller than `unregistered`. */
-export function trackerHoldText(h: HoldFacts): string {
-  const burst = h.kind === 'burst'
+const CANNOT_TELL = 'ArrJanitor cannot tell a deleted torrent from a tracker problem'
+/** Why torrents of a tracker are on hold and when that ends (SPEC 5.7 U5, U5b). */
+export function trackerHoldText(h: TrackerHealth): string[] {
+  const wait = `${count(h.held)} ${h.held === 1 ? 'waits' : 'wait'}`
+  if (h.hold === 'unhealthy') {
+    if (h.healthy === null) return [`Most torrents on ${h.tracker_host} have no answer yet, probably because the client has just started. Until they do, ${CANNOT_TELL}, so ${wait}.`]
+    return [
+      `${h.tracker_host} has problems: ${formatCount(h.problems)} of ${count(h.torrents)} report errors and ${formatCount(h.working)} work. ${CANNOT_TELL} now, so ${wait}.`,
+      'When the tracker works again, the waiting time starts from the beginning. Approvals given before are withdrawn.',
+    ]
+  }
   const rest = h.unregistered - h.held
+  const end = h.until ? `until ${formatDate(h.until)}, or until you release the hold` : 'as long as that lasts, or until you release the hold'
+  const why =
+    h.hold === 'burst'
+      ? `Many torrents on ${h.tracker_host} were reported as deleted within a short time. That often is a tracker problem.`
+      : h.working === 0
+        ? `No other torrent shows that ${h.tracker_host} works, so ${CANNOT_TELL}.`
+        : `${formatCount(h.unregistered)} of your ${count(h.torrents)} on ${h.tracker_host} ${h.unregistered === 1 ? 'is' : 'are'} reported as deleted. ${h.torrents <= 10 ? `With so few torrents there, ${CANNOT_TELL}.` : 'That is a large part of them, which looks like a tracker problem.'}`
   return [
-    burst ? `${count(h.held)} on ${h.tracker_host} were reported as deleted within one day.` : `${formatCount(h.unregistered)} of your ${count(h.total)} on ${h.tracker_host} are reported as deleted.`,
-    'So many at once usually means that the tracker has a problem, so they wait.',
-    rest > 0 ? (burst ? `${formatCount(rest)} more on this tracker ${rest === 1 ? 'is' : 'are'} not on hold: reported earlier, or released by you.` : `${formatCount(rest)} of them ${rest === 1 ? 'is' : 'are'} not on hold, because you released ${rest === 1 ? 'it' : 'them'} before.`) : '',
-    h.until ? `The hold ends on ${formatDate(h.until)} if nothing new turns up.` : 'The hold ends by itself when fewer than half are reported as deleted.',
-  ]
-    .filter(Boolean)
-    .join(' ')
+    `${why} ${wait[0].toUpperCase()}${wait.slice(1)} ${end}.`,
+    rest > 0 ? `${formatCount(rest)} more ${rest === 1 ? 'is' : 'are'} reported as deleted but not on hold: reported longer ago, or released by you.` : '',
+  ].filter(Boolean)
 }
+
+export const HOLD_LABEL: Record<string, string> = { unhealthy: 'Has problems', share: 'On hold', burst: 'On hold' }
+/** State of a tracker in the last scan, in a word or two. */
+export function trackerState(h: TrackerHealth): { label: string; tone: 'ok' | 'warn' | 'danger' | 'muted' } {
+  if (h.healthy === false) return { label: 'Has problems', tone: 'danger' }
+  if (h.healthy === null) return { label: 'No answer yet', tone: 'muted' }
+  return h.hold ? { label: 'On hold', tone: 'warn' } : { label: 'Works', tone: 'ok' }
+}
+export const TRACKERS_HELP =
+  'A tracker with problems can report good torrents as deleted. ArrJanitor compares all your torrents on it: if too many fail, or if you have too few there to compare, the reported ones wait. A deleted torrent on a tracker with up to 10 of your torrents waits 8 days, or until you release it.'
+
+/** SPEC 5.8: videos in the torrent that no import accounts for. Null when there is nothing to say. */
+export function unaccountedText(c: Pick<Candidate, 'unaccounted_files' | 'reasons'>): string | null {
+  const n = c.unaccounted_files
+  if (n > 0) return `This torrent holds ${plural(n, 'video file')} that ${n === 1 ? 'was' : 'were'} never imported.`
+  return c.reasons.some((r) => r.code === 'unaccounted_files') ? 'It is not known whether every video file in this torrent was imported.' : null
+}
+
 /** What the release button does, next to the button. */
 export const releaseHelp = (held: number) =>
   `Releasing removes nothing. ${held === 1 ? 'The torrent on hold goes back to the normal checks and still needs' : `The ${count(held)} on hold go back to the normal checks, and each one still needs`} your approval.`
@@ -92,6 +120,7 @@ export const CLASS_LABEL: Record<TrackerClass, string> = {
 export interface MessageGroup {
   key: string
   message: string
+  /** each torrent once, even when several of its trackers say this */
   torrents: number
   hosts: { host: string | null; torrents: number; tracker_class: TrackerClass; mark_id: number | null }[]
   builtin: TrackerClass
@@ -100,8 +129,7 @@ export interface MessageGroup {
 export function groupMessages(rows: TrackerMessage[]): MessageGroup[] {
   const m = new Map<string, MessageGroup>()
   for (const r of rows) {
-    const g = m.get(r.message_key) ?? { key: r.message_key, message: r.message, torrents: 0, hosts: [], builtin: r.builtin_class, canMarkRemoved: r.can_mark_removed }
-    g.torrents += r.torrents
+    const g = m.get(r.message_key) ?? { key: r.message_key, message: r.message, torrents: r.torrents_all_trackers, hosts: [], builtin: r.builtin_class, canMarkRemoved: r.can_mark_removed }
     g.canMarkRemoved = g.canMarkRemoved && r.can_mark_removed
     g.hosts.push({ host: r.tracker_host, torrents: r.torrents, tracker_class: r.tracker_class, mark_id: r.mark_id })
     m.set(r.message_key, g)

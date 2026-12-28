@@ -15,7 +15,7 @@ import { eligibility } from '../lib/eligibility'
 import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
 import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, type NoteInput } from '../lib/dataNotes'
 import { filesPlan } from '../lib/unregistered'
-import { UnregisteredDetail } from './Unregistered'
+import { NeverImported, UnregisteredDetail } from './Unregistered'
 
 interface Extra {
   rule: Rule | null
@@ -48,9 +48,9 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
     onChanged(runId)
   }
 
-  const verbs = c ? allowedVerbs(c.status, mode, c.kind) : []
+  const verbs = c ? allowedVerbs(c.status, mode, c.requires_approval) : []
   // The other choice about the files, only where the server allows one (SPEC 5.7 U7).
-  const otherFiles = c?.unregistered && c.unregistered.data_choice !== 'keep_required' && verbs.includes('approve') ? !c.delete_data : null
+  const otherFiles = c?.kind === 'unregistered' && c.unregistered && c.unregistered.data_choice !== 'keep_required' && verbs.includes('approve') ? !c.delete_data : null
   return (
     <Modal
       title={c ? <Breakable text={c.name} /> : 'Candidate'}
@@ -111,12 +111,13 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         <Badge tone={STATUS_TONE[c.status]}>{statusLabel(c.status, c.kind)}</Badge>
         {c.kind === 'unregistered' && <UnregisteredBadge />}
         {c.is_cross_seed && <CrossSeedBadge />}
-        <span className="small muted">{statusHelp(c.status, mode, c.kind)}</span>
+        <span className="small muted">{statusHelp(c.status, mode, c.kind, c.requires_approval)}</span>
       </div>
       <SummaryAndNotes c={c} />
+      <NeverImported c={c} />
       {revocation && (
         <Callout tone="warn">
-          <strong>{revocationText(revocation)}</strong> {revocation.cause === 'vanished_sharer' ? 'Nothing runs until you approve again, after the wait below' : 'An approval covers only the action shown when you approved it. Nothing runs until you approve again'}
+          <strong>{revocationText(revocation)}</strong> {revocation.cause !== 'more_destructive' ? 'Nothing runs until you approve again' : 'An approval covers only the action shown when you approved it. Nothing runs until you approve again'}
           {' '}(revoked {formatRelative(revocation.at)}).
         </Callout>
       )}
@@ -182,6 +183,11 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
 
       {c.cross_seed_parents.length > 0 && <CrossSeedParents c={c} />}
 
+      {!unreg && c.unregistered && (
+        <p className="small muted">
+          {c.unregistered.tracker_host ?? 'Its tracker'} also reports this torrent as deleted (“{c.unregistered.message}”).
+        </p>
+      )}
       {unreg && <UnregisteredDetail c={c} now={now} torrent={torrent.data?.items[0]} />}
 
       <h3 className="section-title">{unreg ? 'In your library' : c.status === 'not_superseded' ? 'Sonarr/Radarr history' : 'Why it is superseded'}</h3>

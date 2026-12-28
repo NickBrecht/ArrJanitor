@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/endpoints'
-import type { Candidate, CandidateKind, CandidateSort, CandidateStatus, CandidateVerb, Mode, SortOrder } from '../api/types'
+import type { Candidate, CandidateKind, Dashboard, CandidateSort, CandidateStatus, CandidateVerb, Mode, SortOrder } from '../api/types'
 import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { RunProgress } from '../components/RunProgress'
@@ -15,8 +15,8 @@ import { Link } from '../lib/router'
 import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { CandidateDetail } from './CandidateDetail'
-import { filesPlan, NO_SEEDING_RULES, persistence } from '../lib/unregistered'
-import { TrackerMessages } from './TrackerMessages'
+import { filesPlan, NO_SEEDING_RULES, persistence, unaccountedText } from '../lib/unregistered'
+import { TrackersView } from './TrackerMessages'
 import { TrackerHolds } from './Unregistered'
 
 const ACTIVE: CandidateStatus[] = ['pending_approval', 'failed', 'approved', 'eligible', 'waiting']
@@ -30,6 +30,14 @@ const SORTS: { value: SortKey; label: string; sort: CandidateSort; order: SortOr
   { value: 'eligible', label: 'Eligible at (soonest first)', sort: 'eligible_at', order: 'asc' },
   { value: 'name', label: 'Name (A–Z)', sort: 'name', order: 'asc' },
 ]
+
+/** `candidate_counts` holds both kinds; `unregistered_counts` is the part of it that is unregistered. */
+function kindCounts(d: Pick<Dashboard, 'candidate_counts' | 'unregistered_counts'> | null, kind: CandidateKind | undefined): Record<string, number> {
+  if (!d) return {}
+  if (kind === 'unregistered') return Object.fromEntries(ALL_STATUSES.map((s) => [s, d.unregistered_counts[s] ?? 0]))
+  if (!kind) return d.candidate_counts
+  return Object.fromEntries(Object.entries(d.candidate_counts).map(([s, n]) => [s, n - (d.unregistered_counts[s] ?? 0)]))
+}
 
 const noTracker = (c: Candidate) => c.reasons.some((r) => r.code === 'no_tracker_host')
 
@@ -48,13 +56,13 @@ export function CandidatesPage() {
   const crossSeed = crossParam === 'true' ? true : crossParam === 'false' ? false : undefined
   const settings = useApi(() => api.settings.get(), [])
   const hardlinks = settings.data?.cross_seeds_use_hardlinks ?? null
-  const messagesView = viewParam === 'messages'
+  const trackersView = viewParam === 'trackers'
   // Two separate lists while the check for unregistered torrents is on; one list without it, as before.
-  const split = !!settings.data?.clean_unregistered || kindParam === 'unregistered' || messagesView
-  const unreg = kindParam === 'unregistered' && !messagesView
+  const split = !!settings.data?.clean_unregistered || kindParam === 'unregistered' || trackersView
+  const unreg = kindParam === 'unregistered' && !trackersView
   const kind: CandidateKind | undefined = unreg ? 'unregistered' : split ? 'superseded' : undefined
   const mediaKept = viewParam === 'media_kept' && !unreg
-  const listing = !mediaKept && !messagesView
+  const listing = !mediaKept && !trackersView
   const [now] = useState(() => Date.now())
   const filterKey = `${kind}|${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}|${crossParam}`
   const [pageState, setPageState] = useState({ key: filterKey, page: 1, selected: new Set<number>() })
@@ -89,10 +97,10 @@ export function CandidatesPage() {
   )
   // A search that finds nothing in the queue may match a torrent kept by a media server (no candidate row, SPEC 5.5).
   const keptMatches = useApi(() => api.torrents.list({ reason: 'still_in_media_server', q: qParam ?? undefined, client_id: clientId, page_size: 1 }), [qParam, clientParam], { enabled: !!qParam && listing && !unreg })
+  const trackers = useApi(() => api.unregistered.trackers(), [unreg], { enabled: unreg })
   const items: Candidate[] = q.data?.items ?? []
   const selItems = items.filter((c) => selected.has(c.id))
-  // The server counts both kinds together, so no numbers on the chips while the lists are separate.
-  const counts: Record<string, number> = split ? {} : (dashboard?.candidate_counts ?? {})
+  const counts = kindCounts(dashboard, kind)
 
   const toggleStatus = (s: CandidateStatus) => {
     const set = new Set(statuses)
@@ -114,39 +122,39 @@ export function CandidatesPage() {
   }
 
   const effMode: Mode = mode ?? 'report'
-  const bulkVerbs: CandidateVerb[] = (['approve', 'skip', 'exclude', 'reset'] as CandidateVerb[]).filter((v) => selItems.some((c) => allowedVerbs(c.status, effMode, c.kind).includes(v)))
+  const bulkVerbs: CandidateVerb[] = (['approve', 'skip', 'exclude', 'reset'] as CandidateVerb[]).filter((v) => selItems.some((c) => allowedVerbs(c.status, effMode, c.requires_approval).includes(v)))
   const allOnPage = items.length > 0 && items.every((c) => selected.has(c.id))
 
   return (
     <>
-      <PageHead title="Candidates" sub={unreg ? 'Torrents that their tracker has deleted. Nothing here is removed without your approval.' : messagesView ? 'What your trackers say about torrents that no longer work.' : 'Torrents that Sonarr/Radarr have fully replaced. Each one is checked against its tracker rule before anything happens to it.'}>
-        <button type="button" className="btn" onClick={() => { q.reload(); refreshDashboard() }} disabled={q.loading || !listing}>
+      <PageHead title="Candidates" sub={unreg ? 'Torrents that their tracker has deleted. Nothing here is removed without your approval.' : trackersView ? 'How your trackers answered in the last scan, and what their messages mean.' : 'Torrents that Sonarr/Radarr have fully replaced. Each one is checked against its tracker rule before anything happens to it.'}>
+        <button type="button" className="btn" onClick={() => { q.reload(); refreshDashboard(); if (unreg) trackers.reload() }} disabled={q.loading || !listing}>
           <Icon name="refresh" size={16} /> Refresh
         </button>
       </PageHead>
 
       {split && (
         <div className="tabs" role="tablist" aria-label="Kinds of candidates">
-          <button type="button" role="tab" aria-selected={!unreg && !messagesView} onClick={() => { setViewParam(null); setStatusParam(null); setKindParam(null) }}>
+          <button type="button" role="tab" aria-selected={!unreg && !trackersView} onClick={() => { setViewParam(null); setStatusParam(null); setKindParam(null) }}>
             Superseded
           </button>
           <button type="button" role="tab" aria-selected={unreg} onClick={() => { setViewParam(null); setStatusParam(null); setKindParam('unregistered') }}>
             Unregistered{(dashboard?.unregistered_pending ?? 0) > 0 && <span className="tab-count" aria-label={`${dashboard!.unregistered_pending} waiting for approval`}>{dashboard!.unregistered_pending}</span>}
           </button>
-          <button type="button" role="tab" aria-selected={messagesView} onClick={() => { setStatusParam(null); setKindParam(null); setViewParam('messages') }}>
-            Messages
+          <button type="button" role="tab" aria-selected={trackersView} onClick={() => { setStatusParam(null); setKindParam(null); setViewParam('trackers') }}>
+            Trackers
           </button>
         </div>
       )}
 
-      {mode === 'report' && !messagesView && (
+      {mode === 'report' && !trackersView && (
         <Callout tone="info" title="Report-only mode.">
           Nothing is removed and approval is not available. Switch to {MODE_LABEL.manual} in <Link to="/settings">Settings</Link> to review and approve candidates.
         </Callout>
       )}
-      {mode === 'auto' && !unreg && !messagesView && (
+      {mode === 'auto' && !unreg && !trackersView && (
         <Callout tone="warn" title="Automatic mode.">
-          Eligible candidates are acted on in every run without approval. Skip or exclude anything you want to keep.
+          Eligible candidates are acted on in every run without approval. Only torrents with video files that were never imported wait for you. Skip or exclude anything you want to keep.
         </Callout>
       )}
       {applyRun !== null && (
@@ -163,15 +171,15 @@ export function CandidatesPage() {
         </Panel>
       )}
 
-      {messagesView && <TrackerMessages />}
+      {trackersView && <TrackersView />}
       {unreg && (
         <>
-          <TrackerHolds holds={dashboard?.tracker_holds ?? []} onChanged={() => { refreshDashboard(); q.reload() }} />
+          <TrackerHolds trackers={trackers.data ?? []} onChanged={() => { trackers.reload(); refreshDashboard(); q.reload() }} />
           <p className="small muted">{NO_SEEDING_RULES}</p>
         </>
       )}
 
-      {!messagesView && <>
+      {!trackersView && <>
       <div className="chip-group" role="group" aria-label="Filter by status">
         <button type="button" className="chip" aria-pressed={!mediaKept && statusParam === null} onClick={() => { setViewParam(null); setStatusParam(null) }}>
           Active
@@ -231,7 +239,7 @@ export function CandidatesPage() {
           <select id="cand-sort" value={sort.value} onChange={(e) => setSortParam(e.target.value === 'superseded' ? null : e.target.value)}>
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>
-                {unreg && s.value === 'superseded' ? 'First seen (oldest first)' : s.label}
+                {unreg && s.value === 'superseded' ? 'Reported since (oldest first)' : s.label}
               </option>
             ))}
           </select>
@@ -264,8 +272,8 @@ export function CandidatesPage() {
                 </span>
                 {bulkVerbs.length === 0 && <span className="small muted">No action applies to the selection.</span>}
                 {bulkVerbs.map((v) => (
-                  <button key={v} type="button" className={`btn sm${v === 'approve' ? ' danger' : ''}`} disabled={busyVerb !== null} onClick={() => void act(v, selItems.filter((c) => allowedVerbs(c.status, effMode, c.kind).includes(v)))}>
-                    {busyVerb === v && <Spinner small />} {VERB_LABEL[v]} ({selItems.filter((c) => allowedVerbs(c.status, effMode, c.kind).includes(v)).length})
+                  <button key={v} type="button" className={`btn sm${v === 'approve' ? ' danger' : ''}`} disabled={busyVerb !== null} onClick={() => void act(v, selItems.filter((c) => allowedVerbs(c.status, effMode, c.requires_approval).includes(v)))}>
+                    {busyVerb === v && <Spinner small />} {VERB_LABEL[v]} ({selItems.filter((c) => allowedVerbs(c.status, effMode, c.requires_approval).includes(v)).length})
                   </button>
                 ))}
                 <button type="button" className="btn sm ghost" onClick={() => setSelected(new Set())}>
@@ -288,7 +296,7 @@ export function CandidatesPage() {
                         </th>
                         <th scope="col">Torrent</th>
                         <th scope="col">Status</th>
-                        <th scope="col">{unreg ? 'First seen' : 'Superseded'}</th>
+                        <th scope="col">{unreg ? 'Reported since' : 'Superseded'}</th>
                         <th scope="col">{unreg ? 'If you approve' : 'Rule / action'}</th>
                         <th scope="col" className="num">Size</th>
                         <th scope="col" className="actions">
@@ -298,8 +306,10 @@ export function CandidatesPage() {
                     </thead>
                     <tbody>
                       {items.map((c) => {
-                        const verbs = allowedVerbs(c.status, effMode, c.kind)
+                        const verbs = allowedVerbs(c.status, effMode, c.requires_approval)
                         const sel = selected.has(c.id)
+                        // A superseded candidate can carry this, too; then it only adds a line.
+                        const u = c.kind === 'unregistered' ? c.unregistered : null
                         return (
                           <tr key={c.id} className={sel ? 'selected' : undefined}>
                             <td className="check">
@@ -323,9 +333,14 @@ export function CandidatesPage() {
                               </button>
                               {c.kind === 'unregistered' && <UnregisteredBadge />}
                               {c.is_cross_seed && <CrossSeedBadge />}
-                              {c.unregistered && (
+                              {unaccountedText(c) && c.status !== 'done' && c.status !== 'gone' && (
+                                <span className="secondary text-danger">
+                                  <Icon name="alert" size={12} /> {c.unaccounted_files ? `${plural(c.unaccounted_files, 'video file')} never imported` : 'Not known whether every video was imported'}
+                                </span>
+                              )}
+                              {u && (
                                 <span className="secondary tracker-line">
-                                  {c.unregistered.tracker_host ?? 'A tracker'}: “{c.unregistered.message}”
+                                  {u.tracker_host ?? 'A tracker'}: “{u.message}”
                                 </span>
                               )}
                               <span className="secondary">
@@ -339,18 +354,18 @@ export function CandidatesPage() {
                               )}
                             </td>
                             <td data-label="Status">
-                              <Badge tone={STATUS_TONE[c.status]} title={statusHelp(c.status, effMode, c.kind)}>
+                              <Badge tone={STATUS_TONE[c.status]} title={statusHelp(c.status, effMode, c.kind, c.requires_approval)}>
                                 {statusLabel(c.status, c.kind)}
                               </Badge>
-                              {c.status === 'waiting' && c.unregistered && !persistence(c.unregistered, now).done && <div className="small muted">{persistence(c.unregistered, now).text}</div>}
-                              {c.status === 'waiting' && c.eligible_at && !c.unregistered && <div className="small muted">eligible {formatRelative(c.eligible_at)}</div>}
+                              {c.status === 'waiting' && u && !c.reasons.some((x) => x.code === 'unregistered_tracker_unhealthy') && !persistence(u, now).done && <div className="small muted">{persistence(u, now).text}</div>}
+                              {c.status === 'waiting' && c.eligible_at && !u && <div className="small muted">eligible {formatRelative(c.eligible_at)}</div>}
                               {candidateHeadline(c) && <div className="small text-warn">{candidateHeadline(c)}</div>}
                             </td>
-                            <td data-label={c.unregistered ? 'First seen' : 'Superseded'} className="nowrap" title={formatDate(c.unregistered?.since ?? c.superseded_at)}>
-                              {formatRelative(c.unregistered?.since ?? c.superseded_at)}
-                              {c.unregistered && <div className="small muted">{plural(c.unregistered.scans, 'scan')}</div>}
+                            <td data-label={u ? 'Reported since' : 'Superseded'} className="nowrap" title={formatDate(u?.since ?? c.superseded_at)}>
+                              {formatRelative(u?.since ?? c.superseded_at)}
+                              {u && <div className="small muted">{plural(u.scans, 'scan')}</div>}
                             </td>
-                            {c.unregistered ? (
+                            {u ? (
                               <td data-label="If you approve" className="files-cell">
                                 <Badge tone={filesPlan(c).deleted ? 'danger' : 'muted'}>{filesPlan(c).label}</Badge>
                                 <div className="small muted">{filesPlan(c).why}</div>
@@ -363,7 +378,7 @@ export function CandidatesPage() {
                             )}
                             <td data-label="Size" className="num">
                               {formatBytes(c.size_bytes)}
-                              {!c.unregistered && c.size_bytes !== c.reclaimable_bytes && <div className="small muted">{formatBytes(c.reclaimable_bytes)} freed</div>}
+                              {!u && c.size_bytes !== c.reclaimable_bytes && <div className="small muted">{formatBytes(c.reclaimable_bytes)} freed</div>}
                               {showMayNotFree(c, hardlinks) && (
                                 <div>
                                   <Badge tone="warn" title={MAY_NOT_FREE_HELP}>May not free space</Badge>

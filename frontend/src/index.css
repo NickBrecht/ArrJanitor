@@ -424,3 +424,7 @@ dialog.modal::backdrop { background: #000a; }
   .table.cards td.files-cell > div { grid-column: 1 / -1; text-align: left; }
 }
 @media (max-width: 480px) { .tabs button { padding: 8px 10px; } }
+.panel-text { padding: 10px 14px 0; margin: 0 0 8px; max-width: 900px; }
+.callout ul { margin: 6px 0 0; padding-left: 18px; }
+.more-holds { margin-bottom: 12px; }
+.more-holds summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; overflow-wrap: anywhere; }

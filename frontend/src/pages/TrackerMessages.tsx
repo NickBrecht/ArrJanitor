@@ -9,16 +9,23 @@ import { useFeedback } from '../lib/ctx'
 import { formatDate, plural } from '../lib/format'
 import { affected, CLASS_LABEL, groupMessages, undecided, type MessageGroup } from '../lib/unregistered'
 import { useApi } from '../lib/useApi'
+import { TrackerHolds, TrackerTable } from './Unregistered'
 
 const MEANING_LABEL: Record<MessageMeaning, string> = { removed: 'Means removed', ignore: 'Ignore' }
 const hostLabel = (h: string | null) => h ?? 'unknown tracker'
 
-export function TrackerMessages() {
+export function TrackersView() {
   const q = useApi(async () => {
-    const [messages, marks] = await Promise.all([api.unregistered.messages(), api.unregistered.marks()])
-    return { messages, marks }
+    const [trackers, messages, marks] = await Promise.all([api.unregistered.trackers(), api.unregistered.messages(), api.unregistered.marks()])
+    return { trackers, messages, marks }
   }, [])
-  return <QueryView q={q} loadingLabel="Loading messages…">{(d) => <MessageLists messages={d.messages} marks={d.marks} onChanged={q.reload} />}</QueryView>
+  return <QueryView q={q} loadingLabel="Loading trackers…">{(d) => (
+        <>
+          <TrackerHolds trackers={d.trackers} onChanged={q.reload} />
+          <TrackerTable trackers={d.trackers} />
+          <MessageLists messages={d.messages} marks={d.marks} onChanged={q.reload} />
+        </>
+      )}</QueryView>
 }
 
 export function MessageLists({ messages, marks, onChanged }: { messages: TrackerMessage[]; marks: MessageMark[]; onChanged: () => void }) {
@@ -198,7 +205,7 @@ export function MarkDialog({ g, meaning, onClose, onSaved }: { g: MessageGroup; 
           {meaning === 'removed'
             ? `${n === 1 ? 'It' : 'They'} can appear under Unregistered after the next scan. Nothing is removed without your approval.`
             : `ArrJanitor treats ${n === 1 ? 'it' : 'them'} as if the tracker had said nothing.`}{' '}
-          You can undo this choice at any time.
+          You can undo this choice later, but torrents removed until then stay removed.
         </p>
       </div>
     </Modal>

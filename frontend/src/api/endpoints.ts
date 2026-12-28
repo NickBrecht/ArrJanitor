@@ -138,6 +138,7 @@ export const api = {
     marks: () => get<T.MessageMark[]>('/unregistered/marks'),
     mark: (body: T.MessageMarkIn) => post<T.MessageMark>('/unregistered/marks', body),
     unmark: (id: number) => del(`/unregistered/marks/${id}`),
+    trackers: () => get<T.TrackerHealth[]>('/unregistered/trackers'),
     releaseHold: (tracker_host: string) => post<{ released: number }>('/unregistered/holds/release', { tracker_host }),
   },
 

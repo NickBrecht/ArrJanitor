@@ -94,7 +94,7 @@ function DashboardBody({ d }: { d: Dashboard }) {
       )}
       {d.tracker_holds.length > 0 && (
         <Callout tone="warn" title={`On hold: ${d.tracker_holds.map((h) => h.tracker_host).join(', ')}.`}>
-          Many torrents were reported as deleted at about the same time, so they wait. <Link to="/candidates?kind=unregistered">See unregistered torrents</Link>
+          These trackers may have a problem, so torrents they report as deleted wait. <Link to="/candidates?kind=unregistered">See unregistered torrents</Link>
         </Callout>
       )}
       {d.unregistered_pending > 0 && (
