@@ -43,7 +43,8 @@ _PROBLEM_PHRASES = (
     "try again", "rate limit", "too many", "slow down", "min interval", "announce interval", "min announce interval",
     "unauthorized", "forbidden", "authentication", "permission", "passkey", "pass key", "torrent pass",
     "torrent_pass", "auth key", "account", "banned", "unregistered user", "unknown user", "user not found",
-    "not allowed", "whitelist", "blacklist", "client version", "invalid",
+    "not allowed", "whitelist", "blacklist", "client version", "invalid", "retry", "database", "restored",
+    "restoring", "cache", "access denied", "not authorized", "torrent client", "torrent key",
 )  # fmt: skip
 _PROBLEM_WHOLE = frozenset({"error", "failed", "failure", "unknown", "unknown error", "not found", "none"})
 

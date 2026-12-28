@@ -363,6 +363,15 @@ def test_kept_unless_the_owner_decides_otherwise(change, text) -> None:
     kept(decide(unregister(snap, [KA], choices={KA: 1})), DataChoice.KEEP, text)  # only a real True deletes
 
 
+def test_files_never_imported_are_kept_by_default() -> None:
+    w = upgraded(name="Pack", files=(E1, "Show.S01E02.mkv"), file_sizes=(2 * GB, 2 * GB))
+    w.whole_imports = False
+    snap = unregister(w.snapshot(), [KA])
+    kept(decide(snap), DataChoice.KEEP, "1 video file(s)")
+    assert ReasonCode.UNACCOUNTED_FILES in codes(decide(snap))
+    assert decide(unregister(snap, [KA], choices={KA: True})).delete_data
+
+
 def test_never_grabbed_or_incomplete_is_kept_by_default() -> None:
     w = World()
     w.torrent(A, **one_file())
@@ -555,6 +564,34 @@ def test_both_wait_stays_superseded_and_says_why() -> None:
     assert codes(d) == [
         ReasonCode.SEED_TIME_NOT_MET, ReasonCode.UNREGISTERED_NOT_PERSISTENT, ReasonCode.UNREGISTERED,
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("action", [RuleAction.PAUSE, RuleAction.TAG])
+def test_pause_and_tag_rules_give_way(action) -> None:
+    """They do not remove what the tracker has already deleted."""
+    pol = policy(default=rule(9, default=True, action=action, tag="old"))
+    snap = upgraded().snapshot()
+    d = decide(unregister(snap, [KA]), pol)
+    assert d.kind is CandidateKind.UNREGISTERED and d.status is DecisionStatus.ELIGIBLE and d.requires_approval
+    assert actions(unregister(snap, [KA]), pol).actions == ()
+    # while the unregistered path waits, the rule does its own thing
+    d = decide(unregister(snap, [KA], watch(1, 2)), pol)
+    assert d.kind is CandidateKind.SUPERSEDED and d.action is action
+
+
+def test_change_of_kind_is_visible_and_each_kind_asks_for_itself() -> None:
+    """The caller must drop an approval when ``kind`` changes (6.6); the engine shows the kind in every decision."""
+    snap, wait, ready = upgraded().snapshot(), NOW - timedelta(days=30), NOW
+    pol = policy(default=rule(9, default=True, seed_hours=24 * 61))
+    slow = edit(snap, lambda t: dataclasses.replace(t, seeding_time=None, completed_at=wait - timedelta(days=31)))
+    kinds = []
+    for on, now in ((True, wait), (True, ready), (False, ready), (False, wait)):
+        s = unregister(slow, [KA], watch(200)) if on else slow
+        d = decide(s, pol, now)
+        kinds.append((d.kind, d.status, d.requires_approval))
+    un = (CandidateKind.UNREGISTERED, DecisionStatus.ELIGIBLE, True)
+    sup = (CandidateKind.SUPERSEDED, DecisionStatus.ELIGIBLE, False)
+    assert kinds == [un, sup, sup, (CandidateKind.SUPERSEDED, DecisionStatus.WAITING, False)]
 
 
 def test_an_unregistered_member_never_acts_as_part_of_a_group() -> None:

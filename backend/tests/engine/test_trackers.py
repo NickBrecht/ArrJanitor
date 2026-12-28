@@ -66,6 +66,13 @@ OK, N = TrackerClass.OK, TrackerClass.NOT_OBSERVED
         ("Error", P),
         ("unknown error", P),
         ("Not Found", P),
+        ("Torrent not found in cache, please retry", P),
+        ("Database error: torrent not found", P),
+        ("Tracker is being restored, torrent not found", P),
+        ("Unregistered torrent client", P),
+        ("Unregistered torrent key", P),
+        ("Access denied: unregistered torrent", P),
+        ("Not authorized: torrent not found", P),
         # unknown: listed for the owner, never acted on
         ("Other: repacked with more subtitles", X),
         ("Unregistered torrentpass", X),

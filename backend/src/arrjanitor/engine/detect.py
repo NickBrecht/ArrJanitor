@@ -34,6 +34,7 @@ from arrjanitor.contracts.models import (
     MediaServerFile,
     MediaServerSnapshot,
     MediaStatus,
+    MediaType,
     ReasonCode,
     ScanSnapshot,
     TorrentInfo,
@@ -47,7 +48,8 @@ from arrjanitor.contracts.models import (
 from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from . import cross_seed as xs
-from ._common import as_utc, fmt_dt, fold_name, noun, require_aware, title_list, torrent_files
+from ._common import as_utc, fmt_dt, fold_name, known_size, noun, require_aware, title_list, torrent_files
+from .imported import Source, unaccounted_files
 from .trackers import classify_trackers, watch_of, watches_by_key
 
 IMPORT_MATCH_TOLERANCE = timedelta(seconds=120)
@@ -258,9 +260,12 @@ def _media_server_files(t: TorrentInfo) -> list[tuple[str, int | None]]:
     (basename(content_path), size_bytes): monotonic in file lists. A file listed without sizes at all
     (``file_sizes`` None) never matches (rc.1). A single size the client did not give (None in ``file_sizes``,
     4.4 step 8) matches a listed file of the same base name with any known size: an unknown size may only keep a
-    torrent, never let it go."""
+    torrent, never let it go. The same holds for a torrent whose total size is 0 (unknown)."""
     sized = t.files is not None and t.file_sizes is not None and len(t.file_sizes) == len(t.files)
-    return [(n, s) for n, s in torrent_files(t) if s is not None or sized]
+    files = [(n, s) for n, s in torrent_files(t) if s is not None or sized]
+    if known_size(t.size_bytes) is None:
+        files.append((fold_name(posixpath.basename(normalize_path(t.content_path) or "") or t.name), None))
+    return files
 
 
 def _media_server_reasons(
@@ -456,9 +461,42 @@ def detect(snapshot: ScanSnapshot, now: datetime) -> list[TorrentAssessment]:
         # A client listing the same hash twice: the non-superseded view wins (protective).
         if prev is None or (prev.superseded and not a.superseded):
             out[a.key] = a
+    _count_unaccounted(out, entries, snapshot, indexes)
     if snapshot.unregistered is not None:  # SPEC 5.7; None = off, nothing below runs
         _unregistered(out, entries, snapshot, indexes, servers, now)
     return [out[k] for k in sorted(out)]
+
+
+def _count_unaccounted(
+    out: dict[TorrentKey, TorrentAssessment],
+    entries: list[tuple[TorrentInfo, TorrentAssessment]],
+    snapshot: ScanSnapshot,
+    indexes: list[_InstanceIndex],
+) -> None:
+    """SPEC 5.8: ``unaccounted_files`` of every grabbed torrent; a cross-seed takes the highest number of its
+    parents."""
+
+    def count(t: TorrentInfo) -> int:
+        h = normalize_hash(t.hash) or ""
+        events = [(ix.snap.instance_id, e) for ix in indexes for e in ix.imports_from.get(h, ())]
+        movies = bool(events) and all(e.media.media_type is MediaType.MOVIE for _, e in events)
+        sources = [Source(i, e.dropped_path, e.file_id or e.imported_path or e.media) for i, e in events]
+        return unaccounted_files(t, sources, movies=movies)
+
+    counts: dict[TorrentKey, int] = {}
+    for t, a in entries:
+        if any(ix.grabs.get(a.key[1]) for ix in indexes):
+            counts[a.key] = max(counts.get(a.key, 0), count(t))
+    absent = snapshot.cross_seeds.absent_parents if snapshot.cross_seeds is not None else ()
+    gone = {(p.client_id, normalize_hash(p.hash) or ""): p for p in absent}
+    for a in list(out.values()):
+        n = counts.get(a.key, 0)
+        for p in a.cross_seed_parents:
+            if p.key not in counts and p.key in gone:
+                counts[p.key] = count(xs.absent_torrent(gone[p.key]))
+            n = max(n, counts.get(p.key, 0))
+        if n:
+            out[a.key] = dataclasses.replace(a, unaccounted_files=n)
 
 
 def _unregistered_assessment(o: TrackerObservation, t: TorrentInfo, w: TrackerWatch) -> UnregisteredAssessment:

@@ -28,8 +28,17 @@ from arrjanitor.contracts.models import (
     normalize_path,
 )
 
-from ._common import as_utc, fmt_dt, fmt_hours, fold_name, noun
-from .evaluate import _BACK_NOW, _ancestors_of, _exclusions, _keys_of, _not_before, _SharedDataIndex
+from ._common import as_utc, fmt_dt, fmt_hours, fold_name, known_size, noun, torrent_files
+from .evaluate import (
+    _BACK_NOW,
+    _REMOVALS,
+    _ancestors_of,
+    _exclusions,
+    _keys_of,
+    _not_before,
+    _SharedDataIndex,
+    unaccounted_reason,
+)
 from .trackers import classify_trackers, holds_from, watch_of, watches_by_key
 
 _MIN_MEDIA_BYTES = 1 << 20  # smaller files say nothing about whose data it is (6.4)
@@ -81,12 +90,15 @@ class _LibraryUse:
                     break
                 self.paths[a] = who
 
-    def of(self, paths: set[str], sigs: frozenset[tuple[str, int | None]]) -> str | None:
+    def of(self, t: TorrentInfo, paths: set[str], sigs: frozenset[tuple[str, int | None]]) -> str | None:
         """Why the data is in use, or None."""
+        empty = {name for name, size in torrent_files(t) if size == 0} if known_size(t.size_bytes) else set()
         for p in sorted(paths):
             if p in self.paths:
                 return self.paths[p]
         for name, size in sorted(sigs, key=lambda x: (x[0], x[1] or 0)):
+            if size is None and name in empty:  # a listed file that really is empty
+                continue
             if size is None:
                 return "the client does not say how large one of its files is, so its use cannot be ruled out"
             if size in self.sizes:
@@ -154,6 +166,8 @@ class UnregisteredRules:
         if not delete:
             note = "" if choice is DataChoice.KEEP_REQUIRED else unchecked
             info.append(Reason(ReasonCode.UNREGISTERED_DATA_KEPT, f"The data is kept: {why}{note}"))
+        if a.unaccounted_files and choice is DataChoice.KEEP:
+            info.append(unaccounted_reason(a))
         facts = {
             "shares_data_with": same,
             "shares_data_with_other_clients": other,
@@ -287,6 +301,8 @@ class UnregisteredRules:
             return DataChoice.KEEP, f"{n} {what} from it have no file in the library, so this may be the last copy"
         if not t.is_complete:
             return DataChoice.KEEP, "the download is not complete"
+        if a.unaccounted_files:
+            return DataChoice.KEEP, f"{a.unaccounted_files} video file(s) in it match no recorded import"
         return DataChoice.DELETE, ""
 
     def _in_use(self, a: TorrentAssessment, t: TorrentInfo, same, other, linked, unread) -> str | None:
@@ -311,18 +327,24 @@ class UnregisteredRules:
             return "the file list of this torrent is not known"
         if not normalize_path(t.content_path):
             return "the client does not say where the data is"
-        return self.use.of(self.shared.paths[a.key], self.shared.sigs[a.key])
+        return self.use.of(t, self.shared.paths[a.key], self.shared.sigs[a.key])
 
 
 def merge(superseded: CandidateDecision | None, unregistered: CandidateDecision) -> CandidateDecision:
-    """U9: one candidate per torrent. The superseded path wins when it is eligible by its own rules, else an eligible
-    unregistered decision; if neither is, the candidate stays superseded and says why the other path waits."""
+    """U9: one candidate per torrent. The superseded path wins when it is eligible by its own rules and removes the
+    torrent, else an eligible unregistered decision; if neither is, the candidate stays superseded and says why the
+    other path waits."""
     if superseded is None:
         return unregistered
-    if superseded.status is not DecisionStatus.WAITING:  # eligible, or kept by an exclusion or cross-seed ``skip``
+    if superseded.status is DecisionStatus.KEEP:  # an exclusion or cross-seed ``skip``
+        return superseded
+    eligible = superseded.status is DecisionStatus.ELIGIBLE
+    if eligible and superseded.action in _REMOVALS:
         return superseded
     if unregistered.status is DecisionStatus.ELIGIBLE:
         return unregistered
+    if eligible:  # pause or tag, while the unregistered path still waits
+        return superseded
     extra = tuple(r for r in unregistered.reasons if r.code in _APPENDED)
     return dataclasses.replace(superseded, reasons=superseded.reasons + extra)
 

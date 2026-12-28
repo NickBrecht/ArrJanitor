@@ -1,8 +1,8 @@
 """With clean_unregistered off and nothing vanished or reappeared, every engine output is identical to 2.0.0-rc.4,
 compared against a frozen copy of that engine over random worlds, also with clean_cross_seeds on.
 
-The one documented difference: a torrent without a tracker host waits (NO_TRACKER_HOST, SPEC 6.1) instead of falling
-under the default rule."""
+Documented differences: a torrent without a tracker host waits (NO_TRACKER_HOST, SPEC 6.1) instead of falling under the
+default rule; a superseded torrent with video files that no import accounts for needs the owner's approval (5.8)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from . import _rc4_engine as rc4
 from ._world import T0, at, cleaning, policy, with_cross_seeds
 from .test_adversarial import noisy, random_policy, simulate
 from .test_cross_seeds import base, group_of_three
-from .test_rc1_identity import _adapters
+from .test_rc1_identity import _adapters, unflagged
 
 Random = random.Random
 NOW = T0 + timedelta(days=3000)
@@ -32,7 +32,7 @@ def _pipeline(eng, snap, pol, now, seed):
     mode = rng.choice(list(Mode))
     approved = {x.key for x in a if rng.random() < 0.5}
     p = eng.plan(d, mode=mode, approved=approved, max_actions=rng.choice([0, 1, 3, 10_000]))
-    return a, d, p, eng.execute(p, _adapters(snap, Random(seed)), dry_run=False, clock=lambda: now)
+    return unflagged(a), d, p, eng.execute(p, _adapters(snap, Random(seed)), dry_run=False, clock=lambda: now)
 
 
 def _world(seed, links, cross):
@@ -110,3 +110,51 @@ def test_only_difference_is_the_wait_without_a_tracker(cross) -> None:
         ]
         assert auto[0] <= auto[1] and not auto[0] & bare
     assert differs > 10
+
+
+def _forget_one_file(snap, rng):
+    """Some torrents hold a file that their imports never took: the history names another file of theirs instead."""
+    lost = {}
+    for c in snap.clients:
+        for t in c.torrents:
+            names = [f.rsplit("/", 1)[-1] for f in t.files or ()]
+            if len(names) > 1 and rng.random() < 0.6:
+                lost.setdefault(t.hash, (names[0], names[1]))
+
+    def change(e):
+        gone, other = lost.get((e.download_id or "").lower(), ("", ""))
+        if gone and e.dropped_path and e.dropped_path.endswith("/" + gone):
+            return dataclasses.replace(e, dropped_path=e.dropped_path.replace(gone, other))
+        return e
+
+    arr = tuple(dataclasses.replace(s, events=tuple(change(e) for e in s.events)) for s in snap.arr)
+    return dataclasses.replace(snap, arr=arr), set(lost)
+
+
+@pytest.mark.parametrize("cross", [False, True])
+def test_only_difference_is_the_approval_for_files_never_imported(cross) -> None:
+    held = 0
+    for seed in range(200):
+        snap, pol = _world(seed, None, cross)
+        snap, partial = _forget_one_file(snap, Random(seed))
+        d_new = engine.evaluate(engine.detect(snap, NOW), snap, pol, NOW)
+        d_old = rc4.evaluate(rc4.detect(snap, NOW), snap, pol, NOW)
+        flagged = {d.assessment.key for d in d_new if d.requires_approval}
+        for n, o in zip(d_new, d_old, strict=True):
+            parents = {p.key[1] for p in n.assessment.cross_seed_parents}
+            expected = bool((parents or {n.assessment.key[1]}) & partial)
+            assert (n.assessment.unaccounted_files > 0) is expected, seed
+            assert not n.requires_approval or expected
+            same = dataclasses.replace(
+                n,
+                assessment=dataclasses.replace(n.assessment, unaccounted_files=0),
+                requires_approval=False,
+                reasons=tuple(r for r in n.reasons if r.code is not ReasonCode.UNACCOUNTED_FILES),
+            )
+            assert same == o, seed  # status, action and data rule stay as they were
+        old = rc4.plan(d_old, mode=Mode.AUTO, approved=(), max_actions=10**6)
+        assert engine.plan(d_new, mode=Mode.AUTO, approved=flagged, max_actions=10**6) == old
+        auto = {a.key for a in engine.plan(d_new, mode=Mode.AUTO, approved=(), max_actions=10**6).actions}
+        assert not auto & flagged and auto <= {a.key for a in old.actions}
+        held += len({a.key for a in old.actions} & flagged)
+    assert held > 10

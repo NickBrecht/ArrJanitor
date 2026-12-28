@@ -256,9 +256,6 @@ def test_magnet_at_the_same_path_keeps_the_data(client: str) -> None:
     assert not decided[a].delete_data and x in decided[a].shares_data_with
 
 
-@pytest.mark.xfail(
-    reason="the engine compares total size 0 as a different size instead of an unknown one", strict=False
-)
 @pytest.mark.parametrize("client", CLIENTS)
 def test_magnet_with_the_same_name_in_another_client_keeps_the_data(client: str) -> None:
     other = "transmission" if client != "transmission" else "deluge"

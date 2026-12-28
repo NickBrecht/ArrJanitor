@@ -37,10 +37,16 @@ def _adapters(snap, rng: Random):
     }
 
 
+def unflagged(assessments):
+    """Without the rc.5 count of files that no import accounts for (SPEC 5.8) where it decides nothing: torrents that
+    were grabbed but never imported have one, too."""
+    return [a if a.superseded else dataclasses.replace(a, unaccounted_files=0) for a in assessments]
+
+
 def _same(snap, pol, now, seed: int) -> int:
     assert snap.cross_seeds is None and pol.clean_cross_seeds is False
     a_new, a_old = engine.detect(snap, now), rc1.detect(snap, now)
-    assert a_new == a_old, seed
+    assert unflagged(a_new) == a_old, seed
     d_new, d_old = engine.evaluate(a_new, snap, pol, now), rc1.evaluate(a_old, snap, pol, now)
     assert d_new == d_old, seed
     rng = Random(seed)

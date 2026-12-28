@@ -31,7 +31,7 @@ from arrjanitor.contracts.models import (
     tracker_host,
 )
 
-from ._common import as_utc, fmt_dt, fmt_hours, fold_name, require_aware, torrent_files
+from ._common import as_utc, fmt_dt, fmt_hours, fold_name, known_size, require_aware, torrent_files
 
 # ------------------------------------------------------------------------------------------ trackers
 
@@ -106,13 +106,33 @@ _EXTRA_EXTENSIONS = frozenset(
 
 def _signatures(t: TorrentInfo) -> list[tuple[str, int | None]]:
     out = []
-    for name, size in torrent_files(t):
+    for name, raw_size in torrent_files(t):
+        size = known_size(raw_size)  # 0 is unknown: it matches every size
         if size is not None and size < _MIN_SIGNATURE_BYTES:
             continue
         if size is None and posixpath.splitext(name)[1] in _EXTRA_EXTENSIONS:
             continue
         out.append((name, size))
     return out
+
+
+class _NameIndex:
+    """(torrent name, total size) -> torrent keys. An unknown size on either side matches any size (protective)."""
+
+    def __init__(self) -> None:
+        self._all: dict[str, set[TorrentKey]] = defaultdict(set)
+        self._sized: dict[tuple[str, int | None], set[TorrentKey]] = defaultdict(set)  # None = size unknown
+
+    def add(self, key: TorrentKey, t: TorrentInfo) -> None:
+        name = fold_name(t.name)
+        self._all[name].add(key)
+        self._sized[(name, known_size(t.size_bytes))].add(key)
+
+    def matches(self, t: TorrentInfo) -> set[TorrentKey]:
+        name, size = fold_name(t.name), known_size(t.size_bytes)
+        if size is None:
+            return set(self._all.get(name, ()))
+        return self._sized.get((name, size), set()) | self._sized.get((name, None), set())
 
 
 class _FileIndex:
@@ -158,7 +178,7 @@ class _UnreadIndex:
     def __init__(self, unread: Sequence[UnreadClient]) -> None:
         self.clients: dict[int, UnreadClient] = {}
         self.content: dict[str, set[TorrentKey]] = defaultdict(set)
-        self.by_torrent: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)
+        self.by_torrent = _NameIndex()
         self.files = _FileIndex()
         for u in unread:
             self.clients.setdefault(u.client_id, u)
@@ -167,11 +187,11 @@ class _UnreadIndex:
                 cp = normalize_path(t.content_path)
                 if cp:
                     self.content[cp].add(key)
-                self.by_torrent[(fold_name(t.name), t.size_bytes)].add(key)
+                self.by_torrent.add(key, t)
                 self.files.add(key, frozenset(_signatures(t)))
 
     def matches(self, t: TorrentInfo, sigs: frozenset[tuple[str, int | None]]) -> tuple[TorrentKey, ...]:
-        found = set(self.by_torrent.get((fold_name(t.name), t.size_bytes), ()))
+        found = self.by_torrent.matches(t)
         found |= self.files.matches(sigs)
         cp = normalize_path(t.content_path)
         if cp:
@@ -264,7 +284,7 @@ class _SharedDataIndex:
         self.content: dict[str, set[tuple[int, str]]] = defaultdict(set)  # content_path -> (client, hash)
         self.paths: dict[TorrentKey, set[str]] = {}
         self.torrents: dict[TorrentKey, TorrentInfo] = {}
-        self.by_torrent: dict[tuple[str, int], set[TorrentKey]] = defaultdict(set)  # (name, total size)
+        self.by_torrent = _NameIndex()
         self.files = _FileIndex()
         self._client_memo: dict[tuple, list[str]] = {}
         self.sigs: dict[TorrentKey, frozenset[tuple[str, int | None]]] = {}
@@ -285,7 +305,7 @@ class _SharedDataIndex:
                 if cp:
                     self.content[cp].add(key)
                 # name/size index for every torrent: other clients (F3) and same-client linked copies (6.4)
-                self.by_torrent[(fold_name(t.name), t.size_bytes)].add(key)
+                self.by_torrent.add(key, t)
                 sigs = frozenset(_signatures(t))
                 self.sigs.setdefault(key, sigs)  # the first listing wins, as for self.torrents
                 self.files.add(key, sigs)
@@ -336,7 +356,7 @@ class _SharedDataIndex:
         t = self.torrents.get(key)
         if t is None:
             return set()
-        found = set(self.by_torrent.get((fold_name(t.name), t.size_bytes), ()))
+        found = self.by_torrent.matches(t)
         found |= self._file_matches(self.sigs[key])
         found.discard(key)
         return found
@@ -369,7 +389,7 @@ class _SharedDataIndex:
         base, base_set = memo
         drop = {me, *exclude} & base_set
         add = sorted(
-            h for cid, h in self.by_torrent.get((fold_name(t.name), t.size_bytes), ())
+            h for cid, h in self.by_torrent.matches(t)
             if cid == client and h not in base_set and h != me and h not in exclude
         )  # fmt: skip
         if not drop and not add:
@@ -589,6 +609,16 @@ def _exclusions(key: TorrentKey, t: TorrentInfo, policy: Policy) -> list[Reason]
     return keep
 
 
+_REMOVALS = (RuleAction.REMOVE_WITH_DATA, RuleAction.REMOVE_KEEP_DATA)
+
+
+def unaccounted_reason(a: TorrentAssessment) -> Reason:
+    return Reason(
+        ReasonCode.UNACCOUNTED_FILES,
+        f"{a.unaccounted_files} video file(s) in this torrent match no recorded import; check them before you approve",
+    )
+
+
 def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIndex) -> CandidateDecision:
     """Shared data (6.4, or the X9 group outcome) and the final status."""
     a, t, rule, same, other, linked = o.a, o.t, o.rule, o.same, o.other, o.linked
@@ -657,6 +687,11 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
             action = RuleAction.REMOVE_KEEP_DATA
             info.append(Reason(ReasonCode.UNREAD_CLIENT_DATA_KEPT, f"{msg}; removed without data"))
 
+    # 5.8: files that were never imported may be the only copy, so the owner is asked in every mode
+    ask = a.unaccounted_files > 0 and action in _REMOVALS and not keep
+    if ask:
+        info.append(unaccounted_reason(a))
+
     delete_data = action is RuleAction.REMOVE_WITH_DATA
     # 4e. torrents that left the list recently (6.4c) may still use this data: wait until that is settled
     held = o.vanished if delete_data and not keep else ()
@@ -688,6 +723,7 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
         "group_waiting_for": group.waiting_for if whole and group is not None else (),
         "shares_data_with_unread": unread,
         "shares_data_with_vanished": _keys_of(held),
+        "requires_approval": ask,
     }
 
     tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None

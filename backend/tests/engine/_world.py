@@ -35,6 +35,7 @@ from arrjanitor.contracts.models import (
 )
 
 T0 = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+SOURCE = "x.mkv"  # placeholder for the source file of an import
 HAS_FILE_ID = True  # ArrHistoryEvent.imported_file_id is in the contract (cad3ca5)
 
 
@@ -55,6 +56,7 @@ class World:
         self.torrents: dict[int, list[TorrentInfo]] = {}
         self.failures: list[SourceFailure] = []
         self.servers: dict[int, dict] = {}
+        self.whole_imports = True
         self.instance(1, ArrKind.SONARR, "tv")
 
     # ---------------------------------------------------------------- arr side
@@ -90,7 +92,10 @@ class World:
         record_file_id: bool = False,
         date_added: datetime | None = None,
         size: int | None = 1,
+        dropped: str | None = SOURCE,
     ) -> ArrHistoryEvent:
+        """``dropped``: the file name in the download folder; None = the history has no source path. By default the
+        imports of a torrent cover all of its files (see ``_whole_imports``)."""
         fid = file_id if file_id is not None else next(self._file_ids)
         e = self._event(
             media.instance_id,
@@ -99,7 +104,7 @@ class World:
             media=media,
             download_id=dl,
             imported_path=path,
-            dropped_path=f"/downloads/{dl}/x.mkv",
+            dropped_path=None if dropped is None else f"/downloads/{dl}/{dropped}",
             imported_file_id=fid if record_file_id else None,
             source_title=f"release-{dl}",
         )
@@ -196,10 +201,32 @@ class World:
         self.torrents.setdefault(client, []).append(t)
         return t
 
+    def _whole_imports(self, events: list[ArrHistoryEvent]) -> list[ArrHistoryEvent]:
+        """An ordinary history: the imports of a torrent took every file it lists. Spreads its file names over its
+        imports that name no source file; with more files than imports, imports are repeated."""
+        files: dict[str, list[str]] = {}
+        for ts in self.torrents.values():
+            for t in ts:
+                for f in t.files or ():
+                    files.setdefault(t.hash, []).append(f.rsplit("/", 1)[-1])
+        own: dict[str, list[ArrHistoryEvent]] = {}
+        for e in events:
+            if (e.dropped_path or "").endswith(f"/{SOURCE}") and (e.download_id or "").lower() in files:
+                own.setdefault(e.download_id.lower(), []).append(e)
+        if not self.whole_imports:
+            own = {}
+        named: dict[int, list[ArrHistoryEvent]] = {}
+        for dl, es in own.items():
+            names = list(dict.fromkeys(files[dl]))
+            for i, e in enumerate(es):
+                mine = names[i :: len(es)] or [names[i % len(names)]]
+                named[id(e)] = [dataclasses.replace(e, dropped_path=f"/downloads/{dl}/{n}") for n in mine]
+        return [x for e in events for x in named.get(id(e), [e])]
+
     def snapshot(self, *, events_transform=None) -> ScanSnapshot:
         arr = []
         for iid, d in sorted(self.instances.items()):
-            events = list(d["events"])
+            events = self._whole_imports(d["events"])
             if events_transform:
                 events = events_transform(events)
             arr.append(

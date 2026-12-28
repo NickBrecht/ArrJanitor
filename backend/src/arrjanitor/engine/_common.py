@@ -60,6 +60,12 @@ def fold_name(name: str) -> str:
     return unicodedata.normalize("NFC", name.strip()).casefold()
 
 
+def known_size(size: int | None) -> int | None:
+    """``size``, or None when it is unknown. Clients report 0 for a torrent whose size they do not know yet (a magnet
+    still fetching its metadata, SPEC 6.4); a size that is not positive never tells two files apart."""
+    return size if isinstance(size, int) and size > 0 else None
+
+
 def torrent_files(t: TorrentInfo) -> list[tuple[str, int | None]]:
     """(case-folded base name, size or None) of every file of ``t``, plus always the file-less fallback
     (basename(content_path), size_bytes).

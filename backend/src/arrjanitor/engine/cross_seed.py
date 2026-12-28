@@ -90,7 +90,7 @@ class CrossSeedIndex:
         return [p for p in self.by_key.get(key, ()) if p.children is None or child in p.children]
 
 
-def _absent_torrent(p: PersistedParent) -> TorrentInfo:
+def absent_torrent(p: PersistedParent) -> TorrentInfo:
     return TorrentInfo(
         client_id=p.client_id,
         hash=p.hash,
@@ -149,7 +149,7 @@ def build_index(
             continue
         p = _verify_absent(pp, key, assess, library_status, loaded_instances, arr_failed, in_history)
         seen[key] = p
-        t = _absent_torrent(pp)
+        t = absent_torrent(pp)
         keys, _ = media_keys(t, parent=True)
         for k in keys:
             if (k, key) not in linked:
@@ -170,7 +170,7 @@ def _verify_absent(
     """X7: re-derive an absent parent's verdict every run."""
     children = frozenset((cid, normalize_hash(h) or "") for cid, h in pp.children)
     if in_history(key[1]):  # 5.2 on the persisted files, completion assumed
-        a = assess(_absent_torrent(pp))
+        a = assess(absent_torrent(pp))
         head = a.reasons[0]
         return _Parent(
             key, pp.name, False, a.superseded, a.superseded_at, head.code, head.message, a.instance_ids, a.media,
@@ -328,4 +328,12 @@ def proven_assessment(
     )
 
 
-__all__ = ["CrossSeedIndex", "build_index", "examine", "media_keys", "parent_records", "proven_assessment"]
+__all__ = [
+    "CrossSeedIndex",
+    "absent_torrent",
+    "build_index",
+    "examine",
+    "media_keys",
+    "parent_records",
+    "proven_assessment",
+]
