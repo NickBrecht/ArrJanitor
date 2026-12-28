@@ -122,11 +122,11 @@ describe('client list hold', () => {
 describe('tracker hold', () => {
   it('releases one tracker after a confirmation', async () => {
     const rel = vi.spyOn(api.unregistered, 'releaseHold').mockResolvedValue({ released: 3 })
-    await wrap(<TrackerHolds holds={[{ tracker_host: 'a.example', kind: 'share', held: 3, unregistered: 41, total: 52, since: at(-60), until: null }]} onChanged={() => undefined} />)
-    await click(button('Release 3'))
+    await wrap(<TrackerHolds holds={[{ tracker_host: 'a.example', kind: 'share', held: 3, unregistered: 3, total: 5, since: at(-60), until: null }]} onChanged={() => undefined} />)
+    await click(button('Release hold'))
     expect(rel).not.toHaveBeenCalled()
-    expect(document.querySelector('dialog')!.textContent).toContain('Each one still needs your approval')
-    await click(button('Release 3 torrents', document.querySelector('dialog')!))
+    expect(document.querySelector('dialog')!.textContent).toContain('Releasing removes nothing. The 3 torrents on hold go back to the normal checks, and each one still needs your approval.')
+    await click(button('Release hold', document.querySelector('dialog')!))
     expect(rel).toHaveBeenCalledWith('a.example')
   })
 })

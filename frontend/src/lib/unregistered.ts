@@ -44,10 +44,24 @@ export function filesPlan(c: Pick<Candidate, 'delete_data' | 'reasons' | 'unregi
   }
 }
 
-export function trackerHoldText(h: Pick<TrackerHold, 'tracker_host' | 'kind' | 'unregistered' | 'total' | 'until'>): string {
-  const what = `${formatCount(h.unregistered)} of ${count(h.total)} on ${h.tracker_host} were reported as deleted at about the same time. That usually means the tracker has a problem, so they wait.`
-  return h.until ? `${what} The hold ends on ${formatDate(h.until)} if nothing new turns up.` : `${what} The hold ends when fewer than half of them are reported as deleted.`
+type HoldFacts = Pick<TrackerHold, 'tracker_host' | 'kind' | 'unregistered' | 'total' | 'held' | 'until'>
+/** Why a tracker is on hold and when that ends (SPEC 5.7 U5). `held` leaves out torrents the owner released before; a
+ * "burst" hold also leaves out torrents that were reported earlier, so it can be smaller than `unregistered`. */
+export function trackerHoldText(h: HoldFacts): string {
+  const burst = h.kind === 'burst'
+  const rest = h.unregistered - h.held
+  return [
+    burst ? `${count(h.held)} on ${h.tracker_host} were reported as deleted within one day.` : `${formatCount(h.unregistered)} of your ${count(h.total)} on ${h.tracker_host} are reported as deleted.`,
+    'So many at once usually means that the tracker has a problem, so they wait.',
+    rest > 0 ? (burst ? `${formatCount(rest)} more on this tracker ${rest === 1 ? 'is' : 'are'} not on hold: reported earlier, or released by you.` : `${formatCount(rest)} of them ${rest === 1 ? 'is' : 'are'} not on hold, because you released ${rest === 1 ? 'it' : 'them'} before.`) : '',
+    h.until ? `The hold ends on ${formatDate(h.until)} if nothing new turns up.` : 'The hold ends by itself when fewer than half are reported as deleted.',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
+/** What the release button does, next to the button. */
+export const releaseHelp = (held: number) =>
+  `Releasing removes nothing. ${held === 1 ? 'The torrent on hold goes back to the normal checks and still needs' : `The ${count(held)} on hold go back to the normal checks, and each one still needs`} your approval.`
 
 export function listHoldTitle(name: string, h: Pick<ClientListHold, 'reason' | 'listed' | 'known'>): string {
   const known = count(h.known)

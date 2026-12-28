@@ -3,7 +3,7 @@ import type { Candidate, ClientListHold, TrackerMessage } from '../api/types'
 import { pendingRevocation, revocationShort, revocationText } from './approvalScope'
 import { eligibility } from './eligibility'
 import { allowedVerbs, candidateHeadline, EVENT_LABEL, failureHint, REASON_LABEL, reasonTone, runSummary, statusHelp, statusLabel } from './labels'
-import { acceptLabel, affected, CLEAN_UNREGISTERED_HELP, filesPlan, groupMessages, listHoldCause, listHoldTitle, NO_SEEDING_RULES, persistence, trackerHoldText, undecided } from './unregistered'
+import { acceptLabel, affected, CLEAN_UNREGISTERED_HELP, filesPlan, groupMessages, listHoldCause, listHoldTitle, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, undecided } from './unregistered'
 
 const H = 3_600_000
 const now = Date.UTC(2026, 11, 28, 12)
@@ -50,9 +50,19 @@ describe('holds', () => {
     expect(acceptLabel({ listed: 0 })).toBe('This is correct, accept an empty list')
   })
   it('explains a tracker hold and its end', () => {
-    const h = { tracker_host: 'a.example', unregistered: 41, total: 52, kind: 'share', until: null }
-    expect(trackerHoldText(h)).toMatch(/^41 of 52 torrents on a\.example .*fewer than half/)
-    expect(trackerHoldText({ ...h, kind: 'burst', until: at(24) })).toMatch(/The hold ends on .* if nothing new turns up/)
+    const h = { tracker_host: 'a.example', unregistered: 41, total: 52, held: 41, kind: 'share', until: null }
+    expect(trackerHoldText(h)).toMatch(/^41 of your 52 torrents on a\.example are reported as deleted\..*fewer than half/)
+    expect(trackerHoldText(h)).not.toMatch(/not on hold/)
+    expect(trackerHoldText({ ...h, kind: 'burst', until: at(24) })).toMatch(/^41 torrents on a\.example were reported as deleted within one day\..*The hold ends on .* if nothing new turns up/)
+  })
+  it('says why fewer torrents are on hold than reported', () => {
+    const h = { tracker_host: 'a.example', unregistered: 41, total: 52, held: 38, kind: 'share', until: null }
+    expect(trackerHoldText(h)).toContain('3 of them are not on hold, because you released them before.')
+    expect(trackerHoldText({ ...h, held: 30, kind: 'burst', until: at(24) })).toContain('11 more on this tracker are not on hold: reported earlier, or released by you.')
+  })
+  it('says what releasing does', () => {
+    expect(releaseHelp(38)).toBe('Releasing removes nothing. The 38 torrents on hold go back to the normal checks, and each one still needs your approval.')
+    expect(releaseHelp(1)).toMatch(/The torrent on hold goes back to the normal checks and still needs your approval/)
   })
 })
 

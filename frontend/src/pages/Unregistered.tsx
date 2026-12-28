@@ -5,9 +5,9 @@ import type { Candidate, Settings, TrackerHold, Torrent } from '../api/types'
 import { CheckField, NumberField } from '../components/fields'
 import { Badge, Callout, Panel, QueryView, Spinner } from '../components/ui'
 import { useFeedback } from '../lib/ctx'
-import { formatCount, formatDate, formatRelative, plural } from '../lib/format'
+import { formatDate, formatRelative, plural } from '../lib/format'
 import { Link } from '../lib/router'
-import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, NO_SEEDING_RULES, persistence, trackerHoldText } from '../lib/unregistered'
+import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText } from '../lib/unregistered'
 import { useApi } from '../lib/useApi'
 
 type Cand = Pick<Candidate, 'unregistered' | 'delete_data' | 'reasons'>
@@ -18,14 +18,14 @@ export function TrackerHolds({ holds, onChanged }: { holds: TrackerHold[]; onCha
   const [busy, setBusy] = useState<string | null>(null)
   const release = async (h: TrackerHold) => {
     const ok = await confirm({
-      title: `Release ${plural(h.held, 'torrent')} of ${h.tracker_host}?`,
+      title: `Release the hold on ${h.tracker_host}?`,
       body: (
         <>
           <p>Do this only if you know that {h.tracker_host} really deleted {h.held === 1 ? 'this torrent' : 'these torrents'}, for example because you saw it on its website.</p>
-          <p>Nothing is removed now. {h.held === 1 ? 'It still needs' : 'Each one still needs'} your approval. Torrents that turn up later are held again.</p>
+          <p>{releaseHelp(h.held)} Torrents that are reported later are held again.</p>
         </>
       ),
-      confirmLabel: `Release ${plural(h.held, 'torrent')}`,
+      confirmLabel: 'Release hold',
     })
     if (!ok) return
     setBusy(h.tracker_host)
@@ -44,8 +44,9 @@ export function TrackerHolds({ holds, onChanged }: { holds: TrackerHold[]; onCha
       {holds.map((h) => (
         <Callout key={h.tracker_host} tone="warn" title={`On hold: ${h.tracker_host}.`}>
           <p>{trackerHoldText(h)}</p>
+          <p>{releaseHelp(h.held)}</p>
           <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void release(h)}>
-            {busy === h.tracker_host && <Spinner small />} Release {formatCount(h.held)}
+            {busy === h.tracker_host && <Spinner small />} Release hold
           </button>
         </Callout>
       ))}
