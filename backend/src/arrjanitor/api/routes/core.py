@@ -11,20 +11,33 @@ from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from arrjanitor.contracts.models import CandidateKind, ExclusionKind, Mode, ReasonCode, RuleAction
+from arrjanitor.contracts.models import (
+    CandidateKind,
+    DataChoice,
+    ExclusionKind,
+    MessageMeaning,
+    Mode,
+    ReasonCode,
+    RuleAction,
+    TrackerClass,
+)
+from arrjanitor.contracts.tracker_messages import sanitize_tracker_message, tracker_message_key
 from arrjanitor.db import models
 from arrjanitor.scheduler import compute_next_run
 from arrjanitor.services import lifecycle
+from arrjanitor.services import unregistered as unregistered_service
 from arrjanitor.services.audit import audit
 from arrjanitor.services.bootstrap import get_settings
 from arrjanitor.services.configs import ordered_rules
 from arrjanitor.services.runner import RunInProgressError, RunManager
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found, not_implemented
+from ..errors import ApiError, conflict, not_found
 from ..schemas import (
     AuditEvent,
     AuditOut,
+    BulkApproveTotals,
+    BulkBytes,
     BulkError,
     CandidateActionOut,
     CandidateApproveIn,
@@ -34,6 +47,7 @@ from ..schemas import (
     CandidateSort,
     CandidateStatus,
     CandidateVerb,
+    DashboardListHoldOut,
     DashboardOut,
     ErrorCode,
     ExclusionIn,
@@ -63,6 +77,7 @@ from ..serialize import (
     exclusion_out,
     file_index_progress,
     group_rows,
+    list_hold_out,
     page,
     rule_out,
     run_out,
@@ -360,11 +375,21 @@ def _get_candidate(db: Session, candidate_id: int) -> models.Candidate:
     return row
 
 
-def _apply_verb(db: Session, cand: models.Candidate, verb: CandidateVerb, p: Principal, mode: Mode) -> None:
-    """Validate and apply one verb (no commit). Raises ApiError 409 when not allowed."""
+def _check_verb(cand: models.Candidate, verb: CandidateVerb, mode: Mode, delete_data: bool | None = None) -> None:
+    """Raises ApiError 409 when the verb is not allowed. Changes nothing."""
     current = CandidateStatus(cand.status)
-    if verb is CandidateVerb.APPROVE and mode is not Mode.MANUAL:
-        raise conflict("approve is only available in manual mode")
+    unreg = cand.kind == CandidateKind.UNREGISTERED.value
+    if verb is CandidateVerb.APPROVE and mode is not Mode.MANUAL and not (cand.requires_approval and mode is Mode.AUTO):
+        raise conflict(
+            "approve is only available in manual and automatic mode"
+            if cand.requires_approval
+            else "approve is only available in manual mode"
+        )
+    if delete_data is not None:
+        if not unreg:
+            raise conflict("delete_data can only be chosen for a candidate of kind 'unregistered'")
+        if delete_data and (cand.unregistered or {}).get("data_choice") == DataChoice.KEEP_REQUIRED.value:
+            raise conflict("the data of this torrent may still be in use and is never deleted")
     if current not in lifecycle.VERB_FROM[verb]:
         raise ApiError(
             409,
@@ -372,7 +397,17 @@ def _apply_verb(db: Session, cand: models.Candidate, verb: CandidateVerb, p: Pri
             f"cannot {verb.value} a candidate in status '{current.value}'",
             {"status": current.value},
         )
+
+
+def _apply_verb(
+    db: Session, cand: models.Candidate, verb: CandidateVerb, p: Principal, mode: Mode, delete_data: bool | None = None
+) -> None:
+    """Validate and apply one verb (no commit). Raises ApiError 409 when not allowed."""
+    _check_verb(cand, verb, mode, delete_data)
+    current = CandidateStatus(cand.status)
     new = lifecycle.VERB_TO[verb]
+    if cand.kind == CandidateKind.UNREGISTERED.value:  # every decision starts from the default (SPEC 5.7 U7)
+        unregistered_service.apply_choice(cand, delete_data)
     if verb is CandidateVerb.EXCLUDE:
         exists = db.scalar(
             select(models.Exclusion).where(
@@ -406,7 +441,12 @@ def _apply_verb(db: Session, cand: models.Candidate, verb: CandidateVerb, p: Pri
         size_bytes=cand.size_bytes,
         reasons=cand.reasons,
         message=f"{verb.value}: {cand.name} ({current.value} -> {new.value})",
-        details={"verb": verb.value, "from": current.value, "to": new.value},
+        details={
+            "verb": verb.value,
+            "from": current.value,
+            "to": new.value,
+            **({} if delete_data is None else {"delete_data": delete_data}),
+        },
         commit=False,
     )
 
@@ -415,15 +455,15 @@ def _verb_endpoint(verb: CandidateVerb):  # noqa: ANN202
     def approve(
         candidate_id: int, request: Request, p: Auth, db: Db, body: CandidateApproveIn | None = None
     ) -> CandidateActionOut:
-        if body is not None and body.delete_data is not None:
-            _get_candidate(db, candidate_id)
-            raise conflict("delete_data can only be chosen for a candidate of kind 'unregistered'")
-        return handler(candidate_id, request, p, db)
+        return act(candidate_id, request, p, db, body.delete_data if body is not None else None)
 
     def handler(candidate_id: int, request: Request, p: Auth, db: Db) -> CandidateActionOut:
+        return act(candidate_id, request, p, db, None)
+
+    def act(candidate_id: int, request: Request, p: Principal, db: Session, delete: bool | None) -> CandidateActionOut:
         cand = _get_candidate(db, candidate_id)
         mode = Mode(get_settings(db)["mode"])
-        _apply_verb(db, cand, verb, p, mode)
+        _apply_verb(db, cand, verb, p, mode, delete)
         db.commit()
         apply_id = _manager(request).request_apply() if verb is CandidateVerb.APPROVE else None
         db.refresh(cand)
@@ -471,8 +511,6 @@ def list_candidates(
     ] = None,
     kind: Annotated[CandidateKind | None, Query(description="superseded or unregistered (SPEC 5.7)")] = None,
 ) -> Page[CandidateOut]:
-    if kind is CandidateKind.UNREGISTERED:  # no candidate of this kind exists before SPEC 5.7 is implemented
-        return Page[CandidateOut](items=[], total=0, page=page_no, page_size=page_size)
     key = _CANDIDATE_SORT[sort]
     primary = key.desc() if order is SortOrder.DESC else key.asc()
     # NULL eligible_at (not yet computable) always last; id keeps paging stable
@@ -484,6 +522,8 @@ def list_candidates(
         stmt = stmt.where(models.Candidate.client_id == client_id)
     if rule_id is not None:
         stmt = stmt.where(models.Candidate.rule_id == rule_id)
+    if kind is not None:
+        stmt = stmt.where(models.Candidate.kind == kind.value)
     if cross_seed is not None:
         n_parents = func.json_array_length(models.Candidate.cross_seed_parents)
         stmt = stmt.where(n_parents > 0 if cross_seed else n_parents == 0)
@@ -525,19 +565,36 @@ def bulk_candidates(body: CandidateBulkIn, request: Request, p: Auth, db: Db) ->
     mode = Mode(get_settings(db)["mode"])
     updated: list[int] = []
     errors: list[BulkError] = []
+    only, data = BulkBytes(count=0, bytes=0), BulkBytes(count=0, bytes=0)
     for cid in dict.fromkeys(body.ids):
         cand = db.get(models.Candidate, cid)
         if cand is None:
             errors.append(BulkError(id=cid, code=ErrorCode.NOT_FOUND, message="candidate not found"))
             continue
         try:
-            _apply_verb(db, cand, body.verb, p, mode)
+            if body.preview:
+                _check_verb(cand, body.verb, mode)
+            else:
+                _apply_verb(db, cand, body.verb, p, mode)
             updated.append(cid)
+            deletes = cand.delete_data
+            if cand.kind == CandidateKind.UNREGISTERED.value:  # bulk never carries the per-item choice
+                deletes = (cand.unregistered or {}).get("data_choice") == DataChoice.DELETE.value
+            total = data if deletes else only
+            total.count += 1
+            total.bytes += cand.size_bytes
         except ApiError as exc:
             errors.append(BulkError(id=cid, code=exc.code, message=exc.message))
     db.commit()
-    apply_id = _manager(request).request_apply() if body.verb is CandidateVerb.APPROVE and updated else None
-    return CandidateBulkOut(updated=updated, errors=errors, apply_run_id=apply_id)
+    approve = body.verb is CandidateVerb.APPROVE
+    apply_id = _manager(request).request_apply() if approve and updated and not body.preview else None
+    return CandidateBulkOut(
+        updated=updated,
+        errors=errors,
+        apply_run_id=apply_id,
+        approve_totals=BulkApproveTotals(torrent_only=only, with_data=data) if approve else None,
+        preview=body.preview,
+    )
 
 
 for _verb in CandidateVerb:
@@ -556,19 +613,66 @@ for _verb in CandidateVerb:
 
 
 # ======================================================================================= unregistered
-# SPEC 5.7. The contract is final; the handlers answer 501 until the runner implements it.
 unregistered = APIRouter(prefix="/unregistered", tags=["unregistered"])
 
 
 @unregistered.get("/messages", response_model=list[TrackerMessageOut], summary="Tracker messages seen in the last scan")
-def list_tracker_messages(_: Auth) -> list[TrackerMessageOut]:
+def list_tracker_messages(request: Request, _: Auth, db: Db) -> list[TrackerMessageOut]:
     """Every distinct error message with how it is classified; unknown ones first, then by number of torrents."""
-    raise not_implemented("the tracker message list")
+    classify = _manager(request).engine.classify_message
+    marks = unregistered_service.marks(db)
+    ids = {(m.message_key, m.tracker_host): m.id for m in db.scalars(select(models.TrackerMessageMark))}
+    seen: dict[tuple[str, str], tuple[str, set[tuple[int, str]]]] = {}
+    stmt = (
+        select(models.Torrent.client_id, models.Torrent.hash, models.Torrent.tracker_status)
+        .join(models.DownloadClient)
+        .where(models.DownloadClient.enabled.is_(True))
+        .order_by(models.Torrent.client_id, models.Torrent.hash)
+    )
+    for cid, h, statuses in db.execute(stmt):
+        for st in statuses or ():
+            if st["message"] and st["tracker_class"] != TrackerClass.OK.value:
+                key = (tracker_message_key(st["message"]), st["host"] or "")
+                seen.setdefault(key, (st["message"], set()))[1].add((cid, h))
+    out = []
+    for (key, host), (message, torrents) in seen.items():
+        builtin = classify(message, host or None)
+        out.append(
+            TrackerMessageOut(
+                message=message,
+                message_key=key,
+                tracker_host=host or None,
+                tracker_class=classify(message, host or None, marks),
+                builtin_class=builtin,
+                torrents=len(torrents),
+                torrents_all_trackers=0,  # below
+                mark_id=ids.get((key, host), ids.get((key, ""))),
+                can_mark_removed=builtin is not TrackerClass.TRACKER_PROBLEM,
+            )
+        )
+    everywhere: dict[str, set[tuple[int, str]]] = {}
+    for (key, _host), (_message, torrents) in seen.items():
+        everywhere.setdefault(key, set()).update(torrents)
+    for m in out:
+        m.torrents_all_trackers = len(everywhere[m.message_key])
+    unknown = TrackerClass.UNKNOWN_ERROR
+    return sorted(out, key=lambda m: (m.tracker_class is not unknown, -m.torrents, m.message_key, m.tracker_host or ""))
+
+
+def _mark_out(m: models.TrackerMessageMark) -> MessageMarkOut:
+    return MessageMarkOut(
+        id=m.id,
+        message=m.message,
+        message_key=m.message_key,
+        tracker_host=m.tracker_host or None,
+        meaning=m.meaning,
+        created_at=m.created_at,
+    )
 
 
 @unregistered.get("/marks", response_model=list[MessageMarkOut])
-def list_message_marks(_: Auth) -> list[MessageMarkOut]:
-    raise not_implemented("marking tracker messages")
+def list_message_marks(_: Auth, db: Db) -> list[MessageMarkOut]:
+    return [_mark_out(m) for m in db.scalars(select(models.TrackerMessageMark).order_by(models.TrackerMessageMark.id))]
 
 
 @unregistered.post(
@@ -577,15 +681,57 @@ def list_message_marks(_: Auth) -> list[MessageMarkOut]:
     status_code=201,
     summary="Mark a message as 'removed' or 'ignore', for one tracker or all; replaces an existing mark",
 )
-def create_message_mark(body: MessageMarkIn, _: Auth) -> MessageMarkOut:
+def create_message_mark(body: MessageMarkIn, request: Request, p: Auth, db: Db) -> MessageMarkOut:
     """409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next
-    scan; the waiting time of a torrent starts then."""
-    raise not_implemented("marking tracker messages")
+    scan; a torrent that already shows the message counts from when it was first seen."""
+    message = sanitize_tracker_message(body.message)
+    key, host = tracker_message_key(message), (body.tracker_host or "").rstrip(".")
+    if not key:
+        raise _validation("message", "the message is empty")
+    if body.meaning is MessageMeaning.REMOVED:
+        if _manager(request).engine.classify_message(message, host or None) is TrackerClass.TRACKER_PROBLEM:
+            raise conflict(
+                "this message describes a problem with the tracker or is too general; it cannot mean removed"
+            )
+    row = db.scalar(
+        select(models.TrackerMessageMark).where(
+            models.TrackerMessageMark.message_key == key, models.TrackerMessageMark.tracker_host == host
+        )
+    )
+    if row is None:
+        row = models.TrackerMessageMark(message_key=key, tracker_host=host)
+        db.add(row)
+    row.message, row.meaning, row.created_at = message, body.meaning.value, datetime.now(UTC)
+    db.flush()
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"tracker message '{message}' marked as {body.meaning.value} for {host or 'all trackers'}",
+        details={"entity": "tracker_message_mark", "id": row.id, "fields": ["meaning"]},
+        commit=False,
+    )
+    db.commit()
+    return _mark_out(row)
 
 
 @unregistered.delete("/marks/{mark_id}", status_code=204)
-def delete_message_mark(mark_id: int, _: Auth) -> None:
-    raise not_implemented("marking tracker messages")
+def delete_message_mark(mark_id: int, p: Auth, db: Db) -> None:
+    row = db.get(models.TrackerMessageMark, mark_id)
+    if row is None:
+        raise not_found("tracker message mark")
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"mark on tracker message '{row.message}' removed",
+        details={"entity": "tracker_message_mark", "id": mark_id, "fields": []},
+        commit=False,
+    )
+    db.delete(row)
+    db.commit()
 
 
 @unregistered.post(
@@ -593,9 +739,41 @@ def delete_message_mark(mark_id: int, _: Auth) -> None:
     response_model=TrackerHoldReleaseOut,
     summary="Release the torrents of one tracker from the outage hold",
 )
-def release_tracker_hold(body: TrackerHoldReleaseIn, _: Auth) -> TrackerHoldReleaseOut:
-    """404 when the tracker is not held. Every torrent still needs its own approval."""
-    raise not_implemented("releasing a tracker hold")
+def release_tracker_hold(body: TrackerHoldReleaseIn, p: Auth, db: Db) -> TrackerHoldReleaseOut:
+    """404 when the tracker is not held. Takes effect with the next scan; every torrent still needs its approval."""
+    host = body.tracker_host.rstrip(".")
+    code = ReasonCode.UNREGISTERED_TRACKER_HOLD.value
+    n = 0
+    stmt = (
+        select(models.Candidate, models.Torrent, models.UnregisteredWatch)
+        .join(
+            models.Torrent,
+            (models.Torrent.client_id == models.Candidate.client_id) & (models.Torrent.hash == models.Candidate.hash),
+        )
+        .join(
+            models.UnregisteredWatch,
+            (models.UnregisteredWatch.client_id == models.Candidate.client_id)
+            & (models.UnregisteredWatch.hash == models.Candidate.hash),
+        )
+        .where(models.UnregisteredWatch.scans > 0, models.UnregisteredWatch.guard_released.is_(False))
+    )
+    for cand, torrent, watch in db.execute(stmt).all():
+        if host in (torrent.tracker_hosts or ()) and any(r.get("code") == code for r in cand.reasons or ()):
+            watch.guard_released = True
+            n += 1
+    if not n:
+        raise not_found("tracker hold")
+    audit(
+        db,
+        actor=p.actor,
+        event="config_changed",
+        result="ok",
+        message=f"{n} torrent(s) of {host} released from the outage hold",
+        details={"entity": "tracker_hold", "id": host, "fields": ["guard_released"]},
+        commit=False,
+    )
+    db.commit()
+    return TrackerHoldReleaseOut(released=n)
 
 
 # ============================================================================================== audit
@@ -678,7 +856,7 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
         select(func.count()).where(models.Torrent.headline_reason == ReasonCode.STILL_IN_MEDIA_SERVER.value)
     )
     freed_q = select(func.coalesce(func.sum(models.AuditEntry.bytes_freed), 0)).where(
-        models.AuditEntry.event == AuditEvent.ACTION.value,
+        models.AuditEntry.event.in_([AuditEvent.ACTION.value, AuditEvent.REMOVAL_CONFIRMED.value]),
         models.AuditEntry.result == "ok",
         models.AuditEntry.dry_run.is_(False),
     )
@@ -706,6 +884,16 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
         )
         return total, enabled, failing
 
+    unregistered_counts = {s: 0 for s in CandidateStatus}
+    for status, n in db.execute(
+        select(models.Candidate.status, func.count())
+        .where(models.Candidate.kind == CandidateKind.UNREGISTERED.value)
+        .group_by(models.Candidate.status)
+    ):
+        unregistered_counts[CandidateStatus(status)] = n
+    evaluated_stats = db.scalar(
+        select(models.Run.stats).where(models.Run.status == "succeeded").order_by(models.Run.id.desc()).limit(1)
+    )
     progress = file_index_progress(db)
     it, ie, ifl = health(models.ArrInstance)
     ct, ce, cf = health(models.DownloadClient)
@@ -738,6 +926,18 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
             media_servers_enabled=me,
             media_servers_failing=mf,
         ),
+        client_list_holds=[
+            DashboardListHoldOut(client_id=r.id, client_name=r.name, hold=hold)
+            for r in db.scalars(
+                select(models.DownloadClient)
+                .where(models.DownloadClient.enabled.is_(True))
+                .order_by(models.DownloadClient.name)
+            )
+            if (hold := list_hold_out(r)) is not None
+        ],
+        unregistered_counts=unregistered_counts,
+        unregistered_pending=unregistered_counts[CandidateStatus.PENDING_APPROVAL],
+        tracker_holds=(evaluated_stats or {}).get("tracker_holds", []) if settings["clean_unregistered"] else [],
         file_indexing=[
             FileIndexingOut(client_id=cid, client_name=cname, indexed=k, total=n)
             for cid, cname in db.execute(

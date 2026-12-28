@@ -36,11 +36,11 @@ Only in the safe direction, and you control the trade-offs. The plain-language g
 - When an original that Sonarr/Radarr grabbed is superseded, ArrJanitor removes that original only. If a
   cross-seed shares its files (same folder or same files), the **data is kept** so the cross-seed keeps seeding
   (or the original is skipped, as you choose under Rules > Global safety).
-- Cross-seeds in **their own folder** (linked copies): ArrJanitor cannot see whether they are symlinks or
-  hardlinks, so by default it keeps the data, which is what symlinked cross-seeds need. If your tool uses hardlinks
-  or copies, you can let it delete the data (see [possible linked copies](safety-rules.md#possible-linked-copies-same-client-another-folder)).
-  Hardlinked cross-seeds keep working after the original's data is deleted; the space comes back only when they
-  are gone too.
+- Cross-seeds in **their own folder** (linked copies): ArrJanitor cannot see whether they are symlinks or hardlinks, so
+  by default it keeps the data, which is what symlinked cross-seeds need. If your tool uses hardlinks or copies, you can
+  let it delete the data (see [possible linked
+  copies](safety-rules.md#possible-linked-copies-same-client-another-folder)). Hardlinked cross-seeds keep working after
+  the original's data is deleted; the space comes back only when they are gone too.
 - A removed original is no longer there for your cross-seed tool to search from or inject against. Cross-seeds
   that were already added keep seeding.
 
@@ -109,6 +109,17 @@ In the container log (`Setup token: ...`) and in `/config/setup-token` until set
 
 **The UI says "400 invalid_host".**
 You opened it by a host name that is not in `ARRJANITOR_ALLOWED_HOSTS`. Use the IP address or add the name.
+
+**A torrent says that the client reports no tracker. What now?**
+Without a tracker ArrJanitor cannot tell which of your rules applies, so it never removes that torrent by itself.
+Remove it by hand in the client, or exclude it.
+
+**The dashboard says a torrent list is not trusted.**
+The client listed far fewer torrents than before, or none. That usually means it is still starting. See
+[When a torrent list is not trusted](modes.md#when-a-torrent-list-is-not-trusted).
+
+**Can it remove torrents that the tracker has deleted?**
+Yes, from 2.0.0-rc.5, if you turn it on, and only with your approval: [Unregistered torrents](unregistered.md).
 
 **Is it safe to expose to the internet?**
 No. Use a VPN, or a reverse proxy with its own authentication plus `ARRJANITOR_SECURE_COOKIES=true`. The

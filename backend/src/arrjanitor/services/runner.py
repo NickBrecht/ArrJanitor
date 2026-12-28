@@ -24,18 +24,21 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from arrjanitor.api.schemas import (
     CandidateStatus,
+    ClientListHoldReason,
     MediaOut,
     RunGroupMemberOut,
     RunGroupOut,
     RunStats,
     RunStatus,
     RunTrigger,
+    TrackerHoldOut,
 )
 from arrjanitor.contracts import models as c
 from arrjanitor.contracts.arr import ArrClient
 from arrjanitor.contracts.download_client import FILE_FETCH_MAX_HASHES, DownloadClientAdapter
 from arrjanitor.contracts.engine import (
     MEDIA_SERVER_CHECK,
+    UNREGISTERED_CHECK,
     ActionPlan,
     ActionResult,
     CandidateDecision,
@@ -43,14 +46,16 @@ from arrjanitor.contracts.engine import (
     Reason,
     TorrentAssessment,
     TorrentKey,
+    TrackerObservation,
 )
-from arrjanitor.contracts.errors import IntegrationError
+from arrjanitor.contracts.errors import IntegrationError, ProtocolError
 from arrjanitor.contracts.media_server import MediaServerClient
 from arrjanitor.db import models
 
-from . import configs, lifecycle
+from . import client_lists, configs, lifecycle, unregistered
 from .audit import audit
 from .bootstrap import get_settings
+from .client_lists import ListNotTrustedError
 from .urls import UrlError, check_target
 
 log = logging.getLogger(__name__)
@@ -256,18 +261,6 @@ def _record_groups(
         )
 
 
-def _cached_files(row: models.Torrent) -> tuple[list[Any] | None, list[Any] | None]:
-    """The file list only while it is valid for the row's name + size (SPEC 4.4 cache rule)."""
-    if (
-        row.files is None
-        or row.file_sizes is None
-        or len(row.files) != len(row.file_sizes)
-        or (row.files_for_name, row.files_for_size) != (row.name, row.size_bytes)
-    ):
-        return None, None
-    return list(row.files), list(row.file_sizes)
-
-
 def retire_client_torrents(db: Session, client: models.DownloadClient, now: datetime | None = None) -> int:
     """SPEC 6.4b: copy a client's last-seen torrents to ``retired_torrent`` before the client row (and with it its
     snapshot) is deleted. Returns the number kept. The caller commits."""
@@ -275,7 +268,7 @@ def retire_client_torrents(db: Session, client: models.DownloadClient, now: date
     db.query(models.RetiredTorrent).filter(models.RetiredTorrent.former_client_id == client.id).delete()
     n = 0
     for t in db.scalars(select(models.Torrent).where(models.Torrent.client_id == client.id)):
-        files, sizes = _cached_files(t)
+        files, sizes = client_lists.valid_files(t)
         db.add(
             models.RetiredTorrent(
                 former_client_id=client.id,
@@ -297,7 +290,7 @@ def retire_client_torrents(db: Session, client: models.DownloadClient, now: date
 
 def _stale_info(cid: int, row: models.Torrent | models.RetiredTorrent) -> c.TorrentInfo:
     """A last-seen torrent of an unread client as TorrentInfo (SPEC 6.4b); retired rows carry no state/stats."""
-    files, sizes = _cached_files(row) if isinstance(row, models.Torrent) else (row.files, row.file_sizes)
+    files, sizes = client_lists.valid_files(row) if isinstance(row, models.Torrent) else (row.files, row.file_sizes)
     progress = float(getattr(row, "progress", 1.0))
     return c.TorrentInfo(
         client_id=cid,
@@ -372,7 +365,7 @@ def _failed_client(snapshot: c.ScanSnapshot, client_id: int) -> bool:
     return any(f.source_kind == "client" and f.source_id == client_id for f in snapshot.failures)
 
 
-def _with_cached_files(cs: c.ClientSnapshot, cache: dict[TorrentKey, models.Torrent]) -> c.ClientSnapshot:
+def _with_cache(cs: c.ClientSnapshot, cache: dict[TorrentKey, models.Torrent]) -> c.ClientSnapshot:
     def apply(t: c.TorrentInfo) -> c.TorrentInfo:
         if t.files is not None:
             return t
@@ -448,7 +441,7 @@ def safe_error(exc: BaseException) -> str:
         return str(exc)[:500] or type(exc).__name__
     if isinstance(exc, UrlError):
         return str(exc)
-    if isinstance(exc, PolicyError | EngineCapabilityError | EmptyListingError):
+    if isinstance(exc, PolicyError | EngineCapabilityError | EmptyListingError | ListNotTrustedError):
         return str(exc)
     if isinstance(exc, NotImplementedError):
         return "not available yet (component not implemented)"
@@ -550,6 +543,21 @@ def _reason_dicts(reasons: Any) -> list[dict[str, str]]:
     return [{"code": str(r.code), "message": r.message} for r in reasons]
 
 
+def _unregistered_json(d: CandidateDecision, inp: c.UnregisteredInput | None) -> dict[str, Any] | None:
+    u = d.assessment.unregistered
+    if u is None or inp is None:
+        return None
+    return {
+        "tracker_host": u.host,
+        "message": u.message,
+        "since": u.since.isoformat(),
+        "scans": u.scans,
+        "required_scans": inp.min_scans,
+        "confirmed_from": (u.since + inp.min_age).isoformat(),
+        "data_choice": d.data_choice.value if d.data_choice is not None else None,
+    }
+
+
 def _check_dict(chk: Any) -> dict[str, Any]:
     return {
         "server_id": chk.server_id,
@@ -566,6 +574,64 @@ def _check_dict(chk: Any) -> dict[str, Any]:
             for m in chk.matches
         ],
     }
+
+
+# a change of one of these while a run waits makes its plan out of date
+_DECIDING_SETTINGS = (
+    "mode",
+    "max_actions_per_run",
+    "cross_seed_policy",
+    "cross_seeds_use_hardlinks",
+    "clean_cross_seeds",
+    "clean_unregistered",
+)
+
+STILL_LISTED = "the client accepted the removal but still lists the torrent"
+_REMOVALS = (c.RuleAction.REMOVE_WITH_DATA, c.RuleAction.REMOVE_KEEP_DATA)
+
+
+class _ConfirmingAdapter:
+    """SPEC 7 step 6: inside a data group every removal is confirmed before the next member runs, so data is never
+    deleted under a torrent whose removal did not work. Everything else goes straight to the adapter."""
+
+    def __init__(self, inner: DownloadClientAdapter, group_hashes: set[str], confirm: Callable[[str], bool | None]):
+        self._inner, self._hashes, self._confirm = inner, group_hashes, confirm
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def remove(self, torrent_hash: str, *, delete_data: bool) -> None:
+        self._inner.remove(torrent_hash, delete_data=delete_data)
+        if torrent_hash not in self._hashes:
+            return
+        ok = self._confirm(torrent_hash)
+        if ok is False:
+            raise ProtocolError(STILL_LISTED)
+        if ok is None:
+            raise ProtocolError("the client could not be read again to confirm the removal")
+
+
+def _carry_over(cs: c.ClientSnapshot, old: c.ClientSnapshot) -> c.ClientSnapshot:
+    """A fresh list with the file lists and tracker states the scan already fetched, for unchanged torrents."""
+    before = {t.hash: t for t in old.torrents}
+
+    def one(t: c.TorrentInfo) -> c.TorrentInfo:
+        o = before.get(t.hash)
+        if o is None:
+            return t
+        if t.tracker_status is None and o.tracker_status is not None:
+            t = dataclasses.replace(t, tracker_status=o.tracker_status, tracker_count=o.tracker_count)
+        same = (t.name, t.size_bytes, t.content_path, t.save_path) == (
+            o.name,
+            o.size_bytes,
+            o.content_path,
+            o.save_path,
+        )
+        if t.files is None and same:
+            t = dataclasses.replace(t, files=o.files, file_sizes=o.file_sizes, file_list_problem=o.file_list_problem)
+        return t
+
+    return dataclasses.replace(cs, torrents=tuple(one(t) for t in cs.torrents))
 
 
 def _close(obj: Any) -> None:
@@ -673,20 +739,28 @@ class RunManager:
                 self.request_apply()
 
     # ----------------------------------------------------------------------------------- the run
-    def _read_sources(self, db: Session) -> tuple[c.ScanSnapshot, dict[int, DownloadClientAdapter], dict[int, str]]:
+    def _read_sources(
+        self, db: Session, run_id: int, trackers: bool
+    ) -> tuple[c.ScanSnapshot, dict[int, DownloadClientAdapter], dict[int, str], set[int]]:
+        """Reads everything. Last value: clients whose new torrent count the owner accepted (SPEC 4.6 L3)."""
         integ = self.integrations
         failures: list[c.SourceFailure] = []
         arr_snaps: list[c.ArrSnapshot] = []
         client_snaps: list[c.ClientSnapshot] = []
         adapters: dict[int, DownloadClientAdapter] = {}
         names: dict[int, str] = {}
+        accepted: set[int] = set()
 
         def fail(kind: str, row: Any, exc: Exception) -> None:
             msg = safe_error(exc)
-            if not isinstance(exc, IntegrationError | UrlError | EngineCapabilityError | EmptyListingError):
+            code = None
+            if isinstance(exc, ListNotTrustedError):
+                code = exc.reason.value
+                client_lists.hold(db, row, exc, self.clock(), run_id)
+            elif not isinstance(exc, IntegrationError | UrlError | EngineCapabilityError | EmptyListingError):
                 log.exception("%s %s read failed", kind, row.id)
             row.last_error = msg
-            failures.append(c.SourceFailure(kind, row.id, row.name, msg))
+            failures.append(c.SourceFailure(kind, row.id, row.name, msg, code))
 
         for row in db.scalars(select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))):
             client: ArrClient | None = None
@@ -706,7 +780,17 @@ class RunManager:
                 integ.check_target(row.url)
                 adapter = integ.make_download_client(configs.client_config(row))
                 adapters[row.id] = adapter
-                torrents = adapter.list_torrents()
+                torrents = self._list(adapter, trackers)
+                now = self.clock()
+                known, listed = client_lists.known_hashes(db, row.id, now), {t.hash for t in torrents}
+                identity = self._identity(adapter)
+                client_lists.check_identity(row, identity, len(listed), len(known), now)
+                if client_lists.judge(known, listed, client_lists.accepted_count(row, now)).accepted:
+                    accepted.add(row.id)
+                    log.warning(
+                        "client %s: %d torrents accepted by the owner (%d known)", row.id, len(listed), len(known)
+                    )
+                client_lists.trust(row, identity)
                 client_snaps.append(
                     c.ClientSnapshot(row.id, c.ClientKind(row.kind), row.name, self.clock(), tuple(torrents))
                 )
@@ -741,7 +825,25 @@ class RunManager:
                     _close(ms)
         db.commit()
         snapshot = c.ScanSnapshot(tuple(arr_snaps), tuple(client_snaps), tuple(failures), tuple(media_snaps))
-        return snapshot, adapters, names
+        return snapshot, adapters, names, accepted
+
+    @staticmethod
+    def _list(adapter: DownloadClientAdapter, trackers: bool) -> list[c.TorrentInfo]:
+        torrents = adapter.list_torrents()
+        if trackers:
+            return torrents
+        # SPEC 5.7: while the setting is off nothing about trackers goes any further
+        return [
+            t
+            if t.tracker_status is None and t.tracker_count is None
+            else dataclasses.replace(t, tracker_status=None, tracker_count=None)
+            for t in torrents
+        ]
+
+    @staticmethod
+    def _identity(adapter: DownloadClientAdapter) -> str | None:
+        fn = getattr(adapter, "daemon_identity", None)  # contracts.download_client.DaemonIdentifier
+        return fn() if fn is not None else None
 
     def _make_arr(self, cfg: c.ArrInstanceConfig, db: Session) -> ArrClient:
         fn = self.integrations.make_arr_client
@@ -771,7 +873,7 @@ class RunManager:
             (r.client_id, r.hash): r
             for r in db.scalars(select(models.Torrent).where(models.Torrent.files_for_name.is_not(None)))
         }
-        clients = [_with_cached_files(cs, cache) for cs in snapshot.clients]
+        clients = [_with_cache(cs, cache) for cs in snapshot.clients]
         snapshot = dataclasses.replace(snapshot, clients=tuple(clients))
         problems = {
             (cid, h)
@@ -844,11 +946,236 @@ class RunManager:
             )
         return got, absent
 
-    def _client_failed(self, db: Session, failures: list[c.SourceFailure], cs: c.ClientSnapshot, msg: str) -> None:
+    def _client_failed(
+        self, db: Session, failures: list[c.SourceFailure], cs: c.ClientSnapshot, msg: str, code: str | None = None
+    ) -> None:
         row = db.get(models.DownloadClient, cs.client_id)
         if row is not None:
             row.last_error = msg
-        failures.append(c.SourceFailure("client", cs.client_id, cs.name, msg))
+        failures.append(c.SourceFailure("client", cs.client_id, cs.name, msg, code))
+
+    def _read_trackers(
+        self,
+        db: Session,
+        snapshot: c.ScanSnapshot,
+        adapters: dict[int, DownloadClientAdapter],
+        settings: dict[str, Any],
+        first: set[TorrentKey],
+        only: set[TorrentKey] | None = None,
+    ) -> c.ScanSnapshot:
+        """SPEC 5.7 U1: ``fetch_trackers`` for torrents whose listing had no tracker state. ``first``: read before the
+        others; ``only``: read exactly these again (before acting), whatever is known."""
+        batch = max(1, min(int(settings["file_fetch_batch_size"]), FILE_FETCH_BATCH_MAX))
+        budget = batch * max(1, int(settings["file_fetch_max_batches"]))
+        pause = max(0, int(settings["file_fetch_pause_ms"])) / 1000
+        failures, out = list(snapshot.failures), []
+        last_read = {
+            (cid, h): at
+            for cid, h, at in db.execute(
+                select(models.Torrent.client_id, models.Torrent.hash, models.Torrent.trackers_read_at)
+            )
+            if at is not None
+        }
+        never = datetime.min.replace(tzinfo=UTC)
+        for cs in snapshot.clients:
+            fetch = getattr(adapters.get(cs.client_id), "fetch_trackers", None)
+            if only is not None:
+                hashes = sorted(h for cid, h in only if cid == cs.client_id)
+            else:
+                hashes = sorted(
+                    (t.hash for t in cs.torrents if t.tracker_status is None),
+                    key=lambda h: ((cs.client_id, h) not in first, last_read.get((cs.client_id, h), never), h),
+                )[:budget]
+            if not hashes or fetch is None:
+                out.append(cs)
+                continue
+            got: dict[str, c.TrackerReport] = {}
+            try:
+                for i in range(0, len(hashes), batch):
+                    if i and pause:
+                        self.sleep(pause)
+                    got.update(fetch(hashes[i : i + batch]))
+            except Exception as exc:  # noqa: BLE001
+                if not isinstance(exc, IntegrationError):
+                    log.exception("tracker state fetch failed")
+                self._client_failed(db, failures, cs, f"tracker state fetch failed: {safe_error(exc)}")
+                out.append(cs)
+                continue
+            out.append(
+                dataclasses.replace(
+                    cs,
+                    torrents=tuple(
+                        dataclasses.replace(t, tracker_status=got[t.hash].status, tracker_count=got[t.hash].count)
+                        if t.hash in got
+                        else t
+                        for t in cs.torrents
+                    ),
+                )
+            )
+        db.commit()
+        return dataclasses.replace(snapshot, clients=tuple(out), failures=tuple(failures))
+
+    def _relist(
+        self,
+        db: Session,
+        run_id: int,
+        snapshot: c.ScanSnapshot,
+        adapters: dict[int, DownloadClientAdapter],
+        accepted: set[int],
+        trackers: bool,
+    ) -> c.ScanSnapshot:
+        """SPEC 4.6 L4: list every client again until two consecutive lists hold the same hashes."""
+        db.commit()  # no open transaction while waiting: the owner can still use the app
+        failures = list(snapshot.failures)
+        current = {cs.client_id: cs for cs in snapshot.clients}
+        settled: dict[int, c.ClientSnapshot] = {}
+        known = {
+            cid: frozenset({t.hash for t in cs.torrents})
+            if cid in accepted
+            else client_lists.known_hashes(db, cid, self.clock())
+            for cid, cs in current.items()
+        }
+        failed: set[int] = set()
+
+        def give_up(cs: c.ClientSnapshot, exc: Exception) -> None:
+            failed.add(cs.client_id)
+            code = None
+            if isinstance(exc, ListNotTrustedError):
+                code = exc.reason.value
+                row = db.get(models.DownloadClient, cs.client_id)
+                if row is not None:
+                    client_lists.hold(db, row, exc, self.clock(), run_id)
+            elif not isinstance(exc, IntegrationError):
+                log.exception("client %s: listing before acting failed", cs.client_id)
+            self._client_failed(db, failures, cs, f"before acting: {safe_error(exc)}", code)
+
+        def hashes(cs: c.ClientSnapshot) -> frozenset[str]:
+            return frozenset(t.hash for t in cs.torrents)
+
+        for _ in range(client_lists.SETTLE_LISTS - 1):
+            pending = [cs for cid, cs in current.items() if cid not in settled and cid not in failed]
+            if not pending:
+                break
+            wait = 0.0
+            for cs in pending:
+                need = client_lists.SETTLE_MISSING_S if known[cs.client_id] - hashes(cs) else client_lists.SETTLE_S
+                wait = max(wait, need - max(0.0, (self.clock() - cs.fetched_at).total_seconds()))
+            if wait > 0:
+                db.commit()
+                self.sleep(wait)
+            for cs in pending:
+                try:
+                    torrents = self._list(adapters[cs.client_id], trackers)
+                    client_lists.judge(known[cs.client_id], {t.hash for t in torrents})
+                except Exception as exc:  # noqa: BLE001
+                    give_up(cs, exc)
+                    continue
+                fresh = _carry_over(dataclasses.replace(cs, fetched_at=self.clock(), torrents=tuple(torrents)), cs)
+                current[cs.client_id] = fresh
+                if hashes(fresh) == hashes(cs):
+                    settled[cs.client_id] = fresh
+        for cid, cs in current.items():
+            if cid not in settled and cid not in failed:
+                n, k = len(cs.torrents), known[cid]
+                give_up(
+                    cs,
+                    ListNotTrustedError(
+                        ClientListHoldReason.UNSTABLE,
+                        "the client's torrent list kept changing (is it still starting?); nothing is done until it "
+                        "stays the same",
+                        known=len(k),
+                        listed=n,
+                        missing=len(k - hashes(cs)),
+                    ),
+                )
+        db.commit()
+        return dataclasses.replace(
+            snapshot, clients=tuple(current[cs.client_id] for cs in snapshot.clients), failures=tuple(failures)
+        )
+
+    @staticmethod
+    def _still_wanted(
+        db: Session, plan: ActionPlan, seen: Mapping[TorrentKey, CandidateStatus], settings: dict[str, Any]
+    ) -> ActionPlan:
+        """The owner may have decided while the run waited for the clients. Drop every action whose candidate changed
+        since the run read it (skipped, excluded, approval taken back), with its data group; drop all of them when a
+        setting that decides about removals changed. The next run plans again."""
+        db.commit()
+        db.expire_all()
+        now = get_settings(db)
+        if any(now.get(k) != settings.get(k) for k in _DECIDING_SETTINGS):
+            changed = {a.key for a in plan.actions}
+        else:
+            status = {(x.client_id, x.hash): x.status for x in db.scalars(select(models.Candidate))}
+            changed = {a.key for a in plan.actions if a.key in seen and status.get(a.key) != seen[a.key].value}
+        if not changed:
+            return plan
+        groups = {a.group for a in plan.actions if a.key in changed and a.group is not None}
+        keep = tuple(a for a in plan.actions if a.key not in changed and (a.group is None or a.group not in groups))
+        log.info(
+            "%d planned action(s) dropped: decided or configured differently during the run",
+            len(plan.actions) - len(keep),
+        )
+        return ActionPlan(keep, plan.deferred)
+
+    def _confirm(
+        self, adapter: DownloadClientAdapter, before: frozenset[str], removed: set[str]
+    ) -> dict[str, bool | None]:
+        """SPEC 7 step 6: True = no longer listed, False = still listed, None = the client cannot tell now."""
+        listed: set[str] | None = None
+        for i in range(client_lists.CONFIRM_TRIES):
+            if i and client_lists.CONFIRM_PAUSE_S:
+                self.sleep(client_lists.CONFIRM_PAUSE_S)
+            try:
+                listed = {t.hash for t in adapter.list_torrents()}
+                client_lists.judge(before - removed, listed)  # an empty or broken list confirms nothing
+            except Exception as exc:  # noqa: BLE001
+                if not isinstance(exc, IntegrationError | ListNotTrustedError):
+                    log.exception("listing after a removal failed")
+                listed = None
+                continue
+            if not removed & listed:
+                break
+        return {h: None if listed is None else h not in listed for h in removed}
+
+    def _execute(
+        self, plan: ActionPlan, snapshot: c.ScanSnapshot, adapters: dict[int, DownloadClientAdapter]
+    ) -> tuple[list[ActionResult], dict[TorrentKey, bool | None]]:
+        """Real execution with confirmed removals. Returns the results and, per removal, whether it was confirmed."""
+        before = {cs.client_id: frozenset(t.hash for t in cs.torrents) for cs in snapshot.clients}
+        gone: dict[int, set[str]] = {cid: set() for cid in adapters}
+        confirmed: dict[TorrentKey, bool | None] = {}
+
+        def confirmer(cid: int) -> Callable[[str], bool | None]:
+            def confirm(h: str) -> bool | None:
+                gone[cid].add(h)
+                ok = self._confirm(adapters[cid], before.get(cid, frozenset()), gone[cid])[h]
+                confirmed[(cid, h)] = ok
+                return ok
+
+            return confirm
+
+        live = {}
+        for cid, adapter in adapters.items():
+            grouped = {a.key[1] for a in plan.actions if a.key[0] == cid and a.group is not None}
+            live[cid] = _ConfirmingAdapter(adapter, grouped, confirmer(cid)) if grouped else adapter
+        results = list(self.engine.execute(plan, live, dry_run=False, clock=self.clock))
+        todo: dict[int, set[str]] = {}
+        for r in results:
+            if r.status is c.ActionStatus.OK and r.planned.action in _REMOVALS and r.planned.key not in confirmed:
+                todo.setdefault(r.planned.key[0], set()).add(r.planned.key[1])
+        for cid, removed in todo.items():
+            checked = self._confirm(adapters[cid], before.get(cid, frozenset()), removed | gone[cid])
+            confirmed.update({(cid, h): checked[h] for h in removed})
+        out = []
+        for r in results:
+            ok = confirmed.get(r.planned.key, True)
+            if r.status is c.ActionStatus.OK and ok is False:
+                r = dataclasses.replace(r, status=c.ActionStatus.FAILED, bytes_freed=0, error=STILL_LISTED)
+            elif r.status is c.ActionStatus.OK and ok is None:
+                r = dataclasses.replace(r, bytes_freed=0, error="removed; not confirmed yet, the client did not answer")
+            out.append(r)
+        return out, confirmed
 
     def _verify_before_acting(
         self,
@@ -900,6 +1227,9 @@ class RunManager:
             assert run is not None
             settings = get_settings(db)
             mode = c.Mode(run.mode)
+            track = settings.get("clean_unregistered") is True  # SPEC 5.7
+            if track and UNREGISTERED_CHECK not in getattr(eng, "CAPABILITIES", frozenset()):
+                raise EngineCapabilityError("the engine does not implement the unregistered-torrent check yet")
             audit(
                 db,
                 actor="system",
@@ -911,7 +1241,7 @@ class RunManager:
 
             adapters: dict[int, DownloadClientAdapter] = {}
             try:
-                snapshot, adapters, client_names = self._read_sources(db)
+                snapshot, adapters, client_names, accepted = self._read_sources(db, run_id, track)
                 now = self.clock()
                 snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
                 pol = configs.policy(db, settings)
@@ -923,21 +1253,65 @@ class RunManager:
                             file_lists_complete=not incomplete, absent_parents=_absent_parents(db, snapshot)
                         ),
                     )
+                snapshot = dataclasses.replace(snapshot, vanished=client_lists.vanished(db, snapshot, accepted, now))
+                present = {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents}
                 existing: dict[TorrentKey, CandidateStatus] = {}
-                approved_as: dict[TorrentKey, tuple[str | None, bool]] = {}  # action/delete_data the owner approved
+                approved_as: dict[TorrentKey, tuple[str | None, bool, str]] = {}  # what the owner approved
+                choices: dict[TorrentKey, bool] = {}
+                done_as: dict[TorrentKey, str | None] = {}  # action a finished candidate ended with
+                reappeared: dict[TorrentKey, datetime] = {}
+                revived: set[TorrentKey] = set()  # SPEC 6.6: listed again after gone / a confirmed removal
                 for x in db.scalars(select(models.Candidate)):
-                    existing[(x.client_id, x.hash)] = CandidateStatus(x.status)
-                    if x.status == CandidateStatus.APPROVED.value:
-                        approved_as[(x.client_id, x.hash)] = (x.planned_action, bool(x.delete_data))
+                    key = (x.client_id, x.hash)
+                    status = CandidateStatus(x.status)
+                    if key in present and lifecycle.reappears(status, x.planned_action, x.absent_since is not None):
+                        revived.add(key)
+                        reappeared[key] = now
+                        continue  # evaluated like a torrent never seen before: no status, no approval
+                    if x.reappeared_at is not None:
+                        reappeared[key] = x.reappeared_at
+                    existing[key] = status
+                    if status is CandidateStatus.DONE:
+                        done_as[key] = x.planned_action
+                    if status is CandidateStatus.APPROVED:
+                        approved_as[key] = (x.planned_action, bool(x.delete_data), x.kind)
+                        if x.owner_delete_data is not None:
+                            choices[key] = x.owner_delete_data
+                snapshot = dataclasses.replace(snapshot, reappeared=reappeared)
+                watches: dict[TorrentKey, unregistered.Watch] = {}
+                observations: list[TrackerObservation] = []
+                marks = unregistered.marks(db) if track else ()
+                if track:
+                    old = unregistered.load(db)
+                    snapshot = self._read_trackers(
+                        db, snapshot, adapters, settings, {k for k, w in old.items() if w.scans}
+                    )
+                    observations = list(eng.classify_trackers(snapshot, marks))
+                    read_before = {
+                        (cid, h)
+                        for cid, h in db.execute(
+                            select(models.Torrent.client_id, models.Torrent.hash).where(
+                                models.Torrent.trackers_read_at.is_not(None)
+                            )
+                        )
+                    }
+                    watches = unregistered.advance(old, observations, read_before, now)
+                    snapshot = dataclasses.replace(
+                        snapshot, unregistered=unregistered.engine_input(watches, marks, settings, choices)
+                    )
                 revoked: dict[TorrentKey, str | None] = {}  # key -> approved action that no longer covers it
                 plan_mode = c.Mode.AUTO if run.dry_run else mode
-                blocked = _blocked_deletes(snapshot, incomplete)
 
-                def evaluate_all(snap: c.ScanSnapshot):  # noqa: ANN202
+                def evaluate_all(snap: c.ScanSnapshot, incomplete: dict[int, tuple[int, int]]):  # noqa: ANN202
+                    blocked = _blocked_deletes(snap, incomplete)
                     ok = {s.client_id for s in snap.clients if not _failed_client(snap, s.client_id)}
                     assessed = list(eng.detect(snap, now))
                     try:
-                        decided = list(eng.evaluate([a for a in assessed if a.superseded], snap, pol, now))
+                        decided = list(
+                            eng.evaluate(
+                                [a for a in assessed if a.superseded or a.unregistered is not None], snap, pol, now
+                            )
+                        )
                     except ValueError as exc:  # Engine: invalid policy (SPEC 6.5 / deviation 7) -> run fails
                         raise PolicyError(f"invalid rules: {str(exc)[:300]}") from exc
                     approved = {k for k, st in existing.items() if st is CandidateStatus.APPROVED and k[0] in ok}
@@ -945,32 +1319,73 @@ class RunManager:
                     revoked.clear()
                     for d in decided:
                         k = d.assessment.key
-                        if k in approved and not lifecycle.approval_covers(
-                            *approved_as[k], d.action.value if d.action else None, d.delete_data
+                        if k not in approved:
+                            continue
+                        action, delete_data, kind = approved_as[k]
+                        # an approval never carries over to the other kind (SPEC 6.6)
+                        if kind != d.kind.value or not lifecycle.approval_covers(
+                            action, delete_data, d.action.value if d.action else None, d.delete_data
                         ):
-                            revoked[k] = approved_as[k][0]
+                            revoked[k] = action
                     approved -= revoked.keys()
                     # skipped / excluded / done / gone are never planned again (until the user resets them)
-                    plannable = [d for d in decided if existing.get(d.assessment.key) not in lifecycle.STICKY]
+                    plannable = [
+                        d
+                        for d in decided
+                        if existing.get(d.assessment.key) not in lifecycle.STICKY
+                        or lifecycle.reopens(existing[d.assessment.key], done_as.get(d.assessment.key), d.kind)
+                    ]
                     planned = eng.plan(
                         plannable, mode=plan_mode, approved=approved, max_actions=pol.max_actions_per_run
                     )
                     return ok, assessed, decided, _defer_blocked(planned, blocked, decided)
 
-                ok_clients, assessments, decisions, plan = evaluate_all(snapshot)
+                ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                 results: list[ActionResult] = []
+                confirmed: dict[TorrentKey, bool | None] = {}
                 if plan.actions and not run.dry_run and not snapshot.failures:
-                    # never act on a cached file list: refetch the planned torrents and their sharers, re-decide
-                    snapshot = self._verify_before_acting(db, snapshot, adapters, plan, decisions, settings)
-                    ok_clients, assessments, decisions, plan = evaluate_all(snapshot)
+                    # SPEC 7 "before acting": stable fresh lists, fresh file lists, fresh tracker states; decide again
+                    snapshot = self._relist(db, run_id, snapshot, adapters, accepted, track)
+                    snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
+                    snapshot = dataclasses.replace(
+                        snapshot, vanished=client_lists.vanished(db, snapshot, accepted, now)
+                    )
+                    if snapshot.cross_seeds is not None:
+                        snapshot = dataclasses.replace(
+                            snapshot,
+                            cross_seeds=c.CrossSeedInput(
+                                file_lists_complete=not incomplete, absent_parents=_absent_parents(db, snapshot)
+                            ),
+                        )
+                    ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
+                    verified: set[TorrentKey] = set()
+                    while (new := {a.key for a in plan.actions} - verified) and not snapshot.failures:
+                        # a torrent that moves into the plan (another one dropped out of the cap) is verified as well
+                        verified |= new
+                        snapshot = self._verify_before_acting(db, snapshot, adapters, plan, decisions, settings)
+                        again = {
+                            d.assessment.key
+                            for d in decisions
+                            if d.kind is c.CandidateKind.UNREGISTERED and d.assessment.key in verified
+                        }
+                        if again:
+                            snapshot = self._read_trackers(db, snapshot, adapters, settings, set(), only=again)
+                        ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                 failures = snapshot.failures
-                if plan.actions and (run.dry_run or not failures):
-                    live = {k: a for k, a in adapters.items() if k in ok_clients}
-                    results = list(eng.execute(plan, live, dry_run=run.dry_run, clock=self.clock))
+                live = {k: a for k, a in adapters.items() if k in ok_clients}
+                if plan.actions and run.dry_run:
+                    results = list(eng.execute(plan, live, dry_run=True, clock=self.clock))
+                elif plan.actions and not failures:
+                    plan = self._still_wanted(db, plan, existing, settings)
+                    db.commit()  # as above: removals are confirmed with pauses
+                    results, confirmed = self._execute(plan, snapshot, live)
+                holds = eng.tracker_holds(snapshot, now) if track else []
             finally:
                 for adapter in adapters.values():
                     _close(adapter)
 
+            db.commit()
+            db.expire_all()  # the owner may have decided meanwhile: never write back what was read before
             stats = self._persist(
                 db,
                 run,
@@ -984,11 +1399,43 @@ class RunManager:
                 client_names,
                 partial=bool(failures),
                 revoked=revoked,
+                revived=revived,
+                accepted=accepted,
+                confirmed=confirmed,
+                now=now,
+            )
+            stats.tracker_holds = [
+                TrackerHoldOut(
+                    tracker_host=h.host,
+                    kind=h.kind,
+                    unregistered=h.unregistered,
+                    total=h.total,
+                    held=len(h.keys),
+                    since=h.since,
+                    until=h.until,
+                )
+                for h in holds
+            ]
+            self._persist_trackers(
+                db,
+                snapshot,
+                observations,
+                watches,
+                {cs.client_id for cs in snapshot.clients},
+                now,
+                track,
+                bool(failures),
             )
             stats.actions_planned = len(plan.actions)
-            run.stats = stats.model_dump()
+            run.stats = stats.model_dump(mode="json")
             run.failures = [
-                {"source_kind": f.source_kind, "source_id": f.source_id, "name": f.name, "error": f.error}
+                {
+                    "source_kind": f.source_kind,
+                    "source_id": f.source_id,
+                    "name": f.name,
+                    "error": f.error,
+                    "code": f.code,
+                }
                 for f in failures
             ]
             run.status = (RunStatus.PARTIAL if failures else RunStatus.SUCCEEDED).value
@@ -1007,6 +1454,10 @@ class RunManager:
             else:
                 if stats.kept_by_media_server:
                     msg += f", {stats.kept_by_media_server} kept by media server"
+                if stats.unregistered:
+                    msg += f", {stats.unregistered} unregistered"
+                if stats.removals_unconfirmed:
+                    msg += f", {stats.removals_unconfirmed} removal(s) not confirmed yet"
                 if stats.waiting_for_indexing:
                     msg += f", {stats.waiting_for_indexing} waiting for file-list indexing"
             audit(
@@ -1030,6 +1481,33 @@ class RunManager:
                 self._running_id = None
 
     # ------------------------------------------------------------------------------------ persist
+    @staticmethod
+    def _persist_trackers(
+        db: Session,
+        snapshot: c.ScanSnapshot,
+        observations: list[TrackerObservation],
+        watches: dict[TorrentKey, unregistered.Watch],
+        read_clients: set[int],
+        now: datetime,
+        track: bool,
+        partial: bool,
+    ) -> None:
+        """SPEC 5.7: streaks and shown states, only from evaluated runs; nothing at all while the setting is off."""
+        if not track:
+            unregistered.clear(db)
+            return
+        if partial:
+            return
+        unregistered.store(db, watches, read_clients)
+        read = {(t.client_id, t.hash): t.tracker_status for cs in snapshot.clients for t in cs.torrents}
+        for o in observations:
+            row = db.get(models.Torrent, o.key)
+            if row is None or o.overall is c.TrackerClass.NOT_OBSERVED:
+                continue
+            row.tracker_status = unregistered.status_json(o)
+            if unregistered.informative(o, read.get(o.key)):
+                row.trackers_read_at = now
+
     def _persist(
         self,
         db: Session,
@@ -1044,15 +1522,20 @@ class RunManager:
         client_names: dict[int, str],
         *,
         partial: bool,
-        revoked: Mapping[TorrentKey, str | None] | None = None,
+        revoked: Mapping[TorrentKey, str | None],
+        revived: set[TorrentKey],
+        accepted: set[int],
+        confirmed: Mapping[TorrentKey, bool | None],
+        now: datetime,
     ) -> RunStats:
-        now = self.clock()
         stats = RunStats()
-        revoked = revoked or {}
         by_key = {a.key: a for a in assessments}
         dec_by_key = {d.assessment.key: d for d in decisions}
         res_by_key = {r.planned.key: r for r in results}
-        present = {(t.client_id, t.hash) for s in snapshot.clients for t in s.torrents}
+        removed = {k for k, ok in confirmed.items() if ok} | {
+            r.planned.key for r in results if r.status is c.ActionStatus.GONE
+        }
+        present = {(t.client_id, t.hash) for s in snapshot.clients for t in s.torrents} - removed
 
         # --- torrent snapshot (only clients read successfully)
         kept_rows = 0
@@ -1061,7 +1544,10 @@ class RunManager:
                 t.hash: t for t in db.scalars(select(models.Torrent).where(models.Torrent.client_id == cs.client_id))
             }
             seen: set[str] = set()
+            expected = client_lists.known_hashes(db, cs.client_id, now)
             for t in cs.torrents:
+                if (t.client_id, t.hash) in removed:
+                    continue  # confirmed gone: no row, so it is not missed in the next list either
                 seen.add(t.hash)
                 a = by_key.get((t.client_id, t.hash))
                 row = existing.get(t.hash)
@@ -1079,6 +1565,7 @@ class RunManager:
                 row.seeding_time_s = int(t.seeding_time.total_seconds()) if t.seeding_time is not None else None
                 row.ratio, row.category, row.tags = t.ratio, t.category, list(t.tags)
                 row.tracker_hosts = list(c.tracker_hosts(t.trackers))
+                row.tracker_count = t.tracker_count
                 if t.file_list_problem:  # SPEC 4.4: shown on the torrent, never cached (refetched next run)
                     row.file_list_problem = t.file_list_problem
                     row.files = row.file_sizes = row.files_for_name = row.files_for_size = None
@@ -1117,8 +1604,12 @@ class RunManager:
                 kept_rows += row.headline_reason == c.ReasonCode.STILL_IN_MEDIA_SERVER.value
                 row.last_seen_at, row.last_run_id = now, run.id
             for h, row in existing.items():
-                if h not in seen:
-                    db.delete(row)
+                if h in seen:
+                    continue
+                if (cs.client_id, h) not in removed and h in expected and cs.client_id not in accepted:
+                    client_lists.store_vanished(db, row, now)
+                db.delete(row)
+            client_lists.prune_vanished(db, cs.client_id, seen, now, cs.client_id in accepted)
             stats.torrents_seen += len(cs.torrents)
         if not partial and snapshot.cross_seeds is not None:
             _sync_cross_seed_links(db, snapshot, by_key, now)
@@ -1168,7 +1659,8 @@ class RunManager:
             stats.evaluated = False
             stats.kept_by_media_server = kept_rows  # last evaluated verdicts, kept in the snapshot above
             for d in decisions:
-                stats.superseded += 1
+                stats.superseded += d.kind is c.CandidateKind.SUPERSEDED
+                stats.unregistered += d.kind is c.CandidateKind.UNREGISTERED
                 stats.bytes_reclaimable += d.reclaimable_bytes
                 stats.waiting += d.status is c.DecisionStatus.WAITING
                 stats.eligible += d.status is c.DecisionStatus.ELIGIBLE
@@ -1179,6 +1671,15 @@ class RunManager:
         replacing_titles = _replacing_titles(snapshot, [m for d in dec_by_key.values() for m in d.assessment.media])
         cands = {(x.client_id, x.hash): x for x in db.scalars(select(models.Candidate))}
         action_audits: dict[TorrentKey, dict[str, Any]] = {}  # written below in execution order
+        self._settle_removals(db, run, cands, present, ok_clients, client_names, now)
+        came_back: dict[TorrentKey, str] = {}  # key -> status before it disappeared
+        for key in revived:
+            cand = cands.get(key)
+            if cand is not None:
+                came_back[key] = cand.status
+                lifecycle.revive(cand, now)
+        approved_action: dict[TorrentKey, str | None] = {}  # what the candidate showed before this run
+        gone_torrents = {(v.torrent.client_id, v.torrent.hash): v for v in snapshot.vanished}
         unread = {
             (t.client_id, t.hash): {
                 "client_id": u.client_id,
@@ -1193,15 +1694,26 @@ class RunManager:
         }
         for key, d in dec_by_key.items():
             a = d.assessment
-            stats.superseded += 1
+            unreg = d.kind is c.CandidateKind.UNREGISTERED
+            since = a.superseded_at if not unreg else (a.unregistered.since if a.unregistered else None)
+            stats.superseded += not unreg
+            stats.unregistered += unreg
             stats.bytes_reclaimable += d.reclaimable_bytes
             stats.waiting += d.status is c.DecisionStatus.WAITING
             stats.eligible += d.status is c.DecisionStatus.ELIGIBLE
             res = res_by_key.get(key)
             real = res if res is not None and res.status is not c.ActionStatus.DRY_RUN else None
             cand = cands.get(key)
-            prev = CandidateStatus(cand.status) if cand else None
-            new = lifecycle.next_status(prev, d.status, mode, real.status if real else None)
+            prev = CandidateStatus(cand.status) if cand and key not in came_back else None
+            if real is not None and prev in lifecycle.STICKY:
+                prev = None  # decided while the action was already running: what happened counts
+            if cand is not None and lifecycle.reopens(prev, cand.planned_action, d.kind):
+                came_back[key] = cand.status
+                cand.decided_by = cand.decided_at = cand.executed_at = cand.result_message = None
+                prev = None
+            new = lifecycle.next_status(
+                prev, d.status, mode, real.status if real else None, needs_approval=d.requires_approval
+            )
             escalated = key in revoked and prev is CandidateStatus.APPROVED and new is CandidateStatus.APPROVED
             if escalated:  # approval no longer covers the action: ask again
                 new = CandidateStatus.PENDING_APPROVAL
@@ -1214,9 +1726,28 @@ class RunManager:
                 reasons.append({"code": str(deferred[key].code), "message": deferred[key].message})
             cand.name, cand.size_bytes, cand.reclaimable_bytes = a.name, a.size_bytes, d.reclaimable_bytes
             cand.decision = d.status.value
-            cand.superseded_at = a.superseded_at or now
+            cand.superseded_at = since or now
+            other_kind = cand.kind is not None and cand.kind != d.kind.value
+            if other_kind and prev not in lifecycle.STICKY:
+                cand.owner_delete_data = None
+            cand.kind = d.kind.value
+            cand.requires_approval = d.requires_approval
+            cand.unaccounted_files = a.unaccounted_files
+            cand.unregistered = _unregistered_json(d, snapshot.unregistered)
+            cand.shares_data_with_vanished = [
+                {
+                    "client_id": k[0],
+                    "hash": k[1],
+                    "name": gone_torrents[k].torrent.name,
+                    "last_seen_at": gone_torrents[k].last_seen_at.isoformat(),
+                    "hold_until": gone_torrents[k].hold_until.isoformat(),
+                }
+                for k in map(tuple, d.shares_data_with_vanished)
+                if k in gone_torrents
+            ]
             cand.eligible_at = d.eligible_at
             cand.rule_id, cand.rule_name, cand.tracker_host = d.rule_id, d.rule_name, d.tracker_host
+            approved_action[key] = cand.planned_action
             cand.planned_action = d.action.value if d.action else None
             cand.delete_data = d.delete_data
             cand.action_tag = getattr(d, "action_tag", None)
@@ -1246,6 +1777,20 @@ class RunManager:
                 ).model_dump(mode="json")
                 for m in a.media
             ]
+            withdrawn = bool(cand.shares_data_with_vanished) and d.status is c.DecisionStatus.WAITING
+            if withdrawn and prev is CandidateStatus.APPROVED:
+                cand.approval_revoked = {
+                    "at": now.isoformat(),
+                    "from_action": approved_action.get(key),
+                    "to_action": None,
+                    "cause": "vanished_sharer",
+                }
+            if withdrawn and (cand.approval_revoked or {}).get("cause") == "vanished_sharer":
+                for r in reasons:
+                    if r["code"] == c.ReasonCode.VANISHED_SHARER.value:
+                        r["message"] = (
+                            r["message"].rstrip(".") + ". Your approval was withdrawn; approve again after that."
+                        )
             cand.reasons = reasons
             cand.last_run_id = run.id
             if res is not None:
@@ -1262,6 +1807,11 @@ class RunManager:
                 if real is not None:
                     cand.executed_at = res.executed_at or now
                     cand.result_message = res.error or res.status.value
+                    cand.removal_confirmed = confirmed.get(key)
+                    cand.absent_since = now if key in removed else None
+                    if real.status is c.ActionStatus.OK and key in confirmed and confirmed[key] is None:
+                        cand.removal_confirmed = False
+                        stats.removals_unconfirmed += 1
                 p = res.planned
                 verb = {c.ActionStatus.DRY_RUN: "would", c.ActionStatus.OK: "did"}.get(
                     res.status, f"{res.status.value}:"
@@ -1284,28 +1834,45 @@ class RunManager:
                     reasons=reasons,
                     message=f"{verb} {p.action.value.replace('_', ' ')}: {a.name}"
                     + (f" ({res.error})" if res.error else ""),
-                    details={"delete_data": p.delete_data, "tag": p.tag, "group": p.group},
+                    details={
+                        "delete_data": p.delete_data,
+                        "tag": p.tag,
+                        "group": p.group,
+                        "kind": d.kind.value,
+                        # counted when a later scan confirms the removal (event removal_confirmed)
+                        **(
+                            {"unconfirmed_bytes": p.reclaimable_bytes}
+                            if key in confirmed and confirmed[key] is None
+                            else {}
+                        ),
+                    },
                     group=p.group,
                     commit=False,
                 )
+            before = came_back.get(key) or (prev.value if prev else None)
             if prev is not new:
                 cand.status = new.value
-                note = ""
+                note = " (evaluated afresh)" if key in came_back else ""
                 if prev is CandidateStatus.APPROVED and new in (CandidateStatus.WAITING, CandidateStatus.KEPT):
                     note = " (approval revoked: no longer eligible)"
+                    cand.decided_by = cand.decided_at = None
                 elif escalated:
                     action = d.action.value.replace("_", " ") if d.action else "none"
                     note = f" (approval revoked: the action is now {action}, more destructive than approved)"
+                    if other_kind:
+                        note = " (approval revoked: it was given for another reason)"
+                    cand.owner_delete_data = None
                     cand.decided_by = cand.decided_at = None
                     cand.approval_revoked = {
                         "at": now.isoformat(),
                         "from_action": revoked.get(key),
                         "to_action": d.action.value if d.action else None,
+                        "cause": "other_kind" if other_kind else "more_destructive",
                     }
                 log_status(
                     key,
                     a.name,
-                    prev.value if prev else None,
+                    before,
                     new.value,
                     reasons,
                     a.size_bytes,
@@ -1326,13 +1893,69 @@ class RunManager:
             if key in dec_by_key or key[0] not in ok_clients:
                 continue
             cand.data_group = cand.group_waiting_for = cand.shares_data_with_unread = []
+            cand.shares_data_with_vanished = []
             prev = CandidateStatus(cand.status)
             new = lifecycle.status_when_not_superseded(prev, key in present)
-            if new is not prev:
+            if key not in present and cand.absent_since is None and new in (CandidateStatus.DONE, CandidateStatus.GONE):
+                cand.absent_since = now
+            if new is not prev or key in came_back:
                 cand.status = new.value
                 cand.last_run_id = run.id
                 if key in by_key:
                     cand.reasons = _reason_dicts(by_key[key].reasons)
                     cand.media_server_checks = [_check_dict(x) for x in by_key[key].media_server_checks]
-                log_status(key, cand.name, prev.value, new.value, cand.reasons, cand.size_bytes)
+                log_status(key, cand.name, came_back.get(key, prev.value), new.value, cand.reasons, cand.size_bytes)
         return stats
+
+    @staticmethod
+    def _settle_removals(
+        db: Session,
+        run: models.Run,
+        cands: dict[TorrentKey, models.Candidate],
+        present: set[TorrentKey],
+        ok_clients: set[int],
+        client_names: dict[int, str],
+        now: datetime,
+    ) -> None:
+        """SPEC 7 step 6: removals an earlier run could not confirm are settled by this run's list."""
+        for key, cand in cands.items():
+            unsettled = cand.status == CandidateStatus.DONE.value and cand.removal_confirmed is False
+            if not unsettled or key[0] not in ok_clients:
+                continue
+            entry = dict(
+                actor="system",
+                run_id=run.id,
+                client_id=key[0],
+                client_name=client_names.get(key[0]),
+                hash=key[1],
+                torrent_name=cand.name,
+                action=cand.planned_action,
+                size_bytes=cand.size_bytes,
+                commit=False,
+            )
+            if key in present:
+                cand.status = CandidateStatus.FAILED.value
+                cand.removal_confirmed, cand.result_message = None, STILL_LISTED
+                audit(db, event="removal_confirmed", result="failed", message=f"{cand.name}: {STILL_LISTED}", **entry)
+                continue
+            sent = db.scalar(
+                select(models.AuditEntry)
+                .where(
+                    models.AuditEntry.event == "action",
+                    models.AuditEntry.client_id == key[0],
+                    models.AuditEntry.hash == key[1],
+                    models.AuditEntry.dry_run.is_(False),
+                )
+                .order_by(models.AuditEntry.id.desc())
+                .limit(1)
+            )
+            freed = int((sent.details or {}).get("unconfirmed_bytes") or 0) if sent is not None else 0
+            cand.removal_confirmed, cand.absent_since, cand.result_message = True, now, "ok"
+            audit(
+                db,
+                event="removal_confirmed",
+                result="ok",
+                bytes_freed=freed,
+                message=f"{cand.name}: removal confirmed",
+                **entry,
+            )

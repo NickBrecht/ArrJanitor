@@ -37,6 +37,13 @@ With the default settings:
   another folder (a *possible linked copy*). In another client: the same content path, or the same torrent name and
   size, or a file with the same name and size.
 
+### If a cross-seed disappears
+
+When a torrent that shared the data leaves the client's list and ArrJanitor did not remove it, deleting that data waits
+for 24 hours. The list may be short by just that one torrent, and then the cross-seed would lose its files. The
+candidate says which torrent it is and until when it waits; an approval you had given is withdrawn. If you removed the
+cross-seed yourself, just wait a day, or approve again after that.
+
 ## The hardlinks setting
 
 **Rules > Global safety > "My cross-seeds use hardlinks or copies (not symlinks)"** (API setting
@@ -66,6 +73,8 @@ torrent that still uses them goes away without deleting them, for example:
   cannot tell whether its folder is the same files under another mount point);
 - a torrent was removed without its data because it matched a torrent in a client that was disabled or removed
   ("Data may be used by a torrent in a client that was not read"), and that other torrent no longer exists.
+
+The same happens to data that was kept because a cross-seed still used it: ArrJanitor removes nothing from disk later.
 
 ArrJanitor does not look for or delete orphaned files. If you know a folder is no longer used by any torrent, delete
 it yourself. Library files that Sonarr/Radarr imported by hardlink are not orphans: they are your library.

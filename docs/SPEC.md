@@ -1,6 +1,6 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.0.0-rc.4 plus the changes specified for 2.0.0-rc.5 (marked rc.5), 2026-12-28. This document is the source of
+Status: 2.0.0-rc.5, 2026-12-28 (what is new in it is marked rc.5). This document is the source of
 requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This document plus the committed code
 it points to is the contract. Where code and prose disagree, the **code in `backend/src/arrjanitor/contracts/` and
 `backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug: please open a GitHub issue. Changes to
@@ -96,7 +96,7 @@ entrypoint's `chown`) only `stat`/`chmod`/`chown`, never open the files. Regress
 Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 **Migration policy (from 2.0.0-rc.1).**
-- Alembic revisions in `db/migrations/versions/` (0001-0009 today), applied forward to head at every start,
+- Alembic revisions in `db/migrations/versions/` (0001-0010 today), applied forward to head at every start,
   in one transaction per revision. The pre-migration copy above is made only when an existing database is behind.
   Before 2.0.0-rc.3 the "one transaction" did not hold (Python's sqlite3 runs DDL outside the transaction); from
   rc.3 the migration engine (only that engine, never the serving one) uses the pysqlite recipe
@@ -158,7 +158,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `cross_seed_link` | cross-seed -> parent links (5.6 X6, migration 0007) | PK (`child_client_id`, `child_hash`, `parent_client_id`, `parent_hash`); `parent_name`, `parent_size`, `parent_files` / `parent_file_sizes` JSON, `parent_instance_ids` / `parent_media` JSON, `parent_superseded`, `parent_superseded_at`, `parent_last_seen_at`, `created_at`, `updated_at`; child/parent client FKs cascade |
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
-| rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`. New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3). Additive only |
+| rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -776,11 +776,12 @@ UI shows before the owner confirms; the real call returns the same totals for wh
 
 **U9 Superseded and unregistered.** One candidate per torrent. The superseded path wins when it is ELIGIBLE by its own
 rules and would remove the torrent: it has positive proof that the file was replaced, and turning this setting on must
-not add an approval to what automatic mode already does. Otherwise, and also when the rule's action is pause or tag, an
-unregistered decision that is ELIGIBLE wins, because the rules it would wait for protect a seeding duty that no longer
-exists, and pausing or labelling does not remove what the tracker has already deleted. If both wait, the kind stays
-`superseded` and the unregistered reasons are appended. An exclusion or a cross-seed `skip` keeps the torrent on either
-path. An unregistered decision never joins a data group (5.6 X9): it has `data_group = ()`, and shared data is kept.
+not add an approval to what automatic mode already does. If the rule's action is pause or tag, the unregistered decision
+wins whatever its status, unless it is KEEP. Otherwise an unregistered decision that is ELIGIBLE wins, because the rules
+it would wait for protect a seeding duty that no longer exists, and pausing or labelling does not remove what the
+tracker has already deleted. If both wait, the kind stays `superseded` and the unregistered reasons are appended. An
+exclusion or a cross-seed `skip` keeps the torrent on either path. An unregistered decision never joins a data group
+(5.6 X9): it has `data_group = ()`, and shared data is kept.
 
 **Known limit.** Data kept because another torrent shares it is not cleaned up later: once the last sharer goes without
 its data, no torrent refers to the files any more, and ArrJanitor does not look for orphaned files.
@@ -792,11 +793,11 @@ never removed by this section, and because it shares the data, the data stays (U
 "Superseded" (5.2) looks at the items the arrs imported from a torrent. A pack grabbed for 10 episodes of which 8 were
 imported and replaced is superseded, yet it may hold the only copy of the other 2.
 `TorrentAssessment.unaccounted_files` counts them, for every torrent an arr grabbed:
-- a *video file* has the extension `.mkv .mp4 .m4v .avi .ts .m2ts .mov .wmv .mpg .mpeg .webm .vob`, is at least 1 MiB or
-  of unknown size, and neither its name nor a folder in the torrent has the word `sample`, `trailer`, `proof` or
-  `featurette(s)`;
-- it is *accounted for* when an IMPORTED event with this download id has a `dropped_path` with the same base name (NFC,
-  case-folded). An import without a `dropped_path` accounts for one remaining file. One file imported for several
+- a *video file* has a video extension, is not smaller than 10 % (movies) or 5 % (episodes) of the largest video file in
+  the torrent, and is not a sample or extra by its name or folder while under half the size of the largest;
+- it is *accounted for* when its base name is the file name in the source path (`dropped_path`) of an IMPORTED event
+  with this download id. An import without a source path, or whose file name is not in the list (renamed in the client),
+  accounts for one file each. Parts (`cd1`, `cd2`) of an imported file count as imported. One file imported for several
   episodes is one file;
 - a cross-seed (5.6) takes the highest number of its parents. A torrent without a usable file list counts 0: its data is
   not deleted anyway (4.4).

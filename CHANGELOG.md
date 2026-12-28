@@ -10,7 +10,7 @@ equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/
 
 ### Known limits
 
-These are true for the current release (2.0.0-rc.4). The FAQ explains each of them in more detail:
+These are true for the current release (2.0.0-rc.5). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).
 
 - **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex) has been
@@ -24,6 +24,15 @@ These are true for the current release (2.0.0-rc.4). The FAQ explains each of th
   in another folder of the same client is therefore protected by default. Freed space is an upper bound.
 - **Cross-seed matching is by file name and exact size**, not by content. A renamed cross-seed is not recognised and
   is kept. A cross-seed in a different download client than its original is removed without its data.
+- **Data kept for a cross-seed is not cleaned up later.** When the last torrent that shared it goes without deleting it,
+  the files stay on disk and no torrent refers to them.
+- **Unregistered torrents are recognised by the tracker's free text.** Messages ArrJanitor does not know are listed for
+  you to judge. Deluge shows the answer of one tracker only, so torrents with several trackers wait there. On a tracker
+  with only 2 torrents, an outage that reports both as deleted is not recognised as one. Nothing of this kind is
+  removed without your approval.
+- **A client's first torrent list has nothing to compare with.** Make sure the client has finished starting before you
+  add it. Sonarr, Radarr and Plex are read once per scan and not again right before a removal.
+- **Torrents without any tracker are never removed automatically.** Remove them by hand or exclude them.
 - **The first file-list indexing takes several scans** on a large client. Data deletes wait until it is complete.
 - **Disabled Sonarr/Radarr instances are ignored**, so a torrent used only by a disabled instance can look
   superseded.
@@ -34,6 +43,58 @@ These are true for the current release (2.0.0-rc.4). The FAQ explains each of th
 - **Exit code 4 and restart policies.** If a startup needs a decision from you (exit code 4), a Docker restart
   policy restarts the container again and again. Each start stops the same way and changes nothing.
 - **Not for the open internet.** Use a VPN, or a reverse proxy with its own authentication.
+
+## 2.0.0-rc.5 - 2026-12-28
+
+Database migration 0010 runs at the first start, after a verified backup.
+
+### Upgrade notes
+
+- **Nothing becomes eligible because of the upgrade, with one exception.** A torrent that ArrJanitor had recorded as
+  *gone* from the client, and that is in the client now, used to be ignored for good. It is evaluated again: its old
+  approval is void, its grace period starts anew, and it needs at least one more successful scan even if your rule has
+  no grace period. If you do not want that, exclude the torrent.
+- Some candidates that were eligible now **wait or ask for approval**, also in automatic mode: torrents without a
+  tracker, and torrents holding video files that Sonarr or Radarr never imported.
+- Runs that remove something take longer: ArrJanitor lists the clients again (5 seconds apart, 30 seconds if a known
+  torrent is missing) and checks each removal.
+
+### Added
+
+- **Unregistered torrents** (off by default: *Rules > Find torrents that their tracker has deleted*). Torrents that the
+  tracker says it deleted become candidates of their own kind. Every one needs your approval, in automatic mode too;
+  you can approve a selection, and see before you confirm how many keep their data and how many do not. Seed time,
+  ratio and grace do not apply, because the tracker no longer has the torrent. The message must be there in at least 3
+  scans and for 48 hours, and if many torrents of one tracker are reported at once they are held back, because that
+  usually is a fault of the tracker. Tracker messages ArrJanitor does not know are listed, and you can mark them as
+  *means removed* or *ignore*. Addresses, passkeys and IP addresses are cut out of messages before they are stored.
+  See [Unregistered torrents](docs/user/unregistered.md).
+- **One sentence per candidate** says what happened and what it waits for, with the real values; the same text in the
+  UI and the API (`summary`).
+- A note when the client's seeding clock seems to have started over. It never changes a decision.
+
+### Changed
+
+- **A torrent list is checked before it is trusted.** An empty list, a list missing many known torrents (at least 10 and
+  10 %, or all of them), or a Deluge Web UI connected to another daemon stops every action. If the torrents are
+  really gone, accept the new count on the download client.
+- **Right before anything is removed the clients are listed again** until two lists agree, and everything is decided
+  once more. A cross-seed added while the scan was running now protects its data.
+- **Removals are confirmed.** A torrent the client still lists after its removal is reported as failed and not counted
+  as freed space. In a group of cross-seeds the next removal waits for the confirmation of the previous one.
+- **A torrent that disappears from a client keeps protecting the data it shared for 24 hours.** Deleting that data
+  waits, an approval already given is withdrawn, and the candidate says why and until when.
+- **Torrents holding video files that no recorded import accounts for** (for example a season pack of which only some
+  episodes were imported) need your approval, in automatic mode too.
+- **Torrents without a tracker wait** instead of falling under the default rule.
+- Deluge: with several daemons configured and none connected, ArrJanitor no longer picks one.
+- qBittorrent 5.2 and later: login works with the new answers.
+
+### Fixed
+
+- A malformed entry in a client's torrent list, or a Sonarr/Radarr queue that is read incompletely, is an error now. It
+  was dropped silently before, and with it the protection that torrent or download gave.
+- An approval never carries over when the reason for the removal changes.
 
 ## 2.0.0-rc.4 - 2026-12-27
 

@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session, object_session
 from sqlalchemy.sql import Select
 
 from arrjanitor.db import models
+from arrjanitor.services import client_lists, summary
 
 from .schemas import (
     MASK,
     AuditOut,
     CandidateOut,
+    ClientListHoldOut,
+    ClientListHoldReason,
     ClientOut,
     ExclusionOut,
     InstanceOut,
@@ -47,12 +52,29 @@ def file_index_progress(db: Session) -> dict[int, tuple[int, int]]:
     return {cid: (int(k), int(n)) for cid, k, n in rows}
 
 
+def list_hold_out(r: models.DownloadClient) -> ClientListHoldOut | None:
+    h = r.list_hold
+    if h is None:
+        return None
+    return ClientListHoldOut(
+        reason=h["reason"],
+        known=h["known"],
+        listed=h["listed"],
+        missing=h["missing"],
+        since=h["since"],
+        last_seen_at=h["last_seen_at"],
+        can_accept=h["reason"] != ClientListHoldReason.UNSTABLE.value,
+        accepted=client_lists.accepted_count(r, datetime.now(UTC)) is not None,
+    )
+
+
 def client_out(r: models.DownloadClient, progress: dict[int, tuple[int, int]] | None = None) -> ClientOut:
     if progress is None:
         session = object_session(r)
         progress = file_index_progress(session) if session is not None else {}
     indexed, total = progress.get(r.id, (0, 0))
     return ClientOut(
+        list_hold=list_hold_out(r),
         file_lists_indexed=indexed,
         file_lists_total=total,
         id=r.id,
@@ -194,6 +216,8 @@ def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | No
         file_list_problem=r.file_list_problem,
         file_sizes_unknown=sum(1 for x in r.file_sizes or () if x is None),
         cross_seed_parents=_parents_out(r.cross_seed_parents, names),
+        tracker_status=r.tracker_status or [],
+        tracker_count=r.tracker_count,
         candidate_id=candidate_id,
         last_seen_at=r.last_seen_at,
     )
@@ -214,7 +238,17 @@ def candidate_out(
         t = torrents.get((r.client_id, r.hash))
     if group is None:
         group = group_rows(session, [r]) if session is not None and r.data_group else ({}, {})
-    return CandidateOut(
+    unregistered = {**r.unregistered, "delete_data_chosen": r.owner_delete_data} if r.unregistered else None
+    out = CandidateOut(
+        kind=r.kind,
+        requires_approval=bool(r.requires_approval),
+        unaccounted_files=r.unaccounted_files,
+        unregistered=unregistered,
+        shares_data_with_vanished=[
+            {**v, "client_name": names.get(v["client_id"], "")} for v in r.shares_data_with_vanished or []
+        ],
+        reappeared_at=r.reappeared_at,
+        removal_confirmed=r.removal_confirmed,
         seeding_time_s=t.seeding_time_s if t else None,
         ratio=t.ratio if t else None,
         completed_at=t.completed_at if t else None,
@@ -258,6 +292,9 @@ def candidate_out(
         created_at=r.created_at,
         updated_at=r.updated_at,
     )
+    out.summary = summary.sentence(out)
+    out.notes = summary.notes(out, t.added_at if t else None, t.state if t else None, datetime.now(UTC))
+    return out
 
 
 def audit_out(r: models.AuditEntry) -> AuditOut:

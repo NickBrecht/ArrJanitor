@@ -9,12 +9,11 @@ from sqlalchemy.orm import Session
 from arrjanitor.auth.passwords import new_api_key
 from arrjanitor.contracts.models import Mode
 from arrjanitor.db import models
-from arrjanitor.services import lifecycle
+from arrjanitor.services import lifecycle, unregistered
 from arrjanitor.services.audit import audit
 from arrjanitor.services.bootstrap import get_settings
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import not_implemented
 from ..schemas import MASK, ApiKeyOut, CandidateStatus, SettingsOut, SettingsPatch
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -36,8 +35,6 @@ def patch_settings(
     body: SettingsPatch, db: Session = Depends(get_db), principal: Principal = Depends(require_auth)
 ) -> SettingsOut:
     changes = body.model_dump(exclude_unset=True, exclude_none=True, mode="json")
-    if changes.get("clean_unregistered"):  # SPEC 5.7: refused until the runner implements it, never a silent no-op
-        raise not_implemented("clean_unregistered")
     old_mode = Mode(get_settings(db)["mode"])
     for key, value in changes.items():
         row = db.get(models.Setting, key)
@@ -45,6 +42,8 @@ def patch_settings(
             db.add(models.Setting(key=key, value=value))
         else:
             row.value = value
+    if changes.get("clean_unregistered") is False:
+        unregistered.clear(db)  # SPEC 5.7: off = nothing about trackers is kept (the owner's marks are)
     db.commit()
     if changes:
         audit(
@@ -65,12 +64,12 @@ def _replan_queue(db: Session, mode: Mode, actor: str) -> None:
     moved: Counter[str] = Counter()
     for cand in db.scalars(select(models.Candidate)):
         prev = CandidateStatus(cand.status)
-        new = lifecycle.status_on_mode_change(prev, mode)
+        new = lifecycle.status_on_mode_change(prev, mode, bool(cand.requires_approval))
         if new is not prev:
             moved[f"{prev.value} -> {new.value}"] += 1
             cand.status = new.value
             if prev is CandidateStatus.APPROVED:
-                cand.decided_by = cand.decided_at = None
+                cand.decided_by = cand.decided_at = cand.owner_delete_data = None
     db.commit()
     if moved:
         total = sum(moved.values())

@@ -8,6 +8,7 @@ link-local/metadata targets first.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -27,16 +28,18 @@ from arrjanitor.contracts.models import (
     normalize_path,
 )
 from arrjanitor.db import models
+from arrjanitor.services import client_lists
 from arrjanitor.services.audit import audit
 from arrjanitor.services.runner import Integrations, retire_client_torrents, safe_error
 from arrjanitor.services.urls import UrlError, normalize_service_url, same_origin
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found, not_implemented
+from ..errors import ApiError, conflict, not_found
 from ..schemas import (
     MASK,
     ClientAcceptListIn,
     ClientIn,
+    ClientListHoldReason,
     ClientOut,
     ClientPatch,
     ClientTestIn,
@@ -316,6 +319,8 @@ def patch_client(client_id: int, body: ClientPatch, p: Auth, db: Db) -> ClientOu
             changes["password"] = None
     if changes.get("username") == "":
         changes["username"] = None
+    if changes.get("url") and changes["url"] != row.url:
+        client_lists.forget(row)
     nullable = {"username", "password"}
     for k, v in changes.items():
         if v is not None or k in nullable:
@@ -337,10 +342,35 @@ def patch_client(client_id: int, body: ClientPatch, p: Auth, db: Db) -> ClientOu
     response_model=ClientOut,
     summary="Accept a much shorter torrent list as real",
 )
-def accept_client_list(client_id: int, body: ClientAcceptListIn, _: Auth, db: Db) -> ClientOut:
+def accept_client_list(client_id: int, body: ClientAcceptListIn, p: Auth, db: Db) -> ClientOut:
     """SPEC 4.6. 409 when the list is not held, cannot be accepted, or ``listed`` is not the count shown now."""
-    _get_client(db, client_id)
-    raise not_implemented("accepting a torrent list")
+    row = _get_client(db, client_id)
+    hold = row.list_hold
+    if hold is None:
+        raise conflict("the torrent list of this client is trusted; there is nothing to accept")
+    if hold["reason"] == ClientListHoldReason.UNSTABLE.value:
+        raise conflict("the list kept changing; it cannot be accepted, wait for the next scan")
+    if hold["listed"] != body.listed:
+        raise conflict(f"the client listed {hold['listed']:,} torrent(s) in the last scan, not {body.listed:,}; reload")
+    row.list_accepted = {
+        "listed": body.listed,
+        "at": datetime.now(UTC).isoformat(),
+        "actor": p.actor,
+        "identity": hold.get("identity"),
+    }
+    audit(
+        db,
+        actor=p.actor,
+        event="client_list_accepted",
+        result="ok",
+        client_id=row.id,
+        client_name=row.name,
+        message=f"{row.name}: {body.listed:,} torrent(s) accepted as the new count ({hold['missing']:,} missing)",
+        details={k: hold[k] for k in ("reason", "known", "listed", "missing")},
+        commit=False,
+    )
+    db.commit()
+    return client_out(row)
 
 
 @clients.delete("/{client_id}", status_code=204, summary="Also deletes its torrent snapshot and candidates")

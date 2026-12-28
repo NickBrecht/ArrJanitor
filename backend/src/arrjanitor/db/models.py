@@ -92,6 +92,10 @@ class DownloadClient(Base):
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     last_sync_at: Mapped[datetime | None]
     last_error: Mapped[str | None] = mapped_column(Text)
+    # SPEC 4.6 (0010): {reason, known, listed, missing, since, last_seen_at, identity}; None while the list is trusted
+    list_hold: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    list_accepted: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)  # {listed, at, actor, identity}
+    daemon_identity: Mapped[str | None] = mapped_column(String(255))
 
 
 class MediaServer(Base):
@@ -187,6 +191,10 @@ class Torrent(Base):
     reasons: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{code, message}]
     # SPEC 5.6: [{client_id, hash, name, present, superseded}] when this not-grabbed torrent matches grabbed ones
     cross_seed_parents: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    # SPEC 5.7 (0010), empty while clean_unregistered is off: [{host, state, message, tracker_class}], sanitised
+    tracker_status: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    tracker_count: Mapped[int | None] = mapped_column(Integer)
+    trackers_read_at: Mapped[datetime | None]  # last reading that said anything (neither blank nor unreadable)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
@@ -208,6 +216,52 @@ class RetiredTorrent(Base):
     file_sizes: Mapped[list[Any] | None] = mapped_column(JSON)
     last_seen_at: Mapped[datetime]
     retired_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class VanishedTorrent(Base):
+    """SPEC 6.4c: a torrent that left the list of a client that was read, not removed by ArrJanitor (0010)."""
+
+    __tablename__ = "vanished_torrent"
+    client_id: Mapped[int] = mapped_column(ForeignKey("download_client.id", ondelete="CASCADE"), primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    save_path: Mapped[str] = mapped_column(Text)
+    content_path: Mapped[str] = mapped_column(Text)
+    files: Mapped[list[Any] | None] = mapped_column(JSON)
+    file_sizes: Mapped[list[Any] | None] = mapped_column(JSON)
+    last_seen_at: Mapped[datetime]
+    vanished_at: Mapped[datetime] = mapped_column(default=utcnow)  # first list without it; the hold counts from here
+
+
+class UnregisteredWatch(Base):
+    """SPEC 5.7 U4: what a torrent's trackers have been saying without a break (0010)."""
+
+    __tablename__ = "unregistered_watch"
+    client_id: Mapped[int] = mapped_column(ForeignKey("download_client.id", ondelete="CASCADE"), primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    since: Mapped[datetime | None]  # current unregistered streak; None = not unregistered now
+    scans: Mapped[int] = mapped_column(Integer, default=0)
+    baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+    guard_released: Mapped[bool] = mapped_column(Boolean, default=False)
+    known_before: Mapped[bool] = mapped_column(Boolean, default=False)  # was unregistered, no OK reading since
+    message_key: Mapped[str | None] = mapped_column(Text)  # error message shown now
+    message_since: Mapped[datetime | None]
+    message_scans: Mapped[int] = mapped_column(Integer, default=0)
+    message_baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TrackerMessageMark(Base):
+    """SPEC 5.7 U3: the owner's verdict on a tracker message (0010). ``tracker_host`` "" = every tracker."""
+
+    __tablename__ = "tracker_message_mark"
+    __table_args__ = (UniqueConstraint("message_key", "tracker_host"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    message: Mapped[str] = mapped_column(Text)
+    message_key: Mapped[str] = mapped_column(Text)
+    tracker_host: Mapped[str] = mapped_column(String(255), default="")
+    meaning: Mapped[str] = mapped_column(String(16))  # MessageMeaning
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class CrossSeedLink(Base):
@@ -277,6 +331,18 @@ class Candidate(Base):
     group_waiting_for: Mapped[list[Any]] = mapped_column(JSON, default=list)  # members the group waits for
     # SPEC 6.4b: [{client_id, client_name, hash, name, reason}] torrents of unread clients that may use the data
     shares_data_with_unread: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    # 0010
+    kind: Mapped[str] = mapped_column(String(16), default="superseded")  # CandidateKind (SPEC 5.7)
+    # {tracker_host, message, since, scans, required_scans, confirmed_from, data_choice}
+    unregistered: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    owner_delete_data: Mapped[bool | None] = mapped_column(Boolean)  # data choice given with the approval (U7)
+    # SPEC 6.4c: [{client_id, hash, name, last_seen_at, hold_until}]
+    shares_data_with_vanished: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    reappeared_at: Mapped[datetime | None]  # SPEC 6.6
+    absent_since: Mapped[datetime | None]  # first run that saw the torrent missing after done/gone
+    removal_confirmed: Mapped[bool | None] = mapped_column(Boolean)  # SPEC 7 step 6
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)  # in every mode (SPEC 5.7 U8, 5.8)
+    unaccounted_files: Mapped[int] = mapped_column(Integer, default=0)  # SPEC 5.8
     action_tag: Mapped[str | None] = mapped_column(String(64))
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)

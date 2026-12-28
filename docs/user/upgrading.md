@@ -11,7 +11,7 @@ log once.
 3. Get the new image and recreate the container.
    - On the moving tag `:rc` (the Unraid template's default): Unraid shows *update ready* on the Docker tab; click
      it, or pull the image and recreate the container.
-   - On a pinned version such as `:2.0.0-rc.4`: change the tag to the new version (Unraid: edit the container,
+   - On a pinned version such as `:2.0.0-rc.5`: change the tag to the new version (Unraid: edit the container,
      change *Repository*, **Apply**).
 
    Release candidates are never tagged `latest`. The tags are explained in [Install](install.md#image-tags).
@@ -22,6 +22,8 @@ Do not copy `/config/arrjanitor.db` with a file backup job while the container r
 stop the container first, or use the files in the backups folder. At every start the app checks the database; if
 it is damaged, it does not start and its log names the newest backup to restore (see
 [Going back to an older version](#going-back-to-an-older-version)).
+
+Release notes that need your attention are under *Upgrade notes* in the [CHANGELOG](../../CHANGELOG.md).
 
 ## Free space
 

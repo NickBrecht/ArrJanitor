@@ -536,7 +536,7 @@ class RunStats(Model):
     actions_failed: int = 0
     actions_aborted: int = 0  # not attempted: an earlier failure stopped its client or its data group (SPEC 5.6 X11)
     actions_dry_run: int = 0
-    bytes_reclaimable: int = 0  # sum reclaimable_bytes of superseded torrents
+    bytes_reclaimable: int = 0  # sum reclaimable_bytes of superseded and unregistered torrents
     bytes_freed: int = 0
     # false for partial runs: detection was not trustworthy, counts above are not a statement about the library
     evaluated: bool = True
@@ -674,7 +674,8 @@ class ApprovalRevokedOut(Model):
     at: datetime  # when the run returned the approval to pending_approval
     from_action: RuleAction | None  # action the owner had approved
     to_action: RuleAction | None  # more destructive action it would now take; null for "vanished_sharer"
-    # "more_destructive" | "vanished_sharer" (a torrent with the same data left the client's list, SPEC 6.4c)
+    # "more_destructive" | "vanished_sharer" (a torrent with the same data left the client's list, SPEC 6.4c) |
+    # "other_kind" (it was approved as superseded and is now unregistered, or the other way round)
     cause: str = "more_destructive"
 
 
@@ -718,7 +719,7 @@ class UnregisteredOut(Model):
     scans: int  # successful scans that saw it
     required_scans: int
     confirmed_from: datetime  # ``since`` plus the minimum time; the required scans apply as well
-    data_choice: DataChoice
+    data_choice: DataChoice | None  # null for a candidate of kind "superseded": its rule decides
     # the owner's choice stored with the approval; null = the default of ``data_choice``
     delete_data_chosen: bool | None = None
 
@@ -799,6 +800,7 @@ class CandidateOut(Model):
     # candidate that is unregistered as well has kind "superseded" with ``unregistered`` set until U9 switches it.
     kind: CandidateKind = CandidateKind.SUPERSEDED
     requires_approval: bool = False  # true: needs the owner's approval in every mode, automatic included
+    unaccounted_files: int = 0  # SPEC 5.8: video files in it that no recorded import accounts for
     unregistered: UnregisteredOut | None = None
     summary: str = ""  # one plain sentence with the real values (SPEC 8.9); show it as is
     notes: list[CandidateNoteOut] = []
@@ -888,7 +890,8 @@ class TrackerMessageOut(Model):
     tracker_host: str | None
     tracker_class: TrackerClass  # as classified now, marks included
     builtin_class: TrackerClass  # without the owner's marks
-    torrents: int
+    torrents: int  # per message and tracker: a torrent showing it for two trackers is in both rows
+    torrents_all_trackers: int  # torrents showing this message for any tracker, each counted once
     mark_id: int | None  # the mark that applies, if any
     can_mark_removed: bool  # false for tracker problems and texts too general to mean anything
 
@@ -924,6 +927,7 @@ class AuditEvent(StrEnum):
     USER_DECISION = "user_decision"  # approve/skip/exclude/reset; details {verb}
     CONFIG_CHANGED = "config_changed"  # details {entity, id, fields:[names]} - never values of secrets
     GROUP_ABORTED = "group_aborted"  # a data group stopped after a member failed; details {group, cause, members}
+    REMOVAL_CONFIRMED = "removal_confirmed"  # a later scan settled an unconfirmed removal; result ok | failed
     CLIENT_LIST_HELD = "client_list_held"  # SPEC 4.6: a list was not trusted; details {reason, known, listed, missing}
     CLIENT_LIST_ACCEPTED = "client_list_accepted"  # the owner accepted the new count; same details
     AUTH = "auth"  # setup, login ok/failed, logout, password change/CLI reset (actor "cli"), api key regenerated
@@ -1004,6 +1008,8 @@ class DashboardOut(Model):
     sources: SourceHealth
     file_indexing: list[FileIndexingOut] = []  # enabled clients not fully indexed; [] when all are
     client_list_holds: list[DashboardListHoldOut] = []  # SPEC 4.6: clients whose list is not trusted
+    # the part of candidate_counts that is of kind "unregistered"; every status present
+    unregistered_counts: dict[CandidateStatus, int] = {}
     unregistered_pending: int = 0  # candidates of kind "unregistered" waiting for approval, in every mode
     tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5, from the last evaluated run
 

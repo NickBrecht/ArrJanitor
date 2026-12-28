@@ -12,6 +12,16 @@ from arrjanitor.app import create_app
 from arrjanitor.config import EnvConfig
 
 
+@pytest.fixture(autouse=True)
+def _no_settle_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SPEC 4.6 L4 and 7 step 6 wait seconds between lists; tests that check the waiting set the values themselves."""
+    from arrjanitor.services import client_lists
+
+    monkeypatch.setattr(client_lists, "SETTLE_S", 0.0)
+    monkeypatch.setattr(client_lists, "SETTLE_MISSING_S", 0.0)
+    monkeypatch.setattr(client_lists, "CONFIRM_PAUSE_S", 0.0)
+
+
 @pytest.fixture
 def env(tmp_path: Path) -> EnvConfig:
     return EnvConfig(config_dir=tmp_path / "config", host="127.0.0.1", port=0, scheduler=False)

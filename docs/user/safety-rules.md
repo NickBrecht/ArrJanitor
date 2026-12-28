@@ -1,7 +1,8 @@
 # How the safety rules work
 
-ArrJanitor decides in two stages. First, is the torrent **superseded**? Second, is it **safe to act on
-yet**? A torrent that fails the first stage is never touched, whatever the rules say.
+ArrJanitor decides in two stages. First, is the torrent **superseded**? Second, is it **safe to act on yet**? A torrent
+that fails the first stage is never touched, whatever the rules say. (Torrents that their tracker has deleted follow
+[their own path](unregistered.md), if you turn it on.)
 
 This page is the reference. For a gentler introduction see [Modes and approvals](modes.md) and
 [Cross-seeds and cross-seed cleanup](cross-seeds.md).
@@ -196,11 +197,11 @@ time and remembered:
 
   With the defaults a scan indexes up to 1,000 torrents per client. A client with 3,700 torrents is fully
   indexed after 4 scans. Later scans only fetch new or changed torrents.
-- Until **every** torrent's list is known, **no "remove with data" runs** in that client, because an unknown
-  list could belong to a cross-seed of the candidate. With more than one client, an incomplete client
-  blocks data deletes in every client. Candidates are still found and listed, with the reason *"still indexing
-  file lists (deluge 1,000 of 3,700)"*; **Download clients** shows the progress, and the dashboard's
-  *Ready now* tile says how much more becomes ready once indexing completes. Pause, label and "remove, keep data" actions are not blocked.
+- Until **every** torrent's list is known, **no "remove with data" runs** in that client, because an unknown list could
+  belong to a cross-seed of the candidate. With more than one client, an incomplete client blocks data deletes in every
+  client. Candidates are still found and listed, with the reason *"still indexing file lists (deluge 1,000 of 3,700)"*;
+  **Download clients** shows the progress, and the dashboard's *Ready now* tile says how much more becomes ready once
+  indexing completes. Pause, label and "remove, keep data" actions are not blocked.
 - Lower *File lists per request* or raise the pause if your client struggles during scans; raise *Requests per
   scan while indexing* to finish the first indexing sooner.
 - If the client leaves a torrent out of its answer while still listing it, the scan is `partial` (nothing runs).

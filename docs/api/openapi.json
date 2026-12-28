@@ -85,6 +85,7 @@
           "user_decision",
           "config_changed",
           "group_aborted",
+          "removal_confirmed",
           "client_list_held",
           "client_list_accepted",
           "auth"
@@ -895,6 +896,11 @@
             ],
             "title": "Tracker Host"
           },
+          "unaccounted_files": {
+            "default": 0,
+            "title": "Unaccounted Files",
+            "type": "integer"
+          },
           "unregistered": {
             "anyOf": [
               {
@@ -1641,6 +1647,17 @@
             },
             "title": "Tracker Holds",
             "type": "array"
+          },
+          "unregistered_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "propertyNames": {
+              "$ref": "#/components/schemas/CandidateStatus"
+            },
+            "title": "Unregistered Counts",
+            "type": "object"
           },
           "unregistered_pending": {
             "default": 0,
@@ -3086,6 +3103,7 @@
           "file_list_unusable",
           "group_waiting",
           "no_tracker_host",
+          "unaccounted_files",
           "vanished_sharer",
           "unregistered",
           "unregistered_not_persistent",
@@ -4662,6 +4680,10 @@
             "title": "Torrents",
             "type": "integer"
           },
+          "torrents_all_trackers": {
+            "title": "Torrents All Trackers",
+            "type": "integer"
+          },
           "tracker_class": {
             "$ref": "#/components/schemas/TrackerClass"
           },
@@ -4684,6 +4706,7 @@
           "tracker_class",
           "builtin_class",
           "torrents",
+          "torrents_all_trackers",
           "mark_id",
           "can_mark_removed"
         ],
@@ -4794,7 +4817,14 @@
             "type": "string"
           },
           "data_choice": {
-            "$ref": "#/components/schemas/DataChoice"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "delete_data_chosen": {
             "anyOf": [
@@ -4895,7 +4925,7 @@
   "info": {
     "description": "Removes superseded Sonarr/Radarr torrents once private-tracker rules allow it.",
     "title": "ArrJanitor",
-    "version": "2.0.0-rc.4"
+    "version": "2.0.0-rc.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10090,7 +10120,7 @@
     },
     "/api/v1/unregistered/holds/release": {
       "post": {
-        "description": "404 when the tracker is not held. Every torrent still needs its own approval.",
+        "description": "404 when the tracker is not held. Takes effect with the next scan; every torrent still needs its approval.",
         "operationId": "release_tracker_hold_api_v1_unregistered_holds_release_post",
         "requestBody": {
           "content": {
@@ -10265,7 +10295,7 @@
         ]
       },
       "post": {
-        "description": "409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next\nscan; the waiting time of a torrent starts then.",
+        "description": "409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next\nscan; a torrent that already shows the message counts from when it was first seen.",
         "operationId": "create_message_mark_api_v1_unregistered_marks_post",
         "requestBody": {
           "content": {

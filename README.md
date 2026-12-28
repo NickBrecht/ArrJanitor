@@ -28,11 +28,13 @@ recorded in an audit log, and you can rehearse it first with a dry run.
 - **Superseded detection from the history:** a season pack stays as long as even one episode still uses it.
 - **Safety rules per tracker:** minimum seed time and ratio ("both" or "either"), and a grace period after the
   torrent was replaced. Also label and hash exclusions, and a cap on actions per run.
-- **Cross-seed aware.** It finds shared data within one client by path and by linked copies in other folders.
-  Across clients it matches by path, or by name and size. When data is shared, it removes only the torrent, or skips
-  it.
+- **Cross-seed aware.** It finds shared data within one client by path and by linked copies in other folders. Across
+  clients it matches by path, or by name and size. A torrent list that is suddenly empty or much shorter is not trusted.
+  When data is shared, it removes only the torrent, or skips it.
 - **Optional cross-seed cleanup** (off by default). A cross-seed of an upgraded release is removed only when every
   file in it is proven to be an old version. It waits for its own tracker's rule.
+- **Optional unregistered cleanup** (off by default). Torrents that their tracker has deleted are listed, and removed
+  only with your approval.
 - **Optional Plex check**, with path mappings. Torrents that Plex still uses are kept and listed.
 - **Actions per rule:** remove with data, remove and keep data, pause, or add a label/tag.
 - **Modes:** *Report only*, *Manual approval* and *Automatic*, plus dry runs in any mode.
@@ -59,7 +61,7 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:rc
 ```
 
-`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.0.0-rc.4`
+`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.0.0-rc.5`
 instead. Release candidates are never tagged `latest`; see [image tags](docs/user/install.md#image-tags). If you open
 the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
 always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
@@ -98,6 +100,7 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 - [Modes and approvals](docs/user/modes.md)
 - [How the safety rules work](docs/user/safety-rules.md)
 - [Cross-seeds and cross-seed cleanup](docs/user/cross-seeds.md)
+- [Unregistered torrents](docs/user/unregistered.md)
 - [Plex check and path mappings](docs/user/plex.md)
 - [Supported versions and "Test failed" messages](docs/user/support-matrix.md)
 - [API quick guide](docs/user/api.md)
@@ -107,16 +110,17 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 
 ## Status: release candidate
 
-2.0.0-rc.4 is a release candidate of the v2 rewrite. What has been verified and what has not:
+2.0.0-rc.5 is a release candidate of the v2 rewrite. What has been verified and what has not:
 
 - **Tested:** the backend has more than 1,100 unit, integration and end-to-end tests, run against mock Sonarr,
   Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the
   tests and a container smoke test on GitHub.
-- **Container:** CI builds the image for amd64 and arm64 and publishes it to ghcr.io when a release is tagged. An
-  amd64 image built from the rc.4 commit also passed the end-to-end suite inside the image, and upgrade and recovery
-  tests from earlier release candidates. The **arm64 image is built but has not been run** on arm64 hardware.
-- **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2 and Plex. It runs in
-  manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand.
+- **Container:** CI builds the image for amd64 and arm64 and publishes it to ghcr.io when a release is tagged. An amd64
+  image of the previous candidate, 2.0.0-rc.4, also passed the end-to-end suite inside the image, and upgrade and
+  recovery tests from earlier release candidates. The **arm64 image is built but has not been run** on arm64 hardware.
+- **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2 and Plex. It ran 2.0.0-rc.4 in
+  manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand. What is new in
+  2.0.0-rc.5, unregistered torrents included, is tested against mock servers only.
 - **Not verified against real services:** **qBittorrent and Transmission**. They are tested only against our mock
   servers and their API documentation. Reports from real installations are welcome.
 - **Not included yet:** Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, and multiple users.

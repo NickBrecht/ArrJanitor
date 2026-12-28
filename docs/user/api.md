@@ -36,14 +36,15 @@ curl -s -H "X-Api-Key: $KEY" "$AJ/runs/42"
 ```
 
 **3. List candidates**, filtered by status (`waiting`, `eligible`, `pending_approval`, `done`, ...), client, rule,
-tracker or text; paged (`page`, `page_size`), answers `{"items": [...], "total": N, ...}`.
+tracker, `kind` (`superseded`, `unregistered`) or text; paged (`page`, `page_size`), answers `{"items": [...], "total":
+N, ...}`.
 
 ```bash
 curl -s -H "X-Api-Key: $KEY" "$AJ/candidates?status=pending_approval&page_size=100"
 ```
 
-**4. Approve** (manual mode only; `409` otherwise), one or many. Approving starts the action at once; the answer
-names the run that applies it (`apply_run_id`).
+**4. Approve** (manual mode; in automatic mode only candidates with `requires_approval`; `409` otherwise), one or many.
+Approving starts the action at once; the answer names the run that applies it (`apply_run_id`).
 
 ```bash
 curl -s -X POST -H "X-Api-Key: $KEY" "$AJ/candidates/17/approve"
@@ -51,10 +52,16 @@ curl -s -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' \
   -d '{"verb": "approve", "ids": [17, 18, 19]}' "$AJ/candidates/bulk"
 ```
 
+With `"preview": true` the bulk call changes nothing and answers how many torrents, and how many bytes, would go
+without and with their data (`approve_totals`). For a candidate of kind `unregistered` the single call takes
+`{"delete_data": true}` or `false` to override what happens to its data.
+
+Each candidate has a `summary`, one sentence saying what happened and what it waits for.
+
 The other verbs are `skip`, `exclude` and `reset` (see [Modes and approvals](modes.md#approving)).
 
 **5. Read what happened**: the audit log, newest first, filtered by `run_id`, `event`, `hash`, time range or data
-group; dry runs only with `include_dry_run=true`.
+group. Dry runs are included; leave them out with `include_dry_run=false`.
 
 ```bash
 curl -s -H "X-Api-Key: $KEY" "$AJ/audit?run_id=42"
