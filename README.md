@@ -7,17 +7,22 @@ reviewed or approved what it plans to do.
 
 **The safety promise.** Out of the box ArrJanitor changes nothing. It starts in *Report only* mode and lists what it
 would do. A torrent becomes a candidate only when Sonarr or Radarr grabbed it and every episode or movie it fed has
-since been replaced by an imported newer file. It never deletes data that another torrent (a cross-seed) still uses.
-It never removes anything while Plex still lists a file from that torrent. If any Sonarr, Radarr, download client or
-Plex server could not be read, nothing runs in that scan. ArrJanitor never writes to Sonarr, Radarr or Plex: the
-only changes it makes are remove, pause or label requests to your download client. Each of those requests is
-recorded in an audit log, and you can rehearse it first with a dry run.
+since been replaced by an imported newer file. It never deletes data that another torrent (a cross-seed) still uses. It
+never removes anything while Plex still lists a file from that torrent. If any Sonarr, Radarr, download client or Plex
+server could not be read, nothing runs in that scan. ArrJanitor never writes to Sonarr, Radarr or Plex: the only changes
+it makes are remove, pause or label requests to your download client. Each of those requests is recorded in an audit
+log, and you can rehearse it first with a dry run. **A removal is final:** ArrJanitor cannot bring back a torrent or its
+files.
 
 ![Dashboard](docs/img/dashboard.png)
 
 | Candidates | Candidate detail | Rules |
 |---|---|---|
 | ![Candidates](docs/img/candidates.png) | ![Candidate detail](docs/img/candidate-detail.png) | ![Rules](docs/img/rules.png) |
+
+| Unregistered torrents | How each tracker answers |
+|---|---|
+| ![Unregistered torrents](docs/img/unregistered.png) | ![Tracker health](docs/img/trackers.png) |
 
 *Screenshots use made-up demo data.*
 
@@ -33,8 +38,11 @@ recorded in an audit log, and you can rehearse it first with a dry run.
   When data is shared, it removes only the torrent, or skips it.
 - **Optional cross-seed cleanup** (off by default). A cross-seed of an upgraded release is removed only when every
   file in it is proven to be an old version. It waits for its own tracker's rule.
-- **Optional unregistered cleanup** (off by default). Torrents that their tracker has deleted are listed, and removed
-  only with your approval.
+- **Optional unregistered cleanup** (off by default). Torrents that their tracker has deleted are listed with what the
+  tracker says, and removed only with your approval, in automatic mode too.
+- **Tracker health check.** ArrJanitor looks at all your torrents on a tracker together. While a tracker has problems,
+  none of its torrents is offered as deleted, an approval you already gave is withdrawn, and the waiting time starts
+  again when it works.
 - **Optional Plex check**, with path mappings. Torrents that Plex still uses are kept and listed.
 - **Actions per rule:** remove with data, remove and keep data, pause, or add a label/tag.
 - **Modes:** *Report only*, *Manual approval* and *Automatic*, plus dry runs in any mode.

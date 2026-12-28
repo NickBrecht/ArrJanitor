@@ -4603,6 +4603,11 @@
             "title": "Problems",
             "type": "integer"
           },
+          "released": {
+            "default": false,
+            "title": "Released",
+            "type": "boolean"
+          },
           "silent": {
             "title": "Silent",
             "type": "integer"
@@ -4681,6 +4686,11 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "released": {
+            "default": false,
+            "title": "Released",
+            "type": "boolean"
           },
           "since": {
             "format": "date-time",

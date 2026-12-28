@@ -521,8 +521,9 @@ class TrackerHoldOut(Model):
     total: int
     held: int  # torrents held back now (without the ones the owner released)
     since: datetime
-    until: datetime | None  # when a burst hold ends by itself; null for the others
-    can_release: bool = True  # false for "unhealthy": it ends when the tracker works again
+    until: datetime | None  # when the hold ends by itself, if that is known (burst, most share holds); else null
+    can_release: bool = True  # false for "unhealthy" (it ends when the tracker works again) and once released
+    released: bool = False  # the owner released it; the numbers stay as they were until the next scan
 
 
 class RunStats(Model):
@@ -928,8 +929,9 @@ class TrackerHealthOut(Model):
     hold: str | None  # "unhealthy" | "share" | "burst"; null when nothing is held back
     held: int  # unregistered torrents held back now
     since: datetime | None  # when this hold started
-    until: datetime | None  # when a burst hold ends by itself
-    can_release: bool
+    until: datetime | None  # when the hold ends by itself, if that is known (burst, most share holds)
+    can_release: bool  # false for "unhealthy" and once released
+    released: bool = False  # the owner released this hold; the numbers stay as they were until the next scan
 
 
 class TrackerHoldReleaseIn(Model):

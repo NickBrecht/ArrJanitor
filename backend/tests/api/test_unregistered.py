@@ -326,8 +326,16 @@ def test_a_burst_is_held_and_can_be_released(bare) -> None:  # noqa: ANN001
     assert x["status"] == "waiting" and "many torrents of this tracker" in x["summary"]
     url = "/api/v1/unregistered/holds/release"
     assert h.post(url, {"tracker_host": "b.example.org"}).status_code == 404
+    before = trackers(h)["a.example.org"]
+    assert (before["released"], before["can_release"]) == (False, True)
     assert h.post(url, {"tracker_host": "a.example.org"}).json() == {"released": 12}
+    after = trackers(h)["a.example.org"]  # until the next scan the hold is shown as released, also after a reload
+    assert after == {**before, "released": True, "can_release": False}
+    (d,) = h.client.get("/api/v1/dashboard").json()["tracker_holds"]
+    assert (d["released"], d["can_release"], d["held"]) == (True, False, 12)
+    assert h.post(url, {"tracker_host": "a.example.org"}).status_code == 404
     assert h.scan()["stats"]["tracker_holds"] == [] and cand(h, ts[0])["status"] == "eligible"
+    assert (trackers(h)["a.example.org"]["hold"], trackers(h)["a.example.org"]["released"]) == (None, False)
 
 
 def test_burst_counts_for_a_client_that_only_reports_errors(bare) -> None:  # noqa: ANN001

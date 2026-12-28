@@ -660,10 +660,36 @@ def list_tracker_messages(request: Request, _: Auth, db: Db) -> list[TrackerMess
     return sorted(out, key=lambda m: (m.tracker_class is not unknown, -m.torrents, m.message_key, m.tracker_host or ""))
 
 
+def _held_back(db: Session) -> list[tuple[list[str], models.UnregisteredWatch]]:
+    """Tracker hosts and streak of every torrent the last scan held back (SPEC 5.7 U5), released ones included."""
+    code = ReasonCode.UNREGISTERED_TRACKER_HOLD.value
+    same = lambda m: (m.client_id == models.Candidate.client_id) & (m.hash == models.Candidate.hash)  # noqa: E731
+    stmt = (
+        select(models.Candidate.reasons, models.Torrent.tracker_hosts, models.UnregisteredWatch)
+        .join(models.Torrent, same(models.Torrent))
+        .join(models.UnregisteredWatch, same(models.UnregisteredWatch))
+        .where(models.UnregisteredWatch.scans > 0)
+    )
+    return [
+        (hosts or [], watch)
+        for reasons, hosts, watch in db.execute(stmt).all()
+        if any(r.get("code") == code for r in reasons or ())
+    ]
+
+
+def _released_hosts(db: Session) -> set[str]:
+    """Hosts of which the owner released every torrent held back by the last scan."""
+    open_, released = set(), set()
+    for hosts, watch in _held_back(db):
+        (released if watch.guard_released else open_).update(hosts)
+    return released - open_
+
+
 @unregistered.get("/trackers", response_model=list[TrackerHealthOut], summary="Every tracker in the last scan")
 def list_trackers(_: Auth, db: Db) -> list[TrackerHealthOut]:
     """How each tracker answered, and whether its unregistered torrents are held back. Held ones first."""
     rows = db.scalars(select(models.TrackerHostState))
+    released = _released_hosts(db)
     out = [
         TrackerHealthOut(
             tracker_host=r.tracker_host,
@@ -677,7 +703,8 @@ def list_trackers(_: Auth, db: Db) -> list[TrackerHealthOut]:
             held=r.held,
             since=r.hold_since,
             until=r.hold_until,
-            can_release=r.hold is not None and r.hold != "unhealthy",
+            can_release=r.hold in ("share", "burst") and r.tracker_host not in released,
+            released=r.hold in ("share", "burst") and r.tracker_host in released,
         )
         for r in rows
     ]
@@ -770,23 +797,9 @@ def release_tracker_hold(body: TrackerHoldReleaseIn, p: Auth, db: Db) -> Tracker
     state = db.get(models.TrackerHostState, host)
     if state is not None and state.hold == "unhealthy":
         raise conflict("this tracker has problems; its torrents are looked at again when it works")
-    code = ReasonCode.UNREGISTERED_TRACKER_HOLD.value
     n = 0
-    stmt = (
-        select(models.Candidate, models.Torrent, models.UnregisteredWatch)
-        .join(
-            models.Torrent,
-            (models.Torrent.client_id == models.Candidate.client_id) & (models.Torrent.hash == models.Candidate.hash),
-        )
-        .join(
-            models.UnregisteredWatch,
-            (models.UnregisteredWatch.client_id == models.Candidate.client_id)
-            & (models.UnregisteredWatch.hash == models.Candidate.hash),
-        )
-        .where(models.UnregisteredWatch.scans > 0, models.UnregisteredWatch.guard_released.is_(False))
-    )
-    for cand, torrent, watch in db.execute(stmt).all():
-        if host in (torrent.tracker_hosts or ()) and any(r.get("code") == code for r in cand.reasons or ()):
+    for hosts, watch in _held_back(db):
+        if host in hosts and not watch.guard_released:
             watch.guard_released = True
             n += 1
     if not n:
@@ -844,6 +857,18 @@ def list_audit(
 
 # ========================================================================================== dashboard
 dashboard = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+def _open_holds(db: Session, stats: dict | None) -> list[dict]:
+    """Holds of the last evaluated scan, with the ones the owner has released since marked."""
+    holds = (stats or {}).get("tracker_holds", [])
+    released = _released_hosts(db) if holds else set()
+    return [
+        {**h, "released": True, "can_release": False}
+        if h["kind"] != "unhealthy" and h["tracker_host"] in released
+        else h
+        for h in holds
+    ]
 
 
 @dashboard.get("", response_model=DashboardOut)
@@ -965,7 +990,7 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
         ],
         unregistered_counts=unregistered_counts,
         unregistered_pending=unregistered_counts[CandidateStatus.PENDING_APPROVAL],
-        tracker_holds=(evaluated_stats or {}).get("tracker_holds", []) if settings["clean_unregistered"] else [],
+        tracker_holds=_open_holds(db, evaluated_stats) if settings["clean_unregistered"] else [],
         file_indexing=[
             FileIndexingOut(client_id=cid, client_name=cname, indexed=k, total=n)
             for cid, cname in db.execute(

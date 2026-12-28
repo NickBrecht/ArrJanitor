@@ -754,10 +754,11 @@ the streaks of the host's remaining unregistered torrents start again, as after 
 The runner sees this by asking `tracker_holds` with the streaks as they were before the scan and comparing with
 `tracker_host_state`. A tracker that lost its database, or answers "unregistered" by mistake, looks exactly like this.
 The owner can release a host (`POST /unregistered/holds/release`, audited as `config_changed`): it marks the currently
-held torrents (`guard_released`), later ones are held again. Ordinary first use must not trip it; permanent test, with
-invented hosts: A 660 torrents with 8 unregistered; B 660 with 23 + 5 + 2 of three wordings, two of them marked
-`removed` at the same moment; C 113 with 1; D 250 with 1; E 1,825 with 1: none held, neither when the setting is turned
-on, nor after the marks, nor after a client restart. Held hosts: `RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
+held torrents (`guard_released`), later ones are held again. Until the next scan the hold is still listed, with
+`released` true and `can_release` false. Ordinary first use must not trip it; permanent test, with invented hosts: A 660
+torrents with 8 unregistered; B 660 with 23 + 5 + 2 of three wordings, two of them marked `removed` at the same moment;
+C 113 with 1; D 250 with 1; E 1,825 with 1: none held, neither when the setting is turned on, nor after the marks, nor
+after a client restart. Held hosts: `RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
 
 **U5b A tracker with problems** (`tracker_health`, rc.5, owner request). During an outage a tracker answers some
 announces with "torrent not found" and lets others time out, so single messages prove nothing. Per host, over all

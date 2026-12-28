@@ -11,12 +11,15 @@ ArrJanitor can list these torrents and remove them **after you approve**. This i
 
 - **Every removal needs your approval**, in automatic mode too. You can approve one, or select several. Report mode only
   lists.
+- **A removal is final.** ArrJanitor cannot bring back a torrent or its files.
 - **Your seeding rules do not apply** (seed time, ratio, grace). They protect your standing on a tracker, and this
   tracker no longer has the torrent. If your tracker still counts seeding for deleted torrents, do not approve them.
 - **Exclusions, the limit per scan and every general safety check do apply.** If any Sonarr, Radarr, download client or
   Plex server cannot be read, nothing is removed.
 - **Cross-seeds are judged by their own trackers.** A cross-seed that is still registered elsewhere is not touched, and
   its data stays.
+
+![Unregistered torrents, with the message of the tracker](../img/unregistered.png)
 
 ## When a torrent counts as deleted
 
@@ -32,7 +35,7 @@ ArrJanitor can list these torrents and remove them **after you approve**. This i
 ### Messages it does not know
 
 Many trackers write their own text, for example "Other: repacked with more subtitles". Such messages change nothing.
-They are listed under **Candidates** in the view for tracker messages, where you can mark one as **Means removed** or
+They are listed under **Candidates > Trackers**, where you can mark one as **Means removed** or
 **Ignore**, for one tracker or all. If the torrents have shown the message for a while already, that time counts.
 Messages that describe a tracker problem cannot be marked as removed.
 
@@ -85,9 +88,11 @@ As long as that lasts:
 - the waiting time stands still. When the tracker works again, it **starts from the beginning** (3 scans and 48 hours)
   for the torrents that are still reported as deleted.
 
-This hold cannot be released by hand; it ends when the tracker works again. The list of trackers shows for each one how
-many torrents work, report errors or are reported as deleted, and since when it is held. Activity records when a hold
-starts and ends. Other trackers are not affected.
+This hold cannot be released by hand; it ends when the tracker works again. **Candidates > Trackers** shows for each one
+how many torrents work, report errors or are reported as deleted, and since when it is held. Activity records when a
+hold starts and ends. Other trackers are not affected.
+
+![How each tracker answers](../img/trackers.png)
 
 Messages ArrJanitor does not know count as errors here; if a tracker is held because of them, mark them.
 

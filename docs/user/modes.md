@@ -50,6 +50,11 @@ Two kinds of candidates wait for you in automatic mode, too (`requires_approval`
 If the reason for a removal changes (a replaced torrent turns out to be unregistered, or the other way round), an
 earlier approval no longer counts.
 
+## A removal is final
+
+ArrJanitor cannot bring back a removed torrent, and files that were deleted with it are gone from the disk. Use report
+mode, dry runs and manual approval to look first; Activity shows afterwards what was removed and why.
+
 ## Changing the mode
 
 The queue is updated at once, without a scan: switching to manual approval turns `eligible` into

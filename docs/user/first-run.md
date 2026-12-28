@@ -103,4 +103,8 @@ would take. It is recorded in the audit log as a dry run and calls nothing.
 Turn on **Settings > Schedule** and set the scan interval (5 minutes to 7 days). Everything that happens is in
 **Activity** (`GET /api/v1/audit`).
 
+**A removal is final**: ArrJanitor cannot bring back a torrent or its files, so look at the candidates before you
+leave report mode. Torrents that their tracker has deleted can be listed too, once you know the basics:
+[Unregistered torrents](unregistered.md).
+
 Scripts can do all of this through the API: [API quick guide](api.md).
