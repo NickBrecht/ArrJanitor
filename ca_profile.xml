@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>NickBrecht on GitHub. I run Unraid at home and maintain ArrJanitor, which I first wrote as a small script in 2020 and rewrote in 2026. Everything here is open source under the MIT licence. Questions and bug reports: https://github.com/NickBrecht/ArrJanitor/issues</Profile>
+  <Icon>https://raw.githubusercontent.com/NickBrecht/ArrJanitor/master/unraid/arrjanitor.png</Icon>
+  <WebPage>https://github.com/NickBrecht/ArrJanitor</WebPage>
+</CommunityApplications>

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the `packaging` job's lint steps exactly as .github/workflows/ci.yml does, with the same tool
 # versions: shellcheck 0.9.0 (what ubuntu-24.04 runners ship preinstalled), hadolint 2.17.0, plus
-# actionlint and the Unraid template check. Default shellcheck severity, so info findings fail.
+# actionlint and the Unraid template + ca_profile.xml check. Default shellcheck severity, so info findings fail.
 # Override the binaries with SHELLCHECK=, HADOLINT=, ACTIONLINT= (versions are still checked).
 set -eu
 cd "$(dirname "$0")/../.."
@@ -20,7 +20,7 @@ echo "== hadolint"
 "$HADOLINT" Dockerfile || rc=1
 echo "== actionlint"
 "$ACTIONLINT" -shellcheck="$SHELLCHECK" || rc=1
-echo "== Unraid template"
-python3 unraid/validate_template.py unraid/arrjanitor.xml || rc=1
+echo "== Unraid template and ca_profile.xml"
+python3 unraid/validate_template.py unraid/arrjanitor.xml ca_profile.xml || rc=1
 if [ "$rc" = 0 ]; then echo "ci-lint ok"; else echo "ci-lint FAILED"; fi
 exit "$rc"

@@ -1,12 +1,13 @@
 # Releasing ArrJanitor
 
 This page covers how a version becomes a git tag, an image on `ghcr.io/nickbrecht/arrjanitor`, and a GitHub Release.
-It is in four parts:
+It is in five parts:
 
 - [what CI does for each kind of tag](#what-a-tag-publishes);
 - [the one-time steps the owner clicks in GitHub](#one-time-steps);
 - [the steps for every release](#every-release);
-- [going from a release candidate to 2.0.0](#from-a-release-candidate-to-200), and
+- [going from a release candidate to 2.0.0](#from-a-release-candidate-to-200);
+- [the Unraid Community Applications listing](#community-applications), and
   [withdrawing a bad release](#withdrawing-a-bad-release-yanking).
 
 CI is `.github/workflows/ci.yml`. Pushing a tag is the only thing that publishes anything. Branch pushes and pull
@@ -68,20 +69,21 @@ Do these in the GitHub web UI as the repository owner. Each one is needed once, 
    - **Description**: `Removes superseded Sonarr/Radarr torrents once private-tracker seeding rules allow it.`
    - **Topics**: `sonarr radarr deluge qbittorrent transmission unraid torrent`. **Save changes**.
    - The current text is the 2020 one: "A python script designed to clean up Radarr/Sonarr downloads in Deluge."
-2. **Actions allowed** (already true if CI ran on `v2`).
+2. **Actions allowed** (done: CI runs on every push).
    - **Settings** -> **Actions** -> **General** -> *Actions permissions*: "Allow all actions and reusable
      workflows", or "Allow NickBrecht, and select non-NickBrecht, actions" with these listed: `actions/*`,
      `docker/*`, `astral-sh/setup-uv@*`.
    - *Workflow permissions* can stay "Read repository contents and packages permissions": each job asks for what
      it needs.
-3. **Merge `v2` into `master`.** `v2` descends from `master` (`f833fbc`), so this is a fast-forward:
-   `git checkout master && git merge --ff-only v2 && git push origin master`. `master` is already the default
-   branch, and the Unraid `TemplateURL`/`Icon`/`Screenshot` URLs point at it.
-4. **First tag** (see [Every release](#every-release)). The first push creates the package
+3. **`master` carries v2** (done 2026-12-28: `v2` was fast-forwarded into `master` at `d739241`). `master` is the
+   default branch, and the Unraid `TemplateURL`/`Icon`/`Screenshot`/`ReadMe` URLs and `ca_profile.xml` point at
+   it. Work continues on `v2` (or a feature branch). `master` is only ever fast-forwarded to a commit whose CI
+   passed: `git checkout master && git merge --ff-only v2 && git push origin master`.
+4. **First tag** (done: `v2.0.0-rc.4`; see [Every release](#every-release)). The first push creates the package
    `ghcr.io/nickbrecht/arrjanitor`, linked to this repository (pushed by its workflow, with
    `org.opencontainers.image.source` set). New packages are **private**: an anonymous pull is refused, and
    `docker/dev/verify-published.sh` says "anonymous pull ... DENIED".
-5. **Make the package public**, after the first tag's `image` job has passed.
+5. **Make the package public** (done for 2.0.0-rc.4), after the first tag's `image` job has passed.
    - Your profile (avatar, top right) -> **Your profile** -> **Packages** tab -> **arrjanitor**. Or the repo page,
      right column **Packages** -> **arrjanitor**.
    - **Package settings** (right column, bottom).
@@ -180,6 +182,80 @@ no code changes between that rc and the final tag.
 5. Unraid containers installed from the rc template keep `:rc` (Unraid never rewrites an installed template). They
    get 2.0.0 because `rc` moved. The 2.0.0 release notes should tell those users to change *Repository* to
    `:latest`, so they leave the candidate channel.
+
+## Community Applications
+
+ArrJanitor is prepared for a listing in Unraid Community Applications (CA). The owner submits it on CA's portal;
+nothing in this repository or in CI submits anything. The rules below come from
+<https://ca.unraid.net/submit/help> (Repository XML format, Repository information XML, XML field reference, Builder
+guide; read 2026-12-28) and CA's published policies.
+
+### What is prepared
+
+- **`ca_profile.xml`** at the repository root (CA requires that name and place). It contains:
+  - a non-empty `<Profile>` about the submitter (GitHub handle only, no e-mail, no donation or forum links);
+  - `<Icon>` (the app icon, on raw.githubusercontent.com, an approved image host);
+  - `<WebPage>` (the repository).
+- **`unraid/arrjanitor.xml`**, the Docker template.
+  - CA reads every XML file in a repository, in any folder. CA's public feed lists templates from subfolders of
+    source repositories, for example `unraid-template/VidaaCast.xml` in `sebaestabien/VidaaCast`, and paths up to
+    13 folders deep. So the template stays where it is.
+  - The starter repository's `templates/` folder is a suggestion, not a rule.
+  - It is the only `.xml` file in the repository, so the scan finds exactly one Docker app.
+  - Moving it would break the `TemplateURL` of installs that already use it.
+- **`LICENSE`** (MIT, OSI-approved) at the root, as CA requires.
+- **Automatic checks:** CI's packaging job runs `python3 unraid/validate_template.py unraid/arrjanitor.xml
+  ca_profile.xml`, which checks:
+  - CA's category list and container-name rule;
+  - all nine Config attributes, with the value in `Default`;
+  - approved image hosts for Icon, Screenshot and Photo;
+  - ExtraParams/PostArgs without blocked options or shell operators, and at most one `<Requires>`;
+  - the profile rules.
+- **Links:** `--urls` also fetches every link anonymously; all must answer 200. Run it against `master` before
+  submitting:
+  ```bash
+  python3 unraid/validate_template.py --urls unraid/arrjanitor.xml ca_profile.xml
+  ```
+
+### Owner steps (once)
+
+1. **Prerequisites:**
+   - **Two-factor authentication on the GitHub account.** CA policy requires it for every template and image
+     repository, and asks you to confirm it.
+   - The repository is public and not archived.
+   - **Do not rename or transfer the repository or change the GitHub username later.** CA treats that as a possible
+     account takeover and removes the repository first.
+2. Open <https://ca.unraid.net/submit> -> **Start Submission**, and sign in when asked.
+3. **Enter your GitHub URL:** `https://github.com/NickBrecht/ArrJanitor` -> **Validate**, then **Scan**. Expected:
+   - *Template XML*: 1 Docker app (ArrJanitor);
+   - *ca_profile.xml*: submitter profile found;
+   - *Duplicate sweep*: no other listing (CA's feed had no template for `ghcr.io/nickbrecht/arrjanitor` on
+     2026-12-28).
+4. **Fix any issue** the scan reports in a commit on `v2`, fast-forward `master`, run Scan again.
+5. **Review** -> **Submit** -> **Confirm submission**. The submission is listed under **My submissions**
+   (<https://ca.unraid.net/submissions>).
+
+### After submitting
+
+- CA moderators review the repository. Approved Docker apps appear after the next catalog (feed) build.
+- If the repository is listed but the app is not, see *Apps* -> *Statistics* -> *Template Errors* / *Invalid
+  Templates* in CA on any Unraid server.
+- The listing shows the app as **Beta** while `<Beta>true</Beta>` is set (release candidates).
+- Download counts in CA come from Docker Hub only; an image only on ghcr.io shows none.
+
+### How template changes reach users
+
+- CA re-reads the repository at every catalog build, so a change on `master` reaches **new installs** without a
+  new submission and without a version bump.
+- **Installed containers keep the template they were installed with** (Unraid saves it as
+  `my-ArrJanitor.xml` and never rewrites it). A changed Overview, new Config entry or new default reaches existing
+  users only if they edit the container themselves. Mention such changes in `<Changes>` and the release notes.
+- Image updates do reach installed containers: Unraid offers an update when the digest of the template's tag
+  (`:rc` now, `:latest` from 2.0.0) changes.
+- **At 2.0.0:**
+  - switch `<Repository>` to `:latest` and remove `<Beta>`;
+  - existing `:rc` installs keep `:rc`, which also moves to 2.0.0;
+  - the 2.0.0 notes tell them to change *Repository* to `:latest`.
 
 ## Withdrawing a bad release (yanking)
 

@@ -1,6 +1,6 @@
 # CI for ArrJanitor v2 (GitHub Actions). Every job's steps were run locally before the first push.
 # - every push / PR: backend lint + tests (incl. e2e), OpenAPI drift check, frontend lint + tests + build,
-#   packaging lint (shellcheck, hadolint, Unraid template check, version files agree), multi-arch image build
+#   packaging lint (shellcheck, hadolint, Unraid template + ca_profile.xml check, version files agree), multi-arch image build
 #   WITHOUT push.
 # - tags v*: the same, the tag must equal the version in the files (docker/dev/release-check.sh), the amd64+arm64
 #   image is pushed to ghcr.io/nickbrecht/arrjanitor as :X.Y.Z[-rc.N], :sha-<short> and the moving :rc (rc and final
@@ -89,8 +89,8 @@ jobs:
             https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64
           chmod +x "$RUNNER_TEMP/hadolint"
           "$RUNNER_TEMP/hadolint" Dockerfile
-      - name: Unraid template
-        run: python3 unraid/validate_template.py unraid/arrjanitor.xml
+      - name: Unraid template and ca_profile.xml (Community Applications rules)
+        run: python3 unraid/validate_template.py unraid/arrjanitor.xml ca_profile.xml
       - name: Version files agree (and equal the tag on v* tags)
         env:
           TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
