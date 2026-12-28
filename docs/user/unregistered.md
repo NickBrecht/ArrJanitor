@@ -98,15 +98,25 @@ A tracker problem is not recognised when
 - it spreads very slowly on a tracker where you have few torrents;
 - it lasts longer than 8 days, with "not found" as nearly the only error.
 
-A torrent that still exists can then be offered as deleted. That is one reason why every removal needs your approval: if
-you know that a tracker has trouble, wait.
+**A torrent that still exists can then be offered as deleted.** The first case is the most likely one. In our simulation
+of 270 outages of up to a week, 17 led to such an offer although every torrent was read in every scan. In all of them
+fewer than a tenth of the tracker's torrents failed; typically you have 12 torrents there and a single one says "not
+found" for three days or more. ArrJanitor cannot tell that from a real deletion.
+
+**Before you approve several torrents of one tracker, look at the tracker's own page:** is it having trouble, and are
+these torrents really gone there? If you know that a tracker has trouble, wait.
 
 You can be more careful: raise the minimum time (**Rules**, API setting `unregistered_min_hours`) from 48 to **192
 hours**. That covers the first two cases for outages of up to a week. The price is that every torrent that really was
 deleted waits 8 days, too.
 
-qBittorrent before 5.1 has to be asked for every torrent one by one. With more than 1,000 torrents ArrJanitor spreads
-that over several scans, so torrents can be held longer there.
+### Older qBittorrent with many torrents
+
+qBittorrent with a Web API before 2.11.7 has to be asked for every torrent one by one. ArrJanitor does that for at most
+1,000 torrents per scan (by default). With more, each scan sees another part of them, and the waiting time of a deleted
+torrent can start again and again: **on trackers where you have few torrents, deleted ones may never be offered.**
+Nothing is removed wrongly because of this. To avoid it, raise **Settings > Requests per scan while indexing** until one
+scan covers all your torrents (one request covers 100 with the default settings), or update qBittorrent.
 
 ## What happens to the files
 

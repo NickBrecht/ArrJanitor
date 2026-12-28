@@ -208,3 +208,6 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
 18. **Some tracker outages are not recognised.** Torrents that still exist can then be offered as deleted; every such
     removal needs your approval. Which ones, and how to be more careful:
     [Outages it can miss](unregistered.md#outages-it-can-miss).
+19. **Older qBittorrent with many torrents.** With a Web API before 2.11.7 and more than about 1,000 torrents, deleted
+    torrents on trackers where you have few may never be offered. Nothing is removed wrongly. The way around it:
+    [Older qBittorrent with many torrents](unregistered.md#older-qbittorrent-with-many-torrents).

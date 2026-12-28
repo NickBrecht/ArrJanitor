@@ -33,8 +33,12 @@ These are true for the current release (2.0.0-rc.5). The FAQ explains each of th
 - **Some tracker outages are not recognised**, and torrents that still exist can then be offered as deleted: a quiet one
   of more than 48 hours in which fewer than a tenth of a tracker's torrents say "not found" and little else fails; one
   that spreads very slowly on a tracker with few torrents; one of more than 8 days with "not found" as nearly the only
-  error. Raising the minimum time to 192 hours covers the first two for outages of up to a week; every real deletion
-  then waits 8 days, too. See [Outages it can miss](docs/user/unregistered.md#outages-it-can-miss).
+  error. Check the tracker's own page before you approve several torrents of one tracker. Raising the minimum time to
+  192 hours covers the first two for outages of up to a week; every real deletion then waits 8 days, too. See [Outages
+  it can miss](docs/user/unregistered.md#outages-it-can-miss).
+- **Older qBittorrent with many torrents:** with a Web API before 2.11.7 and more torrents than one scan may read (1,000
+  by default), deleted torrents on trackers where you have few may never be offered. Nothing is removed wrongly. Raise
+  *Settings > Requests per scan while indexing* until one scan covers all of them, or update qBittorrent.
 - **Videos inside `.rar` archives or `.iso` images are not seen** by the check for videos that were never imported. In
   automatic mode a pack of archives of which only a part was imported can still be removed with its data, without
   asking you. Use manual approval if you have such packs.
