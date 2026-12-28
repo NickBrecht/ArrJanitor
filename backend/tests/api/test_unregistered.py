@@ -53,8 +53,20 @@ def says(h: Harness, cid: int, t: c.TorrentInfo, message: str | None) -> None:
     put(h, cid, dataclasses.replace(h.world.clients[cid].torrents[t.hash], tracker_status=st))
 
 
+def company(h: Harness, cid: int, *hosts: str) -> None:
+    """Working torrents next to the one under test: a tracker's only torrent is held for 8 days (U5)."""
+    put(h, cid, *(tr(9000 + 100 * i + n, cid, host) for i, host in enumerate(hosts) for n in range(40)))
+
+
 @pytest.fixture
-def un(rh: Harness):  # noqa: ANN201, F811
+def un(bare):  # noqa: ANN001, ANN201
+    h, cid = bare
+    company(h, cid, *(f"{x}.example.org" for x in ("a", "b", "c", "t1", "t2")))
+    return bare
+
+
+@pytest.fixture
+def bare(rh: Harness):  # noqa: ANN201, F811
     _, cid = rh.add_sources()
     rh.scan()
     r = rh.patch(
@@ -261,9 +273,9 @@ DISTRIBUTION = [
 ]
 
 
-def test_ordinary_first_use_is_never_held(un) -> None:  # noqa: ANN001
+def test_ordinary_first_use_is_never_held(bare) -> None:  # noqa: ANN001
     """U5 permanent test: turning the setting on, marking two wordings at once, and a client restart."""
-    h, cid = un
+    h, cid = bare
     ts, n = [], 0
     for host, total, messages in DISTRIBUTION:
         for i in range(total):
@@ -297,9 +309,9 @@ def test_ordinary_first_use_is_never_held(un) -> None:  # noqa: ANN001
     )
 
 
-def test_a_burst_is_held_and_can_be_released(un) -> None:  # noqa: ANN001
-    h, cid = un
-    ts = [tr(n, cid, "a.example.org") for n in range(1, 101)]
+def test_a_burst_is_held_and_can_be_released(bare) -> None:  # noqa: ANN001
+    h, cid = bare
+    ts = [tr(n, cid, "a.example.org") for n in range(1, 201)]
     put(h, cid, *ts)
     h.scan()
     for t in ts[:12]:
@@ -308,7 +320,7 @@ def test_a_burst_is_held_and_can_be_released(un) -> None:  # noqa: ANN001
     age(h)
     run = h.scan()
     (hold,) = run["stats"]["tracker_holds"]
-    assert (hold["tracker_host"], hold["kind"], hold["held"], hold["total"]) == ("a.example.org", "burst", 12, 100)
+    assert (hold["tracker_host"], hold["kind"], hold["held"], hold["total"]) == ("a.example.org", "burst", 12, 200)
     assert h.client.get("/api/v1/dashboard").json()["tracker_holds"] == [hold]
     x = cand(h, ts[0])
     assert x["status"] == "waiting" and "many torrents of this tracker" in x["summary"]
@@ -318,9 +330,9 @@ def test_a_burst_is_held_and_can_be_released(un) -> None:  # noqa: ANN001
     assert h.scan()["stats"]["tracker_holds"] == [] and cand(h, ts[0])["status"] == "eligible"
 
 
-def test_burst_counts_for_a_client_that_only_reports_errors(un) -> None:  # noqa: ANN001
+def test_burst_counts_for_a_client_that_only_reports_errors(bare) -> None:  # noqa: ANN001
     """qBittorrent answers () for a torrent without errors: that is a reading, so later errors are news."""
-    h, cid = un
+    h, cid = bare
     ts = [tr(n, cid, "a.example.org", tracker_status=()) for n in range(1, 101)]
     put(h, cid, *ts)
     h.scan()
@@ -328,8 +340,8 @@ def test_burst_counts_for_a_client_that_only_reports_errors(un) -> None:  # noqa
     assert len(h.scan()["stats"]["tracker_holds"]) == 1
 
 
-def test_fetches_only_what_the_listing_left_open(un) -> None:  # noqa: ANN001
-    h, cid = un
+def test_fetches_only_what_the_listing_left_open(bare) -> None:  # noqa: ANN001
+    h, cid = bare
     fc = h.world.clients[cid]
     t, ok = tr(1, cid, "a.example.org", UNREG), tr(2, cid, "a.example.org")
     put(h, cid, t, ok)
@@ -347,6 +359,7 @@ def test_superseded_wins_when_eligible_and_an_approval_does_not_change_kind(rh: 
     put(
         rh, cid, dataclasses.replace(old, tracker_status=st, tracker_count=1, trackers=("https://tracker.example.org",))
     )
+    company(rh, cid, "tracker.example.org")
     rh.patch("/api/v1/settings", {"clean_unregistered": True, "unregistered_min_scans": 2, "unregistered_min_hours": 1})
     rh.set_mode("manual")
     rh.scan()
@@ -361,7 +374,8 @@ def test_superseded_wins_when_eligible_and_an_approval_does_not_change_kind(rh: 
     rh.patch(f"/api/v1/rules/{rule['id']}", {"min_seed_time_hours": 9000, "min_ratio": 50})
     rh.scan()  # ... its rule changed, so only the unregistered path is ready: that needs its own approval
     x = rh.candidates()[0]
-    assert (x["kind"], x["status"]) == ("unregistered", "pending_approval") and rh.world.clients[cid].calls == []
+    assert (x["kind"], x["status"]) == ("unregistered", "pending_approval"), x["reasons"]
+    assert rh.world.clients[cid].calls == []
 
 
 def test_turning_it_off_forgets_trackers_and_closes_candidates(un) -> None:  # noqa: ANN001
@@ -371,7 +385,7 @@ def test_turning_it_off_forgets_trackers_and_closes_candidates(un) -> None:  # n
     h.patch("/api/v1/settings", {"clean_unregistered": False})
     with db_of(h) as db:
         assert db.query(models.UnregisteredWatch).count() == 0
-        assert [x.tracker_status for x in db.query(models.Torrent)] == [[]]
+        assert all(x.tracker_status == [] for x in db.query(models.Torrent))
     h.scan()
     assert cand(h, t)["status"] == "not_superseded"
 
@@ -497,3 +511,175 @@ def test_messages_count_a_torrent_once_over_all_trackers(un) -> None:  # noqa: A
     h.scan()
     msgs = h.client.get("/api/v1/unregistered/messages").json()
     assert [(m["torrents"], m["torrents_all_trackers"]) for m in msgs] == [(1, 1), (1, 1)]
+
+
+# ----------------------------------------------------------------------------- a tracker with problems (U5b)
+
+TIMEOUT = "Connection timed out"
+
+
+def trackers(h: Harness) -> dict[str, dict]:
+    return {t["tracker_host"]: t for t in h.client.get("/api/v1/unregistered/trackers").json()}
+
+
+def events(h: Harness) -> list[tuple[str, str, str]]:
+    r = h.client.get("/api/v1/audit", params={"event": ["tracker_hold_started", "tracker_hold_ended"]}).json()["items"]
+    return [(a["event"], a["details"]["tracker_host"], a["details"]["kind"]) for a in reversed(r)]
+
+
+def test_problems_pause_the_clock_and_it_starts_again(bare) -> None:  # noqa: ANN001
+    h, cid = bare
+    ts = [tr(n, cid, "a.example.org") for n in range(1, 41)]
+    other = [tr(n, cid, "b.example.org") for n in range(41, 61)]
+    put(h, cid, *ts, *other)
+    h.scan()
+    for t in (ts[0], other[0]):
+        says(h, cid, t, UNREG)
+    h.scan()
+    for t in ts[10:20]:
+        says(h, cid, t, TIMEOUT)
+    age(h)
+    h.scan()
+    x = cand(h, ts[0])
+    assert x["status"] == "waiting" and "unregistered_tracker_unhealthy" in codes(x), x
+    assert "this tracker has problems" in x["summary"]
+    assert cand(h, other[0])["status"] == "eligible"  # the other tracker is fine
+    a = trackers(h)["a.example.org"]
+    want = {"torrents": 40, "working": 29, "problems": 10, "unregistered": 1, "silent": 0, "healthy": False}
+    assert {k: a[k] for k in want} == want and (a["hold"], a["held"], a["can_release"]) == ("unhealthy", 1, False)
+    assert a["since"] is not None and trackers(h)["b.example.org"]["hold"] is None
+    r = h.post("/api/v1/unregistered/holds/release", {"tracker_host": "a.example.org"})
+    assert r.status_code == 409
+    age(h, 100)
+    h.scan()
+    h.scan()
+    assert cand(h, ts[0])["unregistered"]["scans"] == 1, "scans during the problems do not count"
+    for t in ts[10:20]:
+        says(h, cid, t, None)
+    h.scan()
+    x = cand(h, ts[0])
+    assert x["status"] == "waiting" and x["unregistered"]["scans"] == 1 and "not_persistent" in str(codes(x))
+    assert events(h) == [
+        ("tracker_hold_started", "a.example.org", "unhealthy"),
+        ("tracker_hold_ended", "a.example.org", "unhealthy"),
+    ]
+    age(h)
+    h.scan()
+    assert cand(h, ts[0])["status"] == "eligible"
+
+
+@pytest.mark.parametrize("how", ["next_scan", "between_scan_and_removal", "listing_without_states"])
+def test_approval_is_withdrawn_when_the_tracker_breaks(bare, how: str) -> None:  # noqa: ANN001
+    h, cid = bare
+    ts = [tr(n, cid, "a.example.org") for n in range(1, 41)]
+    put(h, cid, *ts)
+    h.scan()
+    says(h, cid, ts[0], UNREG)
+    h.scan()
+    age(h)
+    h.set_mode("auto")
+    h.patch("/api/v1/settings", {"max_actions_per_run": 0})
+    h.scan()
+    x = cand(h, ts[0])
+    assert h.post(f"/api/v1/candidates/{x['id']}/approve").status_code == 200
+    h.wait()
+    assert cand(h, ts[0])["status"] == "approved"
+    h.patch("/api/v1/settings", {"max_actions_per_run": 10})
+    fc = h.world.clients[cid]
+
+    def breaks() -> None:
+        for t in ts[10:30]:
+            says(h, cid, t, TIMEOUT)
+
+    if how == "next_scan":
+        breaks()
+    else:
+        real, n = fc.list_torrents, [0]
+
+        def listing() -> list[c.TorrentInfo]:
+            n[0] += 1
+            if n[0] == 2:
+                breaks()
+            out = real()
+            if how == "listing_without_states":  # like qBittorrent: the states have to be asked for
+                out = [dataclasses.replace(t, tracker_status=None) for t in out]
+            return out
+
+        fc.list_torrents = listing
+    h.scan()
+    x = cand(h, ts[0])
+    assert fc.calls == [] and x["status"] == "waiting" and x["decided_by"] is None, x
+    assert x["approval_revoked"]["cause"] == "tracker_hold"
+    assert "your approval was withdrawn" in x["summary"] and "Your approval was withdrawn" in str(x["reasons"])
+
+
+def test_turning_off_forgets_tracker_hosts(bare) -> None:  # noqa: ANN001
+    h, cid = bare
+    put(h, cid, tr(1, cid, "a.example.org"))
+    h.scan()
+    assert list(trackers(h)) == ["a.example.org"]
+    h.patch("/api/v1/settings", {"clean_unregistered": False})
+    assert trackers(h) == {}
+
+
+def test_pause_and_restart_arithmetic() -> None:
+    def go(*seen: tuple[c.TrackerClass, str, bool]) -> svc.Watch | None:
+        w = None
+        for i, (cls, msg, sick) in enumerate(seen):
+            w = svc.step(w, ob(cls, msg), T + timedelta(hours=i), read_before=True, sick=sick)
+        return w
+
+    u, unknown = C.UNREGISTERED, C.UNKNOWN_ERROR
+    w = go((u, "x", False), (u, "x", True), (u, "x", True))
+    assert (w.since, w.scans, w.paused) == (T, 1, True)
+    w = go((u, "x", False), (u, "x", True), (u, "x", False), (u, "x", False))
+    assert (w.since, w.scans, w.paused, w.baseline) == (T + timedelta(hours=2), 2, False, False)
+    # a message shown during the problems and marked afterwards does not bring its time along either
+    w = go((unknown, "x", True), (unknown, "x", True), (u, "x", False))
+    assert (w.since, w.scans) == (T + timedelta(hours=2), 1)
+    # a release given for a burst ends with the next problems
+    w = go((u, "x", False))
+    settled = svc.step(w, ob(u, "x"), T, read_before=True, sick=True, settled=True)
+    assert settled.baseline and svc.step(settled, ob(u, "x"), T, read_before=True).baseline, "old news stays old news"
+    w = dataclasses.replace(w, guard_released=True)
+    assert svc.step(w, ob(u, "x"), T, read_before=True, sick=True).guard_released is False
+
+
+def test_the_only_torrent_of_a_tracker_waits_or_needs_a_release(bare) -> None:  # noqa: ANN001
+    h, cid = bare
+    t = tr(1, cid, "lone.example.org", UNREG)
+    ready(h, cid, t)
+    assert "unregistered_tracker_hold" in codes(cand(h, t))
+    assert h.post("/api/v1/unregistered/holds/release", {"tracker_host": "lone.example.org"}).json() == {"released": 1}
+    h.scan()
+    assert cand(h, t)["status"] == "eligible"
+
+
+def test_a_hold_that_ends_early_starts_the_clock_again(bare) -> None:  # noqa: ANN001
+    """The others came back, so what the tracker said was wrong: the last ones to come back must not be offered."""
+    h, cid = bare
+    ts = [tr(n, cid, "a.example.org") for n in range(1, 101)]
+    put(h, cid, *ts)
+    h.scan()
+    for t in ts[:30]:
+        says(h, cid, t, UNREG)
+    h.scan()
+    age(h, 30)
+    h.scan()
+    assert cand(h, ts[0])["status"] == "waiting" and trackers(h)["a.example.org"]["hold"] in ("burst", "share")
+    for t in ts[1:30]:
+        says(h, cid, t, None)
+    h.scan()
+    x = cand(h, ts[0])
+    assert x["status"] == "waiting" and x["unregistered"]["scans"] == 1, x
+    age(h, 3)
+    h.scan()
+    assert cand(h, ts[0])["status"] == "eligible"
+
+
+def test_a_released_torrent_keeps_its_time_when_the_hold_ends() -> None:
+    w = svc.Watch(since=T, scans=5, guard_released=True, known_before=True, message_key="h|x", message_since=T)
+    now = T + timedelta(hours=9)
+    assert svc.step(w, ob(C.UNREGISTERED, "x"), now, read_before=True, again=True).since == T
+    w = dataclasses.replace(w, guard_released=False)
+    assert svc.step(w, ob(C.UNREGISTERED, "x"), now, read_before=True, again=True).since == now

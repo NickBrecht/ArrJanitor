@@ -7,7 +7,6 @@ was told to do. Real deletions on healthy trackers must still come through.
 
 from __future__ import annotations
 
-import os
 from datetime import timedelta
 from typing import Any
 
@@ -38,9 +37,6 @@ NOT_FOUND = "Error: Torrent not found"
 TIMEOUT = "Error: Connection timed out"
 UNREG = "Error: Unregistered torrent"
 # Remove together with the SPEC 5.7 U4/U5 change that these describe. AJ_E2E_REQUIRE_ALL=1 (release runs) ignores it.
-pending = pytest.mark.xfail(
-    os.environ.get("AJ_E2E_REQUIRE_ALL") != "1", reason="tracker outages, SPEC 5.7 U4/U5 change pending", strict=False
-)
 STATES = {"eligible", "pending_approval", "approved"}
 
 
@@ -87,7 +83,6 @@ def days(s: Stack, n: int, step: timedelta = 12 * HOUR) -> None:
         s.scan()
 
 
-@pending
 @pytest.mark.parametrize("client", CLIENTS)
 @pytest.mark.parametrize("missing", [60, 8])
 def test_mixed_outage(on, mocks_mod, client, missing):
@@ -105,7 +100,6 @@ def test_mixed_outage(on, mocks_mod, client, missing):
     nothing_offered(s, h["broken"])
 
 
-@pending
 def test_gradual_outage_over_two_days(on, mocks_mod):
     """3 more "not found" and 20 more timeouts every 6 h: never many at once, and the first ones reach 48 h."""
     w, h = library(mocks_mod, broken=660)
@@ -137,7 +131,6 @@ def approved_three(on: Any, mocks_mod: Any) -> tuple[Stack, list[str]]:
     return s, h["broken"]
 
 
-@pending
 @pytest.mark.parametrize("rest", [TIMEOUT, NOT_FOUND])
 def test_outage_after_the_approval(on, mocks_mod, rest):
     s, hs = approved_three(on, mocks_mod)
@@ -158,7 +151,7 @@ def test_outage_after_the_approval(on, mocks_mod, rest):
     assert {s.candidates()[h]["status"] for h in hs[:3]} == {"pending_approval"}
 
 
-@pytest.mark.parametrize("rest", [pytest.param(TIMEOUT, marks=pending), NOT_FOUND])
+@pytest.mark.parametrize("rest", [TIMEOUT, NOT_FOUND])
 def test_outage_between_the_scan_and_the_removal(on, mocks_mod, monkeypatch, rest):
     """The scan's own list is still fine; the tracker breaks before the clients are listed again (SPEC 7)."""
     s, hs = approved_three(on, mocks_mod)
@@ -178,7 +171,6 @@ def test_outage_between_the_scan_and_the_removal(on, mocks_mod, monkeypatch, res
     assert not set(hs) & {h for h, _ in removes(s)}, removes(s)
 
 
-@pending
 def test_outage_already_running_when_the_feature_is_switched_on(on, mocks_mod):
     """Everything is "not news" in the first scan, so a burst cannot be recognised; the timeouts can."""
     w, h = library(mocks_mod, broken=200)
@@ -190,7 +182,6 @@ def test_outage_already_running_when_the_feature_is_switched_on(on, mocks_mod):
     nothing_offered(s, h["broken"])
 
 
-@pending
 def test_recovery_starts_the_clock_again(on, mocks_mod):
     w, h = library(mocks_mod, broken=200)
     s = on(w)
@@ -216,7 +207,6 @@ def test_recovery_starts_the_clock_again(on, mocks_mod):
     assert offered(s) == set(h["broken"][:3]) and removes(s)[1:] == []
 
 
-@pending
 def test_hold_is_shown_audited_and_cannot_be_released(on, mocks_mod):
     w, h = library(mocks_mod, broken=60, healthy=20)
     s = on(w)
@@ -250,7 +240,6 @@ def test_hold_is_shown_audited_and_cannot_be_released(on, mocks_mod):
     assert s.api.get("/dashboard")["tracker_holds"] == []
 
 
-@pending
 def test_two_of_two_are_held(on, mocks_mod):
     """With so few torrents an outage and a deletion look the same; one torrent alone has nothing to compare with."""
     w, h = library(mocks_mod, broken=2)

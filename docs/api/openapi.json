@@ -85,6 +85,8 @@
           "user_decision",
           "config_changed",
           "group_aborted",
+          "tracker_hold_started",
+          "tracker_hold_ended",
           "removal_confirmed",
           "client_list_held",
           "client_list_accepted",
@@ -3108,6 +3110,7 @@
           "unregistered",
           "unregistered_not_persistent",
           "unregistered_tracker_hold",
+          "unregistered_tracker_unhealthy",
           "unregistered_other_trackers",
           "unregistered_not_confirmed",
           "unregistered_data_kept",
@@ -4562,10 +4565,115 @@
         "title": "TrackerClass",
         "type": "string"
       },
+      "TrackerHealthOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.7 U5b: one tracker in the last evaluated scan. Every torrent is in exactly one of the four counts.",
+        "properties": {
+          "can_release": {
+            "title": "Can Release",
+            "type": "boolean"
+          },
+          "healthy": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Healthy"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold"
+          },
+          "problems": {
+            "title": "Problems",
+            "type": "integer"
+          },
+          "silent": {
+            "title": "Silent",
+            "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "torrents": {
+            "title": "Torrents",
+            "type": "integer"
+          },
+          "tracker_host": {
+            "title": "Tracker Host",
+            "type": "string"
+          },
+          "unregistered": {
+            "title": "Unregistered",
+            "type": "integer"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "working": {
+            "title": "Working",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tracker_host",
+          "torrents",
+          "working",
+          "problems",
+          "unregistered",
+          "silent",
+          "healthy",
+          "hold",
+          "held",
+          "since",
+          "until",
+          "can_release"
+        ],
+        "title": "TrackerHealthOut",
+        "type": "object"
+      },
       "TrackerHoldOut": {
         "additionalProperties": false,
         "description": "SPEC 5.7 U5: a tracker whose unregistered torrents are held back because too many of them turned up at once.",
         "properties": {
+          "can_release": {
+            "default": true,
+            "title": "Can Release",
+            "type": "boolean"
+          },
           "held": {
             "title": "Held",
             "type": "integer"
@@ -10551,6 +10659,92 @@
           }
         },
         "summary": "Tracker messages seen in the last scan",
+        "tags": [
+          "unregistered"
+        ]
+      }
+    },
+    "/api/v1/unregistered/trackers": {
+      "get": {
+        "description": "How each tracker answered, and whether its unregistered torrents are held back. Held ones first.",
+        "operationId": "list_trackers_api_v1_unregistered_trackers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrackerHealthOut"
+                  },
+                  "title": "Response List Trackers Api V1 Unregistered Trackers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Every tracker in the last scan",
         "tags": [
           "unregistered"
         ]

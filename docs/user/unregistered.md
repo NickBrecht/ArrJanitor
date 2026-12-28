@@ -44,13 +44,49 @@ it (`<url>`, `<id>`, `<ip>`).
 A tracker with a broken database can answer "unregistered" for everything. ArrJanitor holds back a tracker's torrents
 when
 
-- at least 3 of them, and at least half of all you have there, are reported as deleted; or
-- at least 10 (and 5 % of what you have there), or 25 in any case, **start** being reported within 24 hours. This hold
-  ends after 7 days.
+- at least 3 of them, and at least half of all you have there, are reported as deleted (or all, if you have 2);
+- the ones first reported within the last 8 days, together with those that report other errors, are at least 10 % of
+  what you have there. **If you have 10 torrents or fewer on a tracker, every deleted one therefore waits 8 days**
+  instead of 48 hours: with so few, ArrJanitor cannot tell a deletion from an outage; or
+- at least 10 (and 5 % of what you have there) start being reported within 3 days, or 25 within one day.
+
+Except for the first case, these holds end 8 days after the last torrent was reported. If one ends early because the
+others work again, the waiting time of the remaining ones starts from the beginning.
 
 Torrents that were already reported when you turned the feature on do not count as "starting". If you know that the
-tracker really deleted them, **Release hold** puts them back in the normal checks; each still needs your approval. With
-only 2 torrents on a tracker there is no hold.
+tracker really deleted them, **Release hold** puts them back in the normal checks; each still needs your approval. 
+
+## When a tracker has problems
+
+During an outage a tracker often answers some torrents with "not found" and lets others time out. A single message
+proves nothing then. ArrJanitor therefore looks at all your torrents on a tracker together, and treats it as having
+problems when
+
+- several of them report an error other than "deleted", and together with the newly deleted ones they are at least 10 %
+  of what you have there;
+- fewer than four in five work, among at least 5; or
+- none of them works and at least one reports another error.
+
+Torrents that were already known to be deleted while the tracker was fine do not count against it.
+
+**Limit:** if fewer than about one in ten of your torrents on a tracker fail, ArrJanitor does not see that as a problem
+of the tracker. A torrent that is wrongly reported as deleted during such a mild outage can be offered after 48 hours.
+That is one reason why every removal needs your approval: if you know that a tracker has trouble, wait.
+
+As long as that lasts:
+
+- none of its torrents is offered for removal, whatever its message says;
+- **an approval you already gave is withdrawn**, also if the tracker breaks between your click and the removal:
+  ArrJanitor asks the client again right before it removes anything. The candidate says so. Approve again later if you
+  still want to;
+- the waiting time stands still. When the tracker works again, it **starts from the beginning** (3 scans and 48 hours)
+  for the torrents that are still reported as deleted.
+
+This hold cannot be released by hand; it ends when the tracker works again. The list of trackers shows for each one how
+many torrents work, report errors or are reported as deleted, and since when it is held. Activity records when a hold
+starts and ends. Other trackers are not affected.
+
+Messages ArrJanitor does not know count as errors here; if a tracker is held because of them, mark them.
 
 ## What happens to the files
 

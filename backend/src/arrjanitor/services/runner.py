@@ -586,6 +586,7 @@ _DECIDING_SETTINGS = (
     "clean_unregistered",
 )
 
+_TRACKER_HOLD_CODES = frozenset({c.ReasonCode.UNREGISTERED_TRACKER_HOLD, c.ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY})
 STILL_LISTED = "the client accepted the removal but still lists the torrent"
 _REMOVALS = (c.RuleAction.REMOVE_WITH_DATA, c.RuleAction.REMOVE_KEEP_DATA)
 
@@ -964,7 +965,7 @@ class RunManager:
         only: set[TorrentKey] | None = None,
     ) -> c.ScanSnapshot:
         """SPEC 5.7 U1: ``fetch_trackers`` for torrents whose listing had no tracker state. ``first``: read before the
-        others; ``only``: read exactly these again (before acting), whatever is known."""
+        others; ``only``: read these again (before acting), whatever is known, within the same budget."""
         batch = max(1, min(int(settings["file_fetch_batch_size"]), FILE_FETCH_BATCH_MAX))
         budget = batch * max(1, int(settings["file_fetch_max_batches"]))
         pause = max(0, int(settings["file_fetch_pause_ms"])) / 1000
@@ -980,7 +981,9 @@ class RunManager:
         for cs in snapshot.clients:
             fetch = getattr(adapters.get(cs.client_id), "fetch_trackers", None)
             if only is not None:
-                hashes = sorted(h for cid, h in only if cid == cs.client_id)
+                hashes = sorted(
+                    (h for cid, h in only if cid == cs.client_id), key=lambda h: ((cs.client_id, h) not in first, h)
+                )[: max(budget, sum(1 for cid, _ in first if cid == cs.client_id))]
             else:
                 hashes = sorted(
                     (t.hash for t in cs.torrents if t.tracker_status is None),
@@ -1023,8 +1026,10 @@ class RunManager:
         adapters: dict[int, DownloadClientAdapter],
         accepted: set[int],
         trackers: bool,
-    ) -> c.ScanSnapshot:
-        """SPEC 4.6 L4: list every client again until two consecutive lists hold the same hashes."""
+    ) -> tuple[c.ScanSnapshot, set[TorrentKey]]:
+        """SPEC 4.6 L4: list every client again until two consecutive lists hold the same hashes. Second value: the
+        torrents whose tracker state is still the scan's, because the listing does not carry it."""
+        carried: set[TorrentKey] = set()
         db.commit()  # no open transaction while waiting: the owner can still use the app
         failures = list(snapshot.failures)
         current = {cs.client_id: cs for cs in snapshot.clients}
@@ -1072,6 +1077,7 @@ class RunManager:
                     continue
                 fresh = _carry_over(dataclasses.replace(cs, fetched_at=self.clock(), torrents=tuple(torrents)), cs)
                 current[cs.client_id] = fresh
+                carried |= {(t.client_id, t.hash) for t in torrents if t.tracker_status is None}
                 if hashes(fresh) == hashes(cs):
                     settled[cs.client_id] = fresh
         for cid, cs in current.items():
@@ -1089,9 +1095,10 @@ class RunManager:
                     ),
                 )
         db.commit()
-        return dataclasses.replace(
+        snapshot = dataclasses.replace(
             snapshot, clients=tuple(current[cs.client_id] for cs in snapshot.clients), failures=tuple(failures)
         )
+        return snapshot, carried
 
     @staticmethod
     def _still_wanted(
@@ -1281,8 +1288,33 @@ class RunManager:
                 watches: dict[TorrentKey, unregistered.Watch] = {}
                 observations: list[TrackerObservation] = []
                 marks = unregistered.marks(db) if track else ()
+
+                def next_watches(snap: c.ScanSnapshot, seen: list[TrackerObservation]) -> dict:
+                    """SPEC 5.7 U4. The trackers are judged with the streaks as they were before this scan: they tell
+                    old news from new."""
+                    snap = dataclasses.replace(
+                        snap, unregistered=unregistered.engine_input(old, marks, settings, choices)
+                    )
+                    sick = {h.host for h in eng.tracker_health(seen, snap) if h.healthy is False}
+                    held = {h.host for h in eng.tracker_holds(snap, now)}
+                    early = {
+                        host
+                        for host, until in last_holds.items()
+                        if host not in held and host not in sick and (until is None or now < until)
+                    }
+                    return unregistered.advance(
+                        old,
+                        seen,
+                        read_before,
+                        now,
+                        unregistered.on_hosts(snap, sick) if sick else frozenset(),
+                        unregistered.on_hosts(snap, early) if early else frozenset(),
+                        min_scans=int(settings["unregistered_min_scans"]),
+                        min_age=timedelta(hours=int(settings["unregistered_min_hours"])),
+                    )
+
                 if track:
-                    old = unregistered.load(db)
+                    old, last_holds = unregistered.load(db), unregistered.held_until(db)
                     snapshot = self._read_trackers(
                         db, snapshot, adapters, settings, {k for k, w in old.items() if w.scans}
                     )
@@ -1295,7 +1327,7 @@ class RunManager:
                             )
                         )
                     }
-                    watches = unregistered.advance(old, observations, read_before, now)
+                    watches = next_watches(snapshot, observations)
                     snapshot = dataclasses.replace(
                         snapshot, unregistered=unregistered.engine_input(watches, marks, settings, choices)
                     )
@@ -1345,7 +1377,7 @@ class RunManager:
                 confirmed: dict[TorrentKey, bool | None] = {}
                 if plan.actions and not run.dry_run and not snapshot.failures:
                     # SPEC 7 "before acting": stable fresh lists, fresh file lists, fresh tracker states; decide again
-                    snapshot = self._relist(db, run_id, snapshot, adapters, accepted, track)
+                    snapshot, carried = self._relist(db, run_id, snapshot, adapters, accepted, track)
                     snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
                     snapshot = dataclasses.replace(
                         snapshot, vanished=client_lists.vanished(db, snapshot, accepted, now)
@@ -1359,6 +1391,7 @@ class RunManager:
                         )
                     ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                     verified: set[TorrentKey] = set()
+                    reread: set[TorrentKey] = set()  # tracker states read again
                     while (new := {a.key for a in plan.actions} - verified) and not snapshot.failures:
                         # a torrent that moves into the plan (another one dropped out of the cap) is verified as well
                         verified |= new
@@ -1369,7 +1402,17 @@ class RunManager:
                             if d.kind is c.CandidateKind.UNREGISTERED and d.assessment.key in verified
                         }
                         if again:
-                            snapshot = self._read_trackers(db, snapshot, adapters, settings, set(), only=again)
+                            # a removal needs the health of its trackers as it is now, not as the scan saw it
+                            hosts = {
+                                x
+                                for cs in snapshot.clients
+                                for t in cs.torrents
+                                if (t.client_id, t.hash) in again
+                                for x in unregistered.hosts_of(t)
+                            }
+                            wanted = (again | (carried & unregistered.on_hosts(snapshot, hosts))) - reread
+                            reread |= wanted
+                            snapshot = self._read_trackers(db, snapshot, adapters, settings, again, only=wanted)
                         ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                 failures = snapshot.failures
                 live = {k: a for k, a in adapters.items() if k in ok_clients}
@@ -1379,7 +1422,15 @@ class RunManager:
                     plan = self._still_wanted(db, plan, existing, settings)
                     db.commit()  # as above: removals are confirmed with pauses
                     results, confirmed = self._execute(plan, snapshot, live)
-                holds = eng.tracker_holds(snapshot, now) if track else []
+                holds, health = [], []
+                if track and not failures:  # what is stored and shown is the last word of this run
+                    observations = list(eng.classify_trackers(snapshot, marks))
+                    health = list(eng.tracker_health(observations, snapshot))
+                    watches = next_watches(snapshot, observations)
+                    snapshot = dataclasses.replace(
+                        snapshot, unregistered=unregistered.engine_input(watches, marks, settings, choices)
+                    )
+                    holds = list(eng.tracker_holds(snapshot, now))
             finally:
                 for adapter in adapters.values():
                     _close(adapter)
@@ -1413,9 +1464,12 @@ class RunManager:
                     held=len(h.keys),
                     since=h.since,
                     until=h.until,
+                    can_release=h.kind != "unhealthy",
                 )
                 for h in holds
             ]
+            if track and not failures:
+                unregistered.store_hosts(db, health, holds, now, run_id)
             self._persist_trackers(
                 db,
                 snapshot,
@@ -1777,17 +1831,22 @@ class RunManager:
                 ).model_dump(mode="json")
                 for m in a.media
             ]
-            withdrawn = bool(cand.shares_data_with_vanished) and d.status is c.DecisionStatus.WAITING
+            withdrawn = None  # why an approval ends without a more destructive action
+            if d.status is c.DecisionStatus.WAITING:
+                if cand.shares_data_with_vanished:
+                    withdrawn = "vanished_sharer"
+                elif unreg and {r.code for r in d.reasons} & _TRACKER_HOLD_CODES:
+                    withdrawn = "tracker_hold"
             if withdrawn and prev is CandidateStatus.APPROVED:
                 cand.approval_revoked = {
                     "at": now.isoformat(),
                     "from_action": approved_action.get(key),
                     "to_action": None,
-                    "cause": "vanished_sharer",
+                    "cause": withdrawn,
                 }
-            if withdrawn and (cand.approval_revoked or {}).get("cause") == "vanished_sharer":
+            if withdrawn and (cand.approval_revoked or {}).get("cause") == withdrawn:
                 for r in reasons:
-                    if r["code"] == c.ReasonCode.VANISHED_SHARER.value:
+                    if r["code"] == c.ReasonCode.VANISHED_SHARER.value or r["code"] in _TRACKER_HOLD_CODES:
                         r["message"] = (
                             r["message"].rstrip(".") + ". Your approval was withdrawn; approve again after that."
                         )

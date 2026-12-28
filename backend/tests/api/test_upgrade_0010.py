@@ -59,7 +59,7 @@ def test_0009_with_data_migrates(env: EnvConfig) -> None:
         None,
         None,
     )
-    for table in ("vanished_torrent", "unregistered_watch", "tracker_message_mark"):
+    for table in ("vanished_torrent", "unregistered_watch", "tracker_message_mark", "tracker_host_state"):
         assert con.execute(f"select count(*) from {table}").fetchone() == (0,)  # noqa: S608
     con.close()
 

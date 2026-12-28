@@ -97,7 +97,7 @@ class TrackerObservation:
 @dataclass(frozen=True, slots=True)
 class TrackerHealth:
     """Output of tracker_health(): one per tracker host over all clients read, sorted by host (SPEC 5.7 U5b). Every
-    torrent of the host is in exactly one of the five counts."""
+    torrent of the host is in exactly one of the four counts."""
 
     host: str
     working: int  # announce worked, or the client says that no tracker reports an error (``tracker_status`` ())

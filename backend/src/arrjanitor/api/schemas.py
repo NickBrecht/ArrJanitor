@@ -514,12 +514,15 @@ class TrackerHoldOut(Model):
     """SPEC 5.7 U5: a tracker whose unregistered torrents are held back because too many of them turned up at once."""
 
     tracker_host: str
-    kind: str  # "share" (most of the tracker's torrents) | "burst" (many started together)
+    # "unhealthy" (the tracker has problems, U5b) | "share" (most of the tracker's torrents) | "burst" (many started
+    # together)
+    kind: str
     unregistered: int
     total: int
     held: int  # torrents held back now (without the ones the owner released)
     since: datetime
-    until: datetime | None  # when a burst hold ends by itself; null for a share hold
+    until: datetime | None  # when a burst hold ends by itself; null for the others
+    can_release: bool = True  # false for "unhealthy": it ends when the tracker works again
 
 
 class RunStats(Model):
@@ -675,7 +678,8 @@ class ApprovalRevokedOut(Model):
     from_action: RuleAction | None  # action the owner had approved
     to_action: RuleAction | None  # more destructive action it would now take; null for "vanished_sharer"
     # "more_destructive" | "vanished_sharer" (a torrent with the same data left the client's list, SPEC 6.4c) |
-    # "other_kind" (it was approved as superseded and is now unregistered, or the other way round)
+    # "other_kind" (it was approved as superseded and is now unregistered, or the other way round) |
+    # "tracker_hold" (its tracker has problems or reported too many torrents at once, SPEC 5.7 U5b)
     cause: str = "more_destructive"
 
 
@@ -911,6 +915,23 @@ class MessageMarkOut(Model):
     created_at: datetime
 
 
+class TrackerHealthOut(Model):
+    """SPEC 5.7 U5b: one tracker in the last evaluated scan. Every torrent is in exactly one of the four counts."""
+
+    tracker_host: str
+    torrents: int
+    working: int
+    problems: int  # tracker problems and messages that are not known
+    unregistered: int
+    silent: int  # no answer yet, or not read
+    healthy: bool | None  # null: nothing is known
+    hold: str | None  # "unhealthy" | "share" | "burst"; null when nothing is held back
+    held: int  # unregistered torrents held back now
+    since: datetime | None  # when this hold started
+    until: datetime | None  # when a burst hold ends by itself
+    can_release: bool
+
+
 class TrackerHoldReleaseIn(Model):
     tracker_host: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=255)]
 
@@ -927,6 +948,8 @@ class AuditEvent(StrEnum):
     USER_DECISION = "user_decision"  # approve/skip/exclude/reset; details {verb}
     CONFIG_CHANGED = "config_changed"  # details {entity, id, fields:[names]} - never values of secrets
     GROUP_ABORTED = "group_aborted"  # a data group stopped after a member failed; details {group, cause, members}
+    TRACKER_HOLD_STARTED = "tracker_hold_started"  # SPEC 5.7 U5b; details {tracker_host, kind, held, counts}
+    TRACKER_HOLD_ENDED = "tracker_hold_ended"  # same details, as of the scan that ended it
     REMOVAL_CONFIRMED = "removal_confirmed"  # a later scan settled an unconfirmed removal; result ok | failed
     CLIENT_LIST_HELD = "client_list_held"  # SPEC 4.6: a list was not trusted; details {reason, known, listed, missing}
     CLIENT_LIST_ACCEPTED = "client_list_accepted"  # the owner accepted the new count; same details

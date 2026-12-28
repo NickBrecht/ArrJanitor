@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -15,9 +16,11 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from arrjanitor.contracts import models as c
-from arrjanitor.contracts.engine import TorrentKey, TrackerObservation
+from arrjanitor.contracts.engine import TorrentKey, TrackerHealth, TrackerHold, TrackerObservation
 from arrjanitor.contracts.tracker_messages import tracker_message_key
 from arrjanitor.db import models
+
+from .audit import audit
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class Watch:
     scans: int = 0
     baseline: bool = False
     guard_released: bool = False
+    paused: bool = False
     known_before: bool = False
     message_key: str | None = None
     message_since: datetime | None = None
@@ -62,8 +66,20 @@ def _shown(o: TrackerObservation) -> str | None:
     return "\n".join(keys) or None
 
 
-def step(old: Watch | None, o: TrackerObservation, now: datetime, *, read_before: bool) -> Watch | None:
-    """U4 for one torrent. ``read_before``: its trackers had said something in an earlier run."""
+def step(
+    old: Watch | None,
+    o: TrackerObservation,
+    now: datetime,
+    *,
+    read_before: bool,
+    sick: bool = False,
+    settled: bool = False,
+    again: bool = False,
+) -> Watch | None:
+    """U4 for one torrent. ``read_before``: its trackers had said something in an earlier run. ``sick``: one of its
+    trackers has problems (U5b), so what it says does not count: the streak stands still and starts again afterwards.
+    ``settled``: the streak was long enough before the problems began; it stays old news (baseline), so it does not
+    count against the tracker. ``again``: a hold of its tracker ended early (U5), so the streak starts again."""
     if o.overall is c.TrackerClass.NOT_OBSERVED:
         return old
     if o.overall is c.TrackerClass.OK:
@@ -71,47 +87,147 @@ def step(old: Watch | None, o: TrackerObservation, now: datetime, *, read_before
     old = old or Watch()
     text = _shown(o)
     unregistered = o.overall is c.TrackerClass.UNREGISTERED
+    # the first scan after the problems, or after a hold that ended because the others came back: count from here
+    restart = not sick and (old.paused or (again and not old.guard_released))
     fresh_baseline = not read_before or old.known_before
     if text is None:
         said = {"message_key": None, "message_since": None, "message_scans": 0, "message_baseline": False}
     elif text == old.message_key:
         said = {
             "message_key": text,
-            "message_since": old.message_since,
-            "message_scans": old.message_scans + 1,
+            "message_since": now if restart else old.message_since,
+            "message_scans": 1 if restart else old.message_scans + (not sick),
             "message_baseline": old.message_baseline,
         }
     else:
-        said = {
-            "message_key": text,
-            "message_since": now,
-            "message_scans": 1,
-            "message_baseline": fresh_baseline,
-        }
+        said = {"message_key": text, "message_since": now, "message_scans": 1, "message_baseline": fresh_baseline}
     if not unregistered:
         if text is None and not old.known_before:
             return None
-        return Watch(known_before=old.known_before, **said)
+        return Watch(known_before=old.known_before, paused=sick, **said)
     if old.scans > 0:  # the streak goes on, whatever the wording
-        return Watch(old.since, old.scans + 1, old.baseline, old.guard_released, True, **said)
+        return Watch(
+            since=now if restart else old.since,
+            scans=1 if restart else old.scans + (not sick),
+            baseline=old.baseline or (sick and settled),
+            guard_released=old.guard_released and not (sick or restart),
+            paused=sick,
+            known_before=True,
+            **said,
+        )
     # a new streak, or a message shown for some time that the owner has marked since: then it counts from its start
     return Watch(
-        said["message_since"] or now, max(1, said["message_scans"]), bool(said["message_baseline"]), False, True, **said
+        since=said["message_since"] or now,
+        scans=max(1, said["message_scans"]),
+        baseline=bool(said["message_baseline"]),
+        paused=sick,
+        known_before=True,
+        **said,
     )
 
 
 def advance(
     old: Mapping[TorrentKey, Watch],
     observations: Iterable[TrackerObservation],
-    read_before: set[TorrentKey],
+    read_before: AbstractSet[TorrentKey],
     now: datetime,
+    sick: AbstractSet[TorrentKey] = frozenset(),
+    again: AbstractSet[TorrentKey] = frozenset(),
+    *,
+    min_scans: int = 0,
+    min_age: timedelta = timedelta(0),
 ) -> dict[TorrentKey, Watch]:
+    def settled(w: Watch | None) -> bool:
+        return (
+            w is not None and not w.paused and w.since is not None and w.scans >= min_scans and now - w.since >= min_age
+        )
+
     out: dict[TorrentKey, Watch] = {}
     for o in observations:
-        w = step(old.get(o.key), o, now, read_before=o.key in read_before)
+        w = step(
+            old.get(o.key),
+            o,
+            now,
+            read_before=o.key in read_before,
+            sick=o.key in sick,
+            settled=settled(old.get(o.key)),
+            again=o.key in again,
+        )
         if w is not None:
             out[o.key] = w
     return out
+
+
+def held_until(db: Session) -> dict[str, datetime | None]:
+    """Hosts with a share or burst hold in the last evaluated run, and when it would have ended by itself."""
+    rows = db.scalars(select(models.TrackerHostState).where(models.TrackerHostState.hold.in_(("share", "burst"))))
+    return {r.tracker_host: r.hold_until for r in rows}
+
+
+def hosts_of(t: c.TorrentInfo) -> set[str]:
+    return set(c.tracker_hosts(t.trackers)) | {s.host for s in t.tracker_status or () if s.host}
+
+
+def on_hosts(snapshot: c.ScanSnapshot, hosts: AbstractSet[str]) -> set[TorrentKey]:
+    return {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents if hosts_of(t) & hosts}
+
+
+def store_hosts(
+    db: Session, health: Iterable[TrackerHealth], holds: Iterable[TrackerHold], now: datetime, run_id: int
+) -> None:
+    """U5b: what the owner sees per tracker, and one audit entry when a hold starts, ends or changes its kind."""
+    rows = {r.tracker_host: r for r in db.scalars(select(models.TrackerHostState))}
+    held = {h.host: h for h in holds}
+    seen: set[str] = set()
+
+    def note(event: str, row: models.TrackerHostState, kind: str, n: int) -> None:
+        counts = {k: getattr(row, k) for k in ("working", "problems", "unregistered", "silent")}
+        what = {
+            "unhealthy": "the tracker has problems",
+            "share": "most of its torrents are reported as deleted",
+            "burst": "many of its torrents were reported as deleted at once",
+        }.get(kind, kind)
+        text = f"{n} torrent(s) held back, {what}" if event == "tracker_hold_started" else f"hold ended ({what})"
+        audit(
+            db,
+            actor="system",
+            event=event,
+            result="ok",
+            run_id=run_id,
+            message=f"{row.tracker_host}: {text}",
+            details={
+                "tracker_host": row.tracker_host,
+                "kind": kind,
+                "held": n,
+                "torrents": sum(counts.values()),
+                **counts,
+            },
+            commit=False,
+        )
+
+    for h in health:
+        seen.add(h.host)
+        row = rows.get(h.host)
+        if row is None:
+            row = models.TrackerHostState(tracker_host=h.host, held=0)
+            db.add(row)
+        row.working, row.problems, row.unregistered, row.silent = h.working, h.problems, h.unregistered, h.silent
+        row.healthy = h.healthy
+        hold = held.get(h.host)
+        kind = hold.kind if hold is not None and hold.keys else None
+        n = len(hold.keys) if hold is not None else 0
+        if kind != row.hold:
+            if row.hold is not None:
+                note("tracker_hold_ended", row, row.hold, row.held)
+            if kind is not None:
+                note("tracker_hold_started", row, kind, n)
+            row.hold, row.hold_since = kind, now if kind is not None else None
+        row.held, row.hold_until = n, hold.until if hold is not None and kind is not None else None
+    for host, row in rows.items():
+        if host not in seen:  # no torrent of this tracker is left
+            if row.hold is not None:
+                note("tracker_hold_ended", row, row.hold, row.held)
+            db.delete(row)
 
 
 def store(db: Session, new: Mapping[TorrentKey, Watch], read_clients: set[int]) -> None:
@@ -142,7 +258,7 @@ def engine_input(
         min_age=timedelta(hours=int(settings["unregistered_min_hours"])),
         marks=marks_,
         watches={
-            k: c.TrackerWatch(w.since, w.scans, w.baseline, w.guard_released)
+            k: c.TrackerWatch(w.since, w.scans, w.baseline, w.guard_released, w.paused)
             for k, w in watches.items()
             if w.scans > 0 and w.since is not None
         },
@@ -168,6 +284,7 @@ def status_json(o: TrackerObservation) -> list[dict[str, Any]]:
 def clear(db: Session) -> None:
     """The setting was turned off: keep nothing about trackers except the owner's marks. The caller commits."""
     db.execute(delete(models.UnregisteredWatch))
+    db.execute(delete(models.TrackerHostState))
     db.execute(update(models.Torrent).values(tracker_status=[], tracker_count=None, trackers_read_at=None))
 
 

@@ -121,6 +121,9 @@ The client listed far fewer torrents than before, or none. That usually means it
 **Can it remove torrents that the tracker has deleted?**
 Yes, from 2.0.0-rc.5, if you turn it on, and only with your approval: [Unregistered torrents](unregistered.md).
 
+**A tracker was down for a day. Will its torrents be removed?**
+No. See [When a tracker has problems](unregistered.md#when-a-tracker-has-problems).
+
 **Is it safe to expose to the internet?**
 No. Use a VPN, or a reverse proxy with its own authentication plus `ARRJANITOR_SECURE_COOKIES=true`. The
 app holds API keys for all your *arr apps. See the [security review](../security/threat-model.md).

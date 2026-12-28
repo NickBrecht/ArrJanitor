@@ -66,6 +66,7 @@ from ..schemas import (
     SortOrder,
     SourceHealth,
     TorrentOut,
+    TrackerHealthOut,
     TrackerHoldReleaseIn,
     TrackerHoldReleaseOut,
     TrackerMessageOut,
@@ -659,6 +660,30 @@ def list_tracker_messages(request: Request, _: Auth, db: Db) -> list[TrackerMess
     return sorted(out, key=lambda m: (m.tracker_class is not unknown, -m.torrents, m.message_key, m.tracker_host or ""))
 
 
+@unregistered.get("/trackers", response_model=list[TrackerHealthOut], summary="Every tracker in the last scan")
+def list_trackers(_: Auth, db: Db) -> list[TrackerHealthOut]:
+    """How each tracker answered, and whether its unregistered torrents are held back. Held ones first."""
+    rows = db.scalars(select(models.TrackerHostState))
+    out = [
+        TrackerHealthOut(
+            tracker_host=r.tracker_host,
+            torrents=r.working + r.problems + r.unregistered + r.silent,
+            working=r.working,
+            problems=r.problems,
+            unregistered=r.unregistered,
+            silent=r.silent,
+            healthy=r.healthy,
+            hold=r.hold,
+            held=r.held,
+            since=r.hold_since,
+            until=r.hold_until,
+            can_release=r.hold is not None and r.hold != "unhealthy",
+        )
+        for r in rows
+    ]
+    return sorted(out, key=lambda t: (t.hold is None, t.healthy is not False, -t.torrents, t.tracker_host))
+
+
 def _mark_out(m: models.TrackerMessageMark) -> MessageMarkOut:
     return MessageMarkOut(
         id=m.id,
@@ -742,6 +767,9 @@ def delete_message_mark(mark_id: int, p: Auth, db: Db) -> None:
 def release_tracker_hold(body: TrackerHoldReleaseIn, p: Auth, db: Db) -> TrackerHoldReleaseOut:
     """404 when the tracker is not held. Takes effect with the next scan; every torrent still needs its approval."""
     host = body.tracker_host.rstrip(".")
+    state = db.get(models.TrackerHostState, host)
+    if state is not None and state.hold == "unhealthy":
+        raise conflict("this tracker has problems; its torrents are looked at again when it works")
     code = ReasonCode.UNREGISTERED_TRACKER_HOLD.value
     n = 0
     stmt = (

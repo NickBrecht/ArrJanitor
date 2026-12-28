@@ -43,6 +43,7 @@ def upgrade() -> None:
         sa.Column("scans", sa.Integer(), nullable=False),
         sa.Column("baseline", sa.Boolean(), nullable=False),
         sa.Column("guard_released", sa.Boolean(), nullable=False),
+        sa.Column("paused", sa.Boolean(), nullable=False),
         sa.Column("known_before", sa.Boolean(), nullable=False),
         sa.Column("message_key", sa.Text(), nullable=True),
         sa.Column("message_since", UTCDateTime(), nullable=True),
@@ -50,6 +51,20 @@ def upgrade() -> None:
         sa.Column("message_baseline", sa.Boolean(), nullable=False),
         sa.ForeignKeyConstraint(["client_id"], ["download_client.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("client_id", "hash"),
+    )
+    op.create_table(
+        "tracker_host_state",
+        sa.Column("tracker_host", sa.String(length=255), nullable=False),
+        sa.Column("working", sa.Integer(), nullable=False),
+        sa.Column("problems", sa.Integer(), nullable=False),
+        sa.Column("unregistered", sa.Integer(), nullable=False),
+        sa.Column("silent", sa.Integer(), nullable=False),
+        sa.Column("healthy", sa.Boolean(), nullable=True),
+        sa.Column("hold", sa.String(length=16), nullable=True),
+        sa.Column("held", sa.Integer(), nullable=False),
+        sa.Column("hold_since", UTCDateTime(), nullable=True),
+        sa.Column("hold_until", UTCDateTime(), nullable=True),
+        sa.PrimaryKeyConstraint("tracker_host"),
     )
     op.create_table(
         "tracker_message_mark",

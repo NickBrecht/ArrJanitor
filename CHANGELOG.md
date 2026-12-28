@@ -27,9 +27,10 @@ These are true for the current release (2.0.0-rc.5). The FAQ explains each of th
 - **Data kept for a cross-seed is not cleaned up later.** When the last torrent that shared it goes without deleting it,
   the files stay on disk and no torrent refers to them.
 - **Unregistered torrents are recognised by the tracker's free text.** Messages ArrJanitor does not know are listed for
-  you to judge. Deluge shows the answer of one tracker only, so torrents with several trackers wait there. On a tracker
-  with only 2 torrents, an outage that reports both as deleted is not recognised as one. Nothing of this kind is
-  removed without your approval.
+  you to judge. Deluge shows the answer of one tracker only, so torrents with several trackers wait there. With 10
+  torrents or fewer on a tracker there is little to compare an answer with; a deleted one waits 8 days there instead of
+  48 hours, and a longer outage is not recognised as one. Neither is a mild outage in which fewer than about 10 % of a
+  tracker's torrents fail. Nothing of this kind is removed without your approval.
 - **A client's first torrent list has nothing to compare with.** Make sure the client has finished starting before you
   add it. Sonarr, Radarr and Plex are read once per scan and not again right before a removal.
 - **Torrents without any tracker are never removed automatically.** Remove them by hand or exclude them.
@@ -62,13 +63,14 @@ Database migration 0010 runs at the first start, after a verified backup.
 ### Added
 
 - **Unregistered torrents** (off by default: *Rules > Find torrents that their tracker has deleted*). Torrents that the
-  tracker says it deleted become candidates of their own kind. Every one needs your approval, in automatic mode too;
-  you can approve a selection, and see before you confirm how many keep their data and how many do not. Seed time,
-  ratio and grace do not apply, because the tracker no longer has the torrent. The message must be there in at least 3
-  scans and for 48 hours, and if many torrents of one tracker are reported at once they are held back, because that
-  usually is a fault of the tracker. Tracker messages ArrJanitor does not know are listed, and you can mark them as
-  *means removed* or *ignore*. Addresses, passkeys and IP addresses are cut out of messages before they are stored.
-  See [Unregistered torrents](docs/user/unregistered.md).
+  tracker says it deleted become candidates of their own kind. Every one needs your approval, in automatic mode too; you
+  can approve a selection, and see before you confirm how many keep their data and how many do not. Seed time, ratio and
+  grace do not apply, because the tracker no longer has the torrent. The message must be there in at least 3 scans and
+  for 48 hours, and if many torrents of one tracker are reported at once they are held back. While a tracker has
+  problems (part of its torrents time out or report errors) none of its torrents is offered, an approval already given
+  is withdrawn, and the waiting time starts again when it works. How every tracker answered is shown. Tracker messages
+  ArrJanitor does not know are listed, and you can mark them as *means removed* or *ignore*. Addresses, passkeys and IP
+  addresses are cut out of messages before they are stored. See [Unregistered torrents](docs/user/unregistered.md).
 - **One sentence per candidate** says what happened and what it waits for, with the real values; the same text in the
   UI and the API (`summary`).
 - A note when the client's seeding clock seems to have started over. It never changes a decision.

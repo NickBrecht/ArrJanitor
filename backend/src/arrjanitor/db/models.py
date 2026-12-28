@@ -244,11 +244,28 @@ class UnregisteredWatch(Base):
     scans: Mapped[int] = mapped_column(Integer, default=0)
     baseline: Mapped[bool] = mapped_column(Boolean, default=False)
     guard_released: Mapped[bool] = mapped_column(Boolean, default=False)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)  # U5b: the tracker has problems
     known_before: Mapped[bool] = mapped_column(Boolean, default=False)  # was unregistered, no OK reading since
     message_key: Mapped[str | None] = mapped_column(Text)  # error message shown now
     message_since: Mapped[datetime | None]
     message_scans: Mapped[int] = mapped_column(Integer, default=0)
     message_baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TrackerHostState(Base):
+    """SPEC 5.7 U5b: one tracker host in the last evaluated run (0010); empty while the setting is off."""
+
+    __tablename__ = "tracker_host_state"
+    tracker_host: Mapped[str] = mapped_column(String(255), primary_key=True)
+    working: Mapped[int] = mapped_column(Integer)
+    problems: Mapped[int] = mapped_column(Integer)
+    unregistered: Mapped[int] = mapped_column(Integer)
+    silent: Mapped[int] = mapped_column(Integer)
+    healthy: Mapped[bool | None] = mapped_column(Boolean)
+    hold: Mapped[str | None] = mapped_column(String(16))  # TrackerHold.kind
+    held: Mapped[int] = mapped_column(Integer, default=0)
+    hold_since: Mapped[datetime | None]  # first run of this hold
+    hold_until: Mapped[datetime | None]
 
 
 class TrackerMessageMark(Base):

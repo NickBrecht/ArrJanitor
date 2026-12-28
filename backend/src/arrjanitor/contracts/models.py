@@ -566,7 +566,7 @@ class VanishedTorrent:
 
     torrent: TorrentInfo
     last_seen_at: datetime
-    hold_until: datetime  # last_seen_at + VANISHED_HOLD
+    hold_until: datetime  # first run without it + VANISHED_HOLD (not from last_seen_at: scans can be days apart)
 
 
 VANISHED_HOLD = timedelta(hours=24)

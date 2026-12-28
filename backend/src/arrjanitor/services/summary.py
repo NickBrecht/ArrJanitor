@@ -90,14 +90,18 @@ def _waits(c: CandidateOut) -> str:
         return text
     u = c.unregistered
     if c.kind is CandidateKind.UNREGISTERED and u is not None:
+        withdrawn = c.approval_revoked is not None and c.approval_revoked.cause == "tracker_hold"
+        end = "; your approval was withdrawn, approve again after that" if withdrawn else ""
+        if ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY in codes:
+            return f"waits, because this tracker has problems; the waiting time starts again when it works{end}"
+        if ReasonCode.UNREGISTERED_TRACKER_HOLD in codes:
+            return f"held back, because many torrents of this tracker were reported at once{end}"
         if ReasonCode.UNREGISTERED_NOT_CONFIRMED in codes:
             return "waits, because the client shows no answer from the tracker right now"
         if ReasonCode.UNREGISTERED_OTHER_TRACKERS in codes:
             return "waits, because the client does not show what its other trackers say"
         if ReasonCode.UNREGISTERED_NOT_PERSISTENT in codes:
             return f"waits until it has been seen in {u.required_scans} scans and until {day(u.confirmed_from)}"
-        if ReasonCode.UNREGISTERED_TRACKER_HOLD in codes:
-            return "held back, because many torrents of this tracker were reported at once"
     needs = []
     if ReasonCode.SEED_TIME_NOT_MET in codes:
         needs.append("more seeding time")
