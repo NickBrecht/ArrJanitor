@@ -402,7 +402,9 @@ with open(f, "r+b") as h: h.seek(2 * 4096); h.write(os.urandom(4 * 4096))' >/dev
 		token="$(docker exec "$P" cat /config/setup-token)"
 		curl -s -c "$JAR" -X POST "$BASE/auth/setup" -H 'content-type: application/json' \
 			-d "{\"username\":\"owner\",\"password\":\"$PW\",\"setup_token\":\"$token\"}" | grep -q csrf_token || fail "$c: setup"
-		for k in 1 2; do docker restart "$P" >/dev/null && [ "$(outcome)" = healthy ] || fail "$c: restart $k"; done
+		for k in 1 2; do
+			if ! { docker restart "$P" >/dev/null && [ "$(outcome)" = healthy ]; }; then fail "$c: restart $k"; fi
+		done
 		no_restore "$c" || true
 		docker stop "$P" >/dev/null
 		f="$(files "$V")"

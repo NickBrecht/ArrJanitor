@@ -38,6 +38,21 @@ AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```
 
+## Lint exactly like CI
+
+```bash
+docker/dev/ci-lint.sh    # the packaging job's lint steps, same commands, same tool versions
+```
+
+The workflow runs `shellcheck docker/entrypoint.sh docker/smoke-test.sh docker/dev/*.sh` with the
+shellcheck **preinstalled on ubuntu-24.04 runners, 0.9.0**, at default severity, so info-level
+findings fail the job. Newer shellcheck reports less: 0.12.0 does not flag SC2015
+(`A && B || C`) when C is a function call, which let one through to CI in rc.4. So `ci-lint.sh`
+uses `~/.local/share/arrjanitor-toolchain/qa-bin/shellcheck-0.9.0` (official static release,
+tarball sha256 `700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f`) and refuses to run
+with any other version. hadolint must be 2.17.0, as pinned in the workflow. If the runner image or the
+workflow changes a version, change it here too.
+
 Run the image locally (loopback only):
 
 ```bash
