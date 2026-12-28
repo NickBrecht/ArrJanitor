@@ -8,7 +8,7 @@ Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`). The
 equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/SPEC.md](docs/SPEC.md) section 8
 ("API stability"), and the database migration policy is in section 3.
 
-## Known limits
+### Known limits
 
 These are true for the current release (2.0.0-rc.4). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).

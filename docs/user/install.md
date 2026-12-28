@@ -2,10 +2,18 @@
 
 ArrJanitor is a single container: one HTTP port (**8484**), with all state in **`/config`**.
 
-> Images are published to `ghcr.io/nickbrecht/arrjanitor` (amd64 and arm64) when a release is tagged; the tags
-> match the version, for example `2.0.0-rc.4`, and `latest` is only given to final releases. If the tag you want is
-> not there, build the image yourself (see [Building the image yourself](#building-the-image-yourself)) and use
-> your local tag in place of the ghcr.io name.
+## Image tags
+
+The image is `ghcr.io/nickbrecht/arrjanitor` (linux/amd64 and linux/arm64; arm64 is built but not yet run-tested).
+
+| Tag | Follows | Use it when |
+|---|---|---|
+| `rc` | the newest release candidate, and later every final release | you want each new release candidate (the Unraid template uses this) |
+| `2.0.0-rc.4` | exactly this version, never moves | you want to choose when to upgrade |
+| `latest` | final releases only | from 2.0.0 on; no final release exists yet |
+
+Before upgrading, read the release notes in the [CHANGELOG](../../CHANGELOG.md) and [Upgrading](upgrading.md).
+You can also [build the image yourself](#building-the-image-yourself).
 
 ## Container settings
 
@@ -28,7 +36,8 @@ The image has a `HEALTHCHECK` on `/api/v1/health`. `docker ps` shows `healthy` w
 
 ## Unraid
 
-The template is `unraid/arrjanitor.xml`. Until ArrJanitor is listed in Community Applications:
+The template is `unraid/arrjanitor.xml`; it uses the tag `:rc` (details: [Unraid template](unraid.md)). Until
+ArrJanitor is listed in Community Applications:
 
 1. Copy the file to the flash drive: `/boot/config/plugins/dockerMan/templates-user/my-ArrJanitor.xml`.
 2. **Docker** tab > **Add Container** > pick **ArrJanitor** from the *Template* list.
@@ -55,15 +64,17 @@ docker run -d --name arrjanitor \
   -e PUID=1000 -e PGID=1000 -e TZ=Europe/London \
   --security-opt no-new-privileges \
   --restart unless-stopped \
-  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4
+  ghcr.io/nickbrecht/arrjanitor:rc
 ```
+
+To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4`.
 
 Compose:
 
 ```yaml
 services:
   arrjanitor:
-    image: ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4
+    image: ghcr.io/nickbrecht/arrjanitor:rc      # or pin :2.0.0-rc.4
     container_name: arrjanitor
     ports:
       - "8484:8484"            # use "127.0.0.1:8484:8484" if only a local reverse proxy should reach it

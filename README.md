@@ -56,15 +56,17 @@ docker run -d --name arrjanitor \
   -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=Etc/UTC \
   --security-opt no-new-privileges \
   --restart unless-stopped \
-  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4
+  ghcr.io/nickbrecht/arrjanitor:rc
 ```
 
-Release candidates are never tagged `latest`, so use the version tag. If you open the UI by host name or through a
-reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address always works. For Compose,
-reverse proxies and building the image yourself, see [Install](docs/user/install.md).
+`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.0.0-rc.4`
+instead. Release candidates are never tagged `latest`; see [image tags](docs/user/install.md#image-tags). If you open
+the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
+always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
 
-**Unraid:** use the template [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml). See
-[Install: Unraid](docs/user/install.md#unraid).
+**Unraid:** use the template [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml). It follows `:rc` and is marked Beta
+while ArrJanitor is a release candidate. See [Install: Unraid](docs/user/install.md#unraid) and
+[Unraid template](docs/user/unraid.md).
 
 ### First run in five lines
 
