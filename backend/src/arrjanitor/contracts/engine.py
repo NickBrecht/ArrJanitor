@@ -95,15 +95,32 @@ class TrackerObservation:
 
 
 @dataclass(frozen=True, slots=True)
+class TrackerHealth:
+    """Output of tracker_health(): one per tracker host over all clients read, sorted by host (SPEC 5.7 U5b). Every
+    torrent of the host is in exactly one of the five counts."""
+
+    host: str
+    working: int  # announce worked, or the client says that no tracker reports an error (``tracker_status`` ())
+    problems: int  # TRACKER_PROBLEM and UNKNOWN_ERROR
+    unregistered: int
+    silent: int  # BLANK entries and NOT_OBSERVED: says nothing either way
+    healthy: bool | None  # None: nothing is known (every torrent is silent)
+
+    @property
+    def torrents(self) -> int:
+        return self.working + self.problems + self.unregistered + self.silent
+
+
+@dataclass(frozen=True, slots=True)
 class TrackerHold:
     """Output of tracker_holds(): one per held tracker host, sorted by host (SPEC 5.7 U5)."""
 
     host: str
-    kind: str  # "share" (most of the tracker's torrents) | "burst" (many started together)
+    kind: str  # "unhealthy" (U5b) | "share" (most of the tracker's torrents) | "burst" (many started together)
     unregistered: int  # torrents of this host that are unregistered now
     total: int  # torrents of this host in all clients read
     since: datetime  # newest streak start among the held torrents
-    until: datetime | None  # end of a burst hold; None for a share hold (it lasts as long as the share)
+    until: datetime | None  # end of a burst hold; None for the others (they last as long as their cause)
     keys: tuple[TorrentKey, ...]  # held torrents (released ones are not listed), sorted
 
 
@@ -289,6 +306,12 @@ class EngineProtocol(Protocol):
         updates the streaks (U4) with the result."""
         ...
 
+    def tracker_health(self, observations: Sequence[TrackerObservation], snapshot: ScanSnapshot) -> list[TrackerHealth]:
+        """U5b, from the output of classify_trackers() on the same snapshot; needs no watches. The runner uses it to
+        pause streaks (U4) and to show it; evaluate() and tracker_holds() use the same function on their snapshot, so
+        the verdict before acting is made from the fresh lists."""
+        ...
+
     def tracker_holds(self, snapshot: ScanSnapshot, now: datetime) -> list[TrackerHold]:
         """Outage guard (U5) from ``snapshot.unregistered.watches``; evaluate() uses the same function."""
         ...
@@ -312,6 +335,7 @@ __all__ = [
     "Reason",
     "TorrentAssessment",
     "TorrentKey",
+    "TrackerHealth",
     "TrackerHold",
     "TrackerObservation",
     "UNREGISTERED_CHECK",

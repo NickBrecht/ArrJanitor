@@ -158,7 +158,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `cross_seed_link` | cross-seed -> parent links (5.6 X6, migration 0007) | PK (`child_client_id`, `child_hash`, `parent_client_id`, `parent_hash`); `parent_name`, `parent_size`, `parent_files` / `parent_file_sizes` JSON, `parent_instance_ids` / `parent_media` JSON, `parent_superseded`, `parent_superseded_at`, `parent_last_seen_at`, `created_at`, `updated_at`; child/parent client FKs cascade |
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
-| rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3). Additive only |
+| rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -743,12 +743,46 @@ client answers the same.
 
 A tracker that lost its database, or answers "unregistered" by mistake, looks exactly like this. The owner can release a
 host (`POST /unregistered/holds/release`, audited as `config_changed`): it marks the currently held torrents
-(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held, and neither are 2 of 2
-(known limit: with so few torrents an outage and a deletion look the same; every removal still needs its approval).
-Ordinary first use must not trip it; permanent test, with invented hosts: A 660 torrents with 8 unregistered; B 660 with
-23 + 5 + 2 of three wordings, two of them marked `removed` at the same moment; C 113 with 1; D 250 with 1; E 1,825 with
-1: none held, neither when the setting is turned on, nor after the marks, nor after a client restart. Held hosts:
-`RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
+(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held, and needs nothing to
+be held against; 2 of 2 are held (U5b). Ordinary first use must not trip it; permanent test, with invented hosts: A 660
+torrents with 8 unregistered; B 660 with 23 + 5 + 2 of three wordings, two of them marked `removed` at the same moment;
+C 113 with 1; D 250 with 1; E 1,825 with 1: none held, neither when the setting is turned on, nor after the marks, nor
+after a client restart. Held hosts: `RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
+
+**U5b A tracker with problems** (`tracker_health`, rc.5, owner request). During an outage a tracker answers some
+announces with "torrent not found" and lets others time out, so single messages prove nothing. Per host, over all
+clients read, each torrent is *working* (OK, or an empty state: the client says that no tracker reports an error), a
+*problem* (TRACKER_PROBLEM or UNKNOWN_ERROR), *unregistered*, or *silent* (blank, not observed). A host with nothing but
+silent torrents is unknown (`healthy` None). Otherwise it is **unhealthy** when any of these holds:
+- at least 3 problems, and they are at least 10 % of its torrents;
+- problems and unregistered together are at least 3 and at least half of its torrents, with at least 1 problem;
+- it has 2 or more torrents, none works, and not all of them are unregistered. A working torrent is the positive
+  evidence that the tracker answers properly. If all are unregistered, U5 *share* applies, from 2 torrents on when none
+  works.
+
+A host with a single torrent has nothing to compare with and is judged by its message alone (known limit). Every
+unregistered torrent of an unhealthy host waits with `UNREGISTERED_TRACKER_UNHEALTHY` ("<host> has problems: 100 of 660
+torrents report errors"); the hold has kind `unhealthy`, takes precedence over share and burst, and **cannot be
+released**: it ends when the tracker works again.
+
+*Clock.* While a host of the torrent is unhealthy its streak is `paused`: no scan is counted. In the first scan in which
+all its hosts are healthy again and it is still unregistered, the streak starts again (`since` = that scan, `scans` =
+1), because nothing the tracker said during the outage counts. `baseline` and `guard_released`: the first stays (an
+outage does not make old news of a burst), the second is cleared. An unknown host neither pauses nor restarts.
+
+*Before acting* the verdict is made again from the fresh lists (section 7). Where the listing carries no tracker states
+(qBittorrent), the states of all torrents that share a tracker host with a planned unregistered torrent are fetched
+again, within the reading budget, not only those of the planned ones.
+
+*Approvals.* If a tracker becomes unhealthy (or its torrents are held by U5) after the owner approved, the approval is
+**withdrawn**, not kept for later: it was given for what the tracker said then, the waiting time starts again anyway,
+and a removal days later, without a new look, is not what the owner confirmed. The candidate carries `approval_revoked`
+with cause `tracker_hold`; the reason and the summary sentence say that the approval was withdrawn and why.
+
+*Shown and audited.* The runner keeps one row per host (`tracker_host_state`: counts, `healthy`, hold kind, torrents
+held, hold start) from the last evaluated run, served by `GET /unregistered/trackers`. Audit events
+`tracker_hold_started` and `tracker_hold_ended` (`details {tracker_host, kind, held, torrents, working, problems,
+unregistered}`) when a host's hold starts, ends or changes its kind (one of each).
 
 **U7 Data.** The action is always removal: `remove_with_data` or `remove_keep_data` (never pause or tag). First match:
 
@@ -1179,7 +1213,8 @@ and for scripts using the API key.
 | POST `/download-clients/{id}/accept-list` | `ClientAcceptListIn {listed}` | `ClientOut` | rc.5, 4.6 L3; 409 when not held, not acceptable, or the count changed |
 | GET `/unregistered/messages` | | `TrackerMessageOut[]` | rc.5, 5.7 U3; unknown errors first |
 | GET / POST `/unregistered/marks`, DELETE `/unregistered/marks/{id}` | `MessageMarkIn` | `MessageMarkOut[]` / 201 / 204 | rc.5; 409 for `removed` on a tracker problem |
-| POST `/unregistered/holds/release` | `TrackerHoldReleaseIn` | `TrackerHoldReleaseOut` | rc.5, 5.7 U5; 404 when not held |
+| GET `/unregistered/trackers` | | `TrackerHealthOut[]` | rc.5, 5.7 U5b; held ones first |
+| POST `/unregistered/holds/release` | `TrackerHoldReleaseIn` | `TrackerHoldReleaseOut` | rc.5, 5.7 U5; 404 when not held, 409 for kind `unhealthy` |
 | GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order&cross_seed&kind` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
 | GET `/candidates/{id}` | | `CandidateOut` | |
 | POST `/candidates/{id}/approve\|skip\|exclude\|reset` | | `CandidateActionOut` | 409 if verb not allowed from current status (6.6) or approve outside manual mode (kind `unregistered`: outside manual and automatic). approve: optional `CandidateApproveIn {delete_data}`, only for that kind |

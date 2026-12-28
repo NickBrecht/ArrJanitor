@@ -233,6 +233,7 @@ class ReasonCode(StrEnum):
     UNREGISTERED = "unregistered"  # every tracker says the torrent was removed
     UNREGISTERED_NOT_PERSISTENT = "unregistered_not_persistent"  # not long enough / not enough scans yet
     UNREGISTERED_TRACKER_HOLD = "unregistered_tracker_hold"  # U5: too many torrents of this tracker at once
+    UNREGISTERED_TRACKER_UNHEALTHY = "unregistered_tracker_unhealthy"  # U5b: the tracker has problems
     UNREGISTERED_OTHER_TRACKERS = "unregistered_other_trackers"  # U6: other trackers not known to agree
     UNREGISTERED_NOT_CONFIRMED = "unregistered_not_confirmed"  # tracker state not readable in this run
     UNREGISTERED_DATA_KEPT = "unregistered_data_kept"  # U7: why the data stays
@@ -587,7 +588,8 @@ class TrackerWatch:
     since: datetime  # start of the first scan of the current streak (of the message, if it was marked later: U4)
     scans: int  # successful scans in the streak (>= 1)
     baseline: bool = False  # not news (U4): never read before, or unregistered before a blank; no part of a burst
-    guard_released: bool = False  # the owner released it from the U5 hold
+    guard_released: bool = False  # the owner released it from the U5 hold (not from an "unhealthy" one)
+    paused: bool = False  # U5b: its tracker has problems; the streak does not count and starts again afterwards
 
 
 @dataclass(frozen=True, slots=True)
