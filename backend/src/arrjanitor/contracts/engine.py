@@ -150,7 +150,8 @@ class TorrentAssessment:
     cross_seed_parents: tuple[CrossSeedParent, ...] = ()
     # SPEC 5.7 (only when ScanSnapshot.unregistered is set). Independent of ``superseded``. While it is set,
     # ``media`` and ``media_server_checks`` are filled for torrents that are not superseded, too (U7 needs them).
-    unregistered: UnregisteredAssessment | None = None
+        unregistered: UnregisteredAssessment | None = None
+    unaccounted_files: int = 0  # SPEC 5.8: video files in the torrent that no recorded import accounts for
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,7 +191,7 @@ class CandidateDecision:
     shares_data_with_vanished: tuple[TorrentKey, ...] = ()
     # SPEC 5.7
     kind: CandidateKind = CandidateKind.SUPERSEDED
-    # True: plan() acts only on a key in ``approved``, also in AUTO mode (always True for UNREGISTERED)
+    # True: plan() acts only on a key in ``approved``, also in AUTO mode (always True for UNREGISTERED, and for SUPERSEDED with unaccounted files, SPEC 5.8)
     requires_approval: bool = False
     data_choice: DataChoice | None = None  # U7; None for kind SUPERSEDED
 

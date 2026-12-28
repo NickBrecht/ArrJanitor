@@ -299,7 +299,7 @@ candidates of every client untouched) when:
 |---|---|
 | `list_empty` | nothing listed, at least one torrent known |
 | `list_dropped` | missing >= 10 **and** missing >= 10 % of known; or at least 3 torrents known and none of them listed |
-| `daemon_changed` | `daemon_identity()` (optional, Deluge) differs from the stored one, both not None |
+| `daemon_changed` | `daemon_identity()` (optional, Deluge) differs from the stored one, both not None. None means unknown (for example a host entered by name), never changed; the stored value stays, and the other rules apply all the same |
 | `list_unstable` | L4 |
 
 Why these numbers: hashes are compared, not counts, so a list that lost 500 torrents and gained 500 is caught. Both
@@ -678,7 +678,7 @@ only through `contracts.tracker_messages.sanitize_tracker_message` (URLs `<url>`
 |---|---|---|
 | Deluge | one: the latest announce result of any tracker (`tracker_status` key); `host` only when there is one tracker | `trackers` |
 | Transmission | one per `trackerStats` entry, in the listing | `trackerStats` |
-| qBittorrent | not in the listing: a WORKING entry if the listing shows a working tracker, () if it shows no error, else None and `fetch_trackers` | `/torrents/trackers` without DHT/PeX/LSD |
+| qBittorrent | not in the listing: () if its error flags (Web API 2.11.7 and later) are all off, else None and `fetch_trackers`; its `tracker` field is the last tracker that ever worked and proves nothing | `/torrents/trackers` without DHT/PeX/LSD |
 
 The runner calls `fetch_trackers` for torrents with None: torrents with a running streak first, then by the time they
 were last read, in batches like file lists (4.4: batch size, pause, budget per run). What the budget leaves unread is
@@ -693,8 +693,9 @@ the message. UPDATING -> NOT_OBSERVED. Any other state without a message -> BLAN
    error, http status, error code, gateway, unavailable, maintenance, offline, is down, down for, temporarily, try
    again, rate limit, too many, slow down, min/announce interval, unauthorized, forbidden, authentication, permission,
    passkey, pass key, torrent pass, torrent_pass, auth key, account, banned, unregistered user, unknown user, user not
-   found, not allowed, whitelist, blacklist, client version, invalid; or the whole message is only error, failed,
-   failure, unknown, unknown error, not found, none;
+   found, not allowed, whitelist, blacklist, client version, invalid, retry, database, restored, restoring, cache,
+   access denied, not authorized, torrent client, torrent key; or the whole message is only error, failed, failure,
+   unknown, unknown error, not found, none;
 3. **unregistered** (conservative): contains `unregistered torrent`, `torrent not registered`, `torrent is not
    registered`, `torrent not found`, `torrent does not exist`, `torrent has been deleted`, `torrent was deleted`,
    `torrent has been removed`, `torrent is no longer registered`, `infohash not found`; or is exactly `unregistered`; or
@@ -730,7 +731,9 @@ and so restarts the clock); 3 scans stop two far-apart samples from passing. NOT
 table. A streak is `baseline` ("not news", U5) when it cannot be said that the torrent turned unregistered now: its
 tracker state had never been read before (the first scan after turning the setting on, a client just added, a torrent
 the reading budget had not reached), or it was unregistered before and only a blank or tracker-problem reading came
-between (a client restart blanks every message). An OK reading ends that memory.
+between (a client restart blanks every message). An OK reading ends that memory. An empty state (`()`, qBittorrent
+without error flags) counts as a reading that found nothing wrong, but does not end the memory, because a restarted
+client answers the same.
 
 **U5 Outage guard** (`tracker_holds`, per tracker host over all clients read; torrents counted under every host in
 `trackers`). Held with `UNREGISTERED_TRACKER_HOLD`:
@@ -740,10 +743,11 @@ between (a client restart blanks every message). An OK reading ends that memory.
 
 A tracker that lost its database, or answers "unregistered" by mistake, looks exactly like this. The owner can release a
 host (`POST /unregistered/holds/release`, audited as `config_changed`): it marks the currently held torrents
-(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held. Ordinary first use
-must not trip it; permanent test, with invented hosts: A 660 torrents with 8 unregistered; B 660 with 23 + 5 + 2 of
-three wordings, two of them marked `removed` at the same moment; C 113 with 1; D 250 with 1; E 1,825 with 1: none held,
-neither when the setting is turned on, nor after the marks, nor after a client restart. Held hosts:
+(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held, and neither are 2 of 2
+(known limit: with so few torrents an outage and a deletion look the same; every removal still needs its approval).
+Ordinary first use must not trip it; permanent test, with invented hosts: A 660 torrents with 8 unregistered; B 660 with
+23 + 5 + 2 of three wordings, two of them marked `removed` at the same moment; C 113 with 1; D 250 with 1; E 1,825 with
+1: none held, neither when the setting is turned on, nor after the marks, nor after a client restart. Held hosts:
 `RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
 
 **U7 Data.** The action is always removal: `remove_with_data` or `remove_keep_data` (never pause or tag). First match:
@@ -751,7 +755,7 @@ neither when the setting is turned on, nor after the marks, nor after a client r
 | Choice | When |
 |---|---|
 | `keep_required` | an arr uses it: any item CURRENT or UNKNOWN; it is in an arr queue; a media server lists a file from it; another torrent in any client shares the data or may (6.4 path overlap, cross-client match, possible linked copy **whatever `cross_seeds_use_hardlinks` says**); an unread client may use it (6.4b); no usable file list, or no content path |
-| `keep` | nothing uses it, but nothing proves that it is unwanted either: never grabbed by an arr, grabbed but never imported, an item with status MISSING or REMOVED (this may be the last copy), or the download is not complete |
+| `keep` | nothing uses it, but nothing proves that it is unwanted either: never grabbed by an arr, grabbed but never imported, an item with status MISSING or REMOVED (this may be the last copy), video files that no import accounts for (5.8), or the download is not complete |
 | `delete` | grabbed, imported, and every item REPLACED |
 
 The owner's choice at approval (`delete_choices`) overrides `delete` and `keep`, never `keep_required`. Reason
@@ -771,14 +775,41 @@ nothing and answers with `approve_totals`: count and bytes that would go as "tor
 UI shows before the owner confirms; the real call returns the same totals for what it approved. Report mode lists only.
 
 **U9 Superseded and unregistered.** One candidate per torrent. The superseded path wins when it is ELIGIBLE by its own
-rules: it has positive proof that the file was replaced, and turning this setting on must not add an approval to what
-automatic mode already does. Otherwise an unregistered decision that is ELIGIBLE wins, because the rules it would wait
-for protect a seeding duty that no longer exists. If both wait, the kind stays `superseded` and the unregistered reasons
-are appended. An exclusion or a cross-seed `skip` keeps the torrent on either path. An unregistered decision never joins
-a data group (5.6 X9): it has `data_group = ()`, and shared data is kept.
+rules and would remove the torrent: it has positive proof that the file was replaced, and turning this setting on must
+not add an approval to what automatic mode already does. Otherwise, and also when the rule's action is pause or tag, an
+unregistered decision that is ELIGIBLE wins, because the rules it would wait for protect a seeding duty that no longer
+exists, and pausing or labelling does not remove what the tracker has already deleted. If both wait, the kind stays
+`superseded` and the unregistered reasons are appended. An exclusion or a cross-seed `skip` keeps the torrent on either
+path. An unregistered decision never joins a data group (5.6 X9): it has `data_group = ()`, and shared data is kept.
+
+**Known limit.** Data kept because another torrent shares it is not cleaned up later: once the last sharer goes without
+its data, no torrent refers to the files any more, and ArrJanitor does not look for orphaned files.
 
 **U10 Cross-seeds.** Every torrent is judged by its own trackers only. A cross-seed that is registered elsewhere is
 never removed by this section, and because it shares the data, the data stays (U7).
+
+### 5.8 Video files that no import accounts for (rc.5)
+"Superseded" (5.2) looks at the items the arrs imported from a torrent. A pack grabbed for 10 episodes of which 8 were
+imported and replaced is superseded, yet it may hold the only copy of the other 2.
+`TorrentAssessment.unaccounted_files` counts them, for every torrent an arr grabbed:
+- a *video file* has the extension `.mkv .mp4 .m4v .avi .ts .m2ts .mov .wmv .mpg .mpeg .webm .vob`, is at least 1 MiB or
+  of unknown size, and neither its name nor a folder in the torrent has the word `sample`, `trailer`, `proof` or
+  `featurette(s)`;
+- it is *accounted for* when an IMPORTED event with this download id has a `dropped_path` with the same base name (NFC,
+  case-folded). An import without a `dropped_path` accounts for one remaining file. One file imported for several
+  episodes is one file;
+- a cross-seed (5.6) takes the highest number of its parents. A torrent without a usable file list counts 0: its data is
+  not deleted anyway (4.4).
+
+If the count is above 0:
+- **superseded path**: `CandidateDecision.requires_approval = True`, so automatic mode waits for the owner's approval,
+  and the info reason `UNACCOUNTED_FILES` ("2 video file(s) in this torrent match no recorded import; check them before
+  you approve"). Status, action and data rule stay as they were. In a data group (5.6 X10) the group waits until that
+  member is approved. Pause and tag delete nothing and need no approval;
+- **unregistered path**: `data_choice` is at best `keep` (5.7 U7), with the same reason.
+
+The runner stores the count (`candidate.unaccounted_files`, `CandidateOut.unaccounted_files`), the summary sentence
+names it, and approve works in automatic mode for every candidate with `requires_approval`.
 
 ## 6. Safety rules, planning, modes, actions (Engine: `evaluate`, `plan`, `execute`)
 
@@ -836,26 +867,26 @@ Two torrents in the **same client** share data if `content_path`s are equal, or 
 If the candidate shares data with any other torrent in that client (`shares_data_with`, sorted hashes):
 - policy `remove_torrent_only` (default): `remove_with_data` becomes `remove_keep_data`
   (reason `CROSS_SEED_DATA_KEPT`, `delete_data=False`, reclaimable 0); other actions unchanged.
-- policy `skip`: status `KEEP`, reason `CROSS_SEED_SKIPPED`.
-Across **different clients** (security F3, ratified 2026-12-27; only when the snapshot has more than one client),
-another client's torrent shares data if `content_path`s are equal, **or** torrent name (NFC, case-folded) and total
-size are equal, **or** any file has the same base name (NFC, case-folded) and size; an unknown size on either side
-counts as equal. Files < 1 MiB, and typical extras (`.txt .nfo .sfv .md5 .jpg .jpeg .png .gif .url .exe .srr
-.nzb`) whose size is unknown, are ignored so boilerplate like "RARBG.txt" does not make everything shared. Paths are
-not compared otherwise (mount points differ between containers). Same-client copies with equal name+size in
-different directories: see "possible linked copies" below (until 2735289 they were treated as separate data). Those
-cross-client matches apply the same policy and are listed in
-`CandidateDecision.shares_data_with_other_clients` as `(client_id, hash)` (API: `CandidateOut.
-shares_data_with_other_clients`); `shares_data_with` stays same-client only.
-Ratified (R6): every data path is compared (content_path plus every `save_path/file`, equality or directory
-prefix). A candidate with an empty `content_path` never deletes data (downgraded with `CROSS_SEED_DATA_KEPT`).
-Unknown parts (4.4 step 8, 2.0.0-rc.2): a file with size `None` counts as equal in every size comparison above (it
-can share data, it is never ignorable boilerplate, except the size-less extras already listed). A torrent with
-`file_list_problem`: as the **candidate**, its own data is never deleted (`remove_with_data` -> `remove_keep_data`,
-`delete_data=False`, reclaimable 0, info reason `FILE_LIST_UNUSABLE` "the client gave no usable file list: <text>";
-policy `skip` -> `KEEP` with the same code); as **another torrent**, it is compared by `content_path` (same client:
-equality or directory prefix) and by name + total size (both cases), the rc.1 view; its files are unknown, so this
-is a documented residual (a renamed-folder cross-seed with an unusable list is not seen).
+- policy `skip`: status `KEEP`, reason `CROSS_SEED_SKIPPED`. Across **different clients** (security F3, ratified
+  2026-12-27; only when the snapshot has more than one client), another client's torrent shares data if `content_path`s
+  are equal, **or** torrent name (NFC, case-folded) and total size are equal, **or** any file has the same base name
+  (NFC, case-folded) and size; an unknown size on either side counts as equal. Files < 1 MiB, and typical extras (`.txt
+  .nfo .sfv .md5 .jpg .jpeg .png .gif .url .exe .srr .nzb`) whose size is unknown, are ignored so boilerplate like
+  "RARBG.txt" does not make everything shared. Paths are not compared otherwise (mount points differ between
+  containers). Same-client copies with equal name+size in different directories: see "possible linked copies" below
+  (until 2735289 they were treated as separate data). Those cross-client matches apply the same policy and are listed in
+  `CandidateDecision.shares_data_with_other_clients` as `(client_id, hash)` (API: `CandidateOut.
+  shares_data_with_other_clients`); `shares_data_with` stays same-client only. Ratified (R6): every data path is
+  compared (content_path plus every `save_path/file`, equality or directory prefix). A candidate with an empty
+  `content_path` never deletes data (downgraded with `CROSS_SEED_DATA_KEPT`). Unknown parts (4.4 step 8, 2.0.0-rc.2): a
+  torrent with `size_bytes` 0 (a magnet whose metadata has not arrived, rc.5) has an unknown size, which counts as equal
+  in every comparison of name and total size; a file with size `None` counts as equal in every size comparison above (it
+  can share data, it is never ignorable boilerplate, except the size-less extras already listed). A torrent with
+  `file_list_problem`: as the **candidate**, its own data is never deleted (`remove_with_data` -> `remove_keep_data`,
+  `delete_data=False`, reclaimable 0, info reason `FILE_LIST_UNUSABLE` "the client gave no usable file list: <text>";
+  policy `skip` -> `KEEP` with the same code); as **another torrent**, it is compared by `content_path` (same client:
+  equality or directory prefix) and by name + total size (both cases), the rc.1 view; its files are unknown, so this is
+  a documented residual (a renamed-folder cross-seed with an unusable list is not seen).
 
 **Possible linked copies (same client, ratified 2026-12-27; 2.0.0-rc.1).** Within ONE
 client, another torrent whose data does not overlap by path (rule above) but matches by torrent name + total size, or
@@ -986,8 +1017,8 @@ not later than its `reappeared` time, which is the `now` of the run that found i
 in manual **and automatic** mode; approve works in both; approve takes `{delete_data}` (stored as the data choice,
 cleared by reset, revocation and reappearance); an approval is revoked like any other when the torrent is no longer
 eligible. When the tracker lists the torrent again, or the setting is turned off, the candidate becomes
-`not_superseded`. If the kind changes, the status is recomputed; an approval survives only if it still covers the
-action.
+`not_superseded`. If the kind changes, in either direction, the status is recomputed and an approval never carries over.
+A candidate that is `done` after pause or tag and then becomes an unregistered one is opened again.
 
 **Mode change**: `PATCH /settings` with a different `mode` re-plans the existing queue at
 once, without a scan and without executing anything (`lifecycle.status_on_mode_change`):

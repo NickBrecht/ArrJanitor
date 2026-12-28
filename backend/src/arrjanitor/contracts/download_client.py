@@ -52,9 +52,9 @@ class DownloadClientAdapter(Protocol):
         it is an error, never shortened (SPEC 4.6).
 
         ``tracker_status``/``tracker_count`` (SPEC 5.7 U1) are filled when the listing request carries them (Deluge,
-        Transmission). Where it does not (qBittorrent): one WORKING status when the listing shows a working tracker,
-        () when it shows that no tracker reports an error, else None, which makes the runner ask
-        ``TrackerStatusReader.fetch_trackers``."""
+        Transmission). Where it does not (qBittorrent): () when it says that no tracker reports an error, else None,
+        which makes the runner ask ``TrackerStatusReader.fetch_trackers``. qBittorrent's ``tracker`` field is the last
+        tracker that ever worked and proves nothing."""
         ...
 
     def fetch_files(self, hashes: Sequence[str]) -> dict[str, TorrentFiles]:

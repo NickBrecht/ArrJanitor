@@ -227,6 +227,7 @@ class ReasonCode(StrEnum):
     FILE_LIST_UNUSABLE = "file_list_unusable"
     GROUP_WAITING = "group_waiting"  # SPEC 5.6 X9: data deleted together with its group once every member is eligible
     NO_TRACKER_HOST = "no_tracker_host"  # SPEC 6.1: the client reported no tracker, so no rule can be chosen
+    UNACCOUNTED_FILES = "unaccounted_files"  # SPEC 5.8: video files that no recorded import accounts for
     VANISHED_SHARER = "vanished_sharer"  # SPEC 6.4c: a torrent with the same data left the client's list recently
     # unregistered torrents (SPEC 5.7; only with ScanSnapshot.unregistered)
     UNREGISTERED = "unregistered"  # every tracker says the torrent was removed
@@ -383,7 +384,7 @@ class TorrentInfo:
     name: str
     save_path: str  # normalised directory the torrent saves into
     content_path: str  # normalised top-level data path (save_path/name for Deluge/Transmission)
-    size_bytes: int  # total wanted size
+    size_bytes: int  # total wanted size; 0 = unknown (a magnet without metadata, SPEC 6.4 "Unknown parts")
     state: TorrentState
     progress: float  # 0.0 .. 1.0
     is_complete: bool  # all wanted pieces downloaded (progress == 1.0 and not checking)
