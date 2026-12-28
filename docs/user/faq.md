@@ -202,3 +202,9 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
     report usably counts as unknown: it can share data (protective) but proves nothing. Such a list is remembered
     and is only read again when the torrent changes (name, size or folder), so a cross-seed it blocks can stay
     until then even after the client reports the size correctly.
+17. **Videos in archives are not seen.** The check for videos that were never imported cannot look into `.rar` archives
+    or `.iso` images, so in automatic mode a partly imported pack of archives can be removed with its data without
+    asking you. Use manual approval if you have such packs.
+18. **Some tracker outages are not recognised.** Torrents that still exist can then be offered as deleted; every such
+    removal needs your approval. Which ones, and how to be more careful:
+    [Outages it can miss](unregistered.md#outages-it-can-miss).

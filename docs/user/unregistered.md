@@ -72,13 +72,6 @@ problems when
 
 Torrents that were already known to be deleted while the tracker was fine do not count against it.
 
-**Limit:** if fewer than about one in ten of your torrents on a tracker fail, ArrJanitor does not see that as a problem
-of the tracker. A torrent that is wrongly reported as deleted during such a mild outage can be offered after 48 hours.
-That is one reason why every removal needs your approval: if you know that a tracker has trouble, wait.
-
-qBittorrent before 5.1 has to be asked for every torrent one by one. With more than 1,000 torrents ArrJanitor spreads
-that over several scans, so torrents can be held longer there.
-
 As long as that lasts:
 
 - none of its torrents is offered for removal, whatever its message says;
@@ -95,6 +88,25 @@ hold starts and ends. Other trackers are not affected.
 ![How each tracker answers](../img/trackers.png)
 
 Messages ArrJanitor does not know count as errors here; if a tracker is held because of them, mark them.
+
+### Outages it can miss
+
+A tracker problem is not recognised when
+
+- it is quiet and lasts longer than 48 hours: fewer than about one in ten of your torrents there say "not found", and
+  little else fails;
+- it spreads very slowly on a tracker where you have few torrents;
+- it lasts longer than 8 days, with "not found" as nearly the only error.
+
+A torrent that still exists can then be offered as deleted. That is one reason why every removal needs your approval: if
+you know that a tracker has trouble, wait.
+
+You can be more careful: raise the minimum time (**Rules**, API setting `unregistered_min_hours`) from 48 to **192
+hours**. That covers the first two cases for outages of up to a week. The price is that every torrent that really was
+deleted waits 8 days, too.
+
+qBittorrent before 5.1 has to be asked for every torrent one by one. With more than 1,000 torrents ArrJanitor spreads
+that over several scans, so torrents can be held longer there.
 
 ## What happens to the files
 

@@ -29,8 +29,15 @@ These are true for the current release (2.0.0-rc.5). The FAQ explains each of th
 - **Unregistered torrents are recognised by the tracker's free text.** Messages ArrJanitor does not know are listed for
   you to judge. Deluge shows the answer of one tracker only, so torrents with several trackers wait there. With 10
   torrents or fewer on a tracker there is little to compare an answer with; a deleted one waits 8 days there instead of
-  48 hours, and a longer outage is not recognised as one. Neither is a mild outage in which fewer than about 10 % of a
-  tracker's torrents fail. Nothing of this kind is removed without your approval.
+  48 hours. Nothing of this kind is removed without your approval.
+- **Some tracker outages are not recognised**, and torrents that still exist can then be offered as deleted: a quiet one
+  of more than 48 hours in which fewer than a tenth of a tracker's torrents say "not found" and little else fails; one
+  that spreads very slowly on a tracker with few torrents; one of more than 8 days with "not found" as nearly the only
+  error. Raising the minimum time to 192 hours covers the first two for outages of up to a week; every real deletion
+  then waits 8 days, too. See [Outages it can miss](docs/user/unregistered.md#outages-it-can-miss).
+- **Videos inside `.rar` archives or `.iso` images are not seen** by the check for videos that were never imported. In
+  automatic mode a pack of archives of which only a part was imported can still be removed with its data, without
+  asking you. Use manual approval if you have such packs.
 - **A client's first torrent list has nothing to compare with.** Make sure the client has finished starting before you
   add it. Sonarr, Radarr and Plex are read once per scan and not again right before a removal.
 - **Torrents without any tracker are never removed automatically.** Remove them by hand or exclude them.

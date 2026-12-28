@@ -45,7 +45,9 @@ Two kinds of candidates wait for you in automatic mode, too (`requires_approval`
 
 - **unregistered torrents**: see [Unregistered torrents](unregistered.md);
 - **torrents holding video files that no import accounts for**, for example a season pack of which Sonarr imported only
-  some episodes. The candidate says how many files; they may be your only copy, so look before you approve.
+  some episodes. The candidate says how many files; they may be your only copy, so look before you approve. **Videos
+  inside `.rar` archives or `.iso` images are not seen by this check.** In automatic mode a partly imported pack of
+  archives can still be removed with its data, without asking you. Use manual approval if you have such packs.
 
 If the reason for a removal changes (a replaced torrent turns out to be unregistered, or the other way round), an
 earlier approval no longer counts.
