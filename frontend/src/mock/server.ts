@@ -117,7 +117,21 @@ function applyLinkedCopies(run: Run) {
   }
 }
 
+/** Released holds end at the next scan; their torrents go back to the normal checks. */
+function endReleasedHolds() {
+  for (const h of fx.trackers.filter((x) => x.released)) {
+    Object.assign(h, { hold: null, held: 0, since: null, until: null, released: false })
+    for (const c of fx.candidates) {
+      if (c.tracker_host !== h.tracker_host || c.status !== 'waiting') continue
+      c.reasons = c.reasons.filter((x) => x.code !== 'unregistered_tracker_hold')
+      c.status = fx.settings.mode === 'report' ? 'eligible' : 'pending_approval'
+      c.decision = 'eligible'
+    }
+  }
+}
+
 function finishRun(run: Run) {
+  endReleasedHolds()
   applyLinkedCopies(run)
   let freed = 0
   let ok = 0
@@ -453,15 +467,8 @@ const routes: Route[] = [
       const h = fx.trackers.find((x) => x.tracker_host === b.tracker_host && x.hold)
       if (!h) throw notFound('hold')
       if (!h.can_release) throw conflict('this hold ends when the tracker works again')
-      const released = h.held
-      Object.assign(h, { hold: null, held: 0, since: null, until: null, can_release: false })
-      for (const c of fx.candidates) {
-        if (c.tracker_host !== h.tracker_host || c.status !== 'waiting') continue
-        c.reasons = c.reasons.filter((x) => x.code !== 'unregistered_tracker_hold')
-        c.status = fx.settings.mode === 'report' ? 'eligible' : 'pending_approval'
-        c.decision = 'eligible'
-      }
-      return { released }
+      Object.assign(h, { released: true, can_release: false }) // the hold itself ends at the next scan
+      return { released: h.held }
     },
   },
   {

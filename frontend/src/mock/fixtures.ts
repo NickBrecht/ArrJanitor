@@ -391,7 +391,7 @@ unregSeeds.forEach((u, i) => {
 const reported = (host: string) => unregSeeds.filter((x) => x.host === host && x.status !== 'not_superseded').length
 const health = (tracker_host: string, working: number, problems: number, silent: number, over: Partial<TrackerHealth> = {}): TrackerHealth => {
   const unregistered = reported(tracker_host)
-  return { tracker_host, torrents: working + problems + silent + unregistered, working, problems, silent, unregistered, healthy: true, hold: null, held: 0, since: null, until: null, can_release: false, ...over }
+  return { tracker_host, torrents: working + problems + silent + unregistered, working, problems, silent, unregistered, healthy: true, hold: null, held: 0, since: null, until: null, can_release: false, released: false, ...over }
 }
 export const trackers: TrackerHealth[] = [
   health(BAD_HOST, 23, 14, 1, { healthy: false, hold: 'unhealthy', held: reported(BAD_HOST), since: iso(2 * H) }),
@@ -401,7 +401,7 @@ export const trackers: TrackerHealth[] = [
   health('anime.example.net', 48, 0, 0),
 ]
 export const trackerHolds = (): TrackerHold[] =>
-  trackers.filter((h) => h.hold).map((h) => ({ tracker_host: h.tracker_host, kind: h.hold!, held: h.held, unregistered: h.unregistered, total: h.torrents, since: h.since!, until: h.until, can_release: h.can_release }))
+  trackers.filter((h) => h.hold).map((h) => ({ tracker_host: h.tracker_host, kind: h.hold!, held: h.held, unregistered: h.unregistered, total: h.torrents, since: h.since!, until: h.until, can_release: h.can_release, released: h.released }))
 
 const msg = (message: string, tracker_host: string | null, torrents: number, cls: TrackerMessage['tracker_class'], mark_id: number | null = null, builtin = cls): TrackerMessage => ({
   torrents_all_trackers: torrents, message, message_key: message.toLowerCase().replace(/\d+/g, '#'), tracker_host, torrents, tracker_class: cls, builtin_class: builtin, mark_id, can_mark_removed: builtin !== 'tracker_problem',

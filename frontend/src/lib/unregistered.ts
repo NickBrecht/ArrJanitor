@@ -75,8 +75,11 @@ export const HOLD_LABEL: Record<string, string> = { unhealthy: 'Has problems', s
 export function trackerState(h: TrackerHealth): { label: string; tone: 'ok' | 'warn' | 'danger' | 'muted' } {
   if (h.healthy === false) return { label: 'Has problems', tone: 'danger' }
   if (h.healthy === null) return { label: 'No answer yet', tone: 'muted' }
+  if (h.released) return { label: 'Released', tone: 'muted' }
   return h.hold ? { label: 'On hold', tone: 'warn' } : { label: 'Works', tone: 'ok' }
 }
+/** The numbers of a released hold stay as they were until the next scan. */
+export const HOLD_RELEASED = 'Released, checked again at the next scan.'
 export const TRACKERS_HELP =
   'A tracker with problems can report good torrents as deleted. ArrJanitor compares all your torrents on it: if too many fail, or if you have too few there to compare, the reported ones wait. A deleted torrent on a tracker with up to 10 of your torrents waits 8 days, or until you release it.'
 

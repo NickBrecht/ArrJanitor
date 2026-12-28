@@ -119,7 +119,7 @@ describe('client list hold', () => {
   })
 })
 
-const tracker = (over: Partial<TrackerHealth> = {}): TrackerHealth => ({ tracker_host: 'a.example', torrents: 5, working: 2, problems: 0, unregistered: 3, silent: 0, healthy: true, hold: 'share', held: 3, since: at(-60), until: at(140), can_release: true, ...over })
+const tracker = (over: Partial<TrackerHealth> = {}): TrackerHealth => ({ tracker_host: 'a.example', torrents: 5, working: 2, problems: 0, unregistered: 3, silent: 0, healthy: true, hold: 'share', held: 3, since: at(-60), until: at(140), can_release: true, released: false, ...over })
 describe('tracker hold', () => {
   it('has no release button while the tracker has problems, and no note for one that works', async () => {
     const { container } = await wrap(<TrackerHolds trackers={[tracker({ hold: 'unhealthy', healthy: false, problems: 9, can_release: false }), tracker({ tracker_host: 'fine.example', hold: null, held: 0 })]} onChanged={() => undefined} />)
@@ -150,8 +150,12 @@ describe('tracker hold', () => {
     expect(document.querySelector('dialog')!.textContent).toContain('Releasing removes nothing. The 3 torrents on hold go back to the normal checks, and each one still needs your approval.')
     await click(button('Release hold', document.querySelector('dialog')!))
     expect(rel).toHaveBeenCalledWith('a.example')
-    expect(document.body.textContent).toContain('You released this hold. It counts from the next scan.')
-    expect(button('Release hold')).toBeNull()
+  })
+  it('shows a released hold without the button, whatever else the server says about it', async () => {
+    const { container } = await wrap(<TrackerHolds trackers={[tracker({ released: true, can_release: false })]} onChanged={() => undefined} />)
+    expect(container.textContent).toContain('Released, checked again at the next scan.')
+    expect(container.textContent).not.toMatch(/until you release/)
+    expect(button('Release hold', container)).toBeNull()
   })
 })
 

@@ -92,8 +92,8 @@ function DashboardBody({ d }: { d: Dashboard }) {
           Runs with a failing source execute no actions. Check <Link to="/instances">Instances</Link>, <Link to="/clients">Download clients</Link> and <Link to="/media-servers">Media servers</Link>.
         </Callout>
       )}
-      {d.tracker_holds.length > 0 && (
-        <Callout tone="warn" title={`On hold: ${d.tracker_holds.map((h) => h.tracker_host).join(', ')}.`}>
+      {d.tracker_holds.some((h) => !h.released) && (
+        <Callout tone="warn" title={`On hold: ${d.tracker_holds.filter((h) => !h.released).map((h) => h.tracker_host).join(', ')}.`}>
           These trackers may have a problem, so torrents they report as deleted wait. <Link to="/candidates?kind=unregistered">See unregistered torrents</Link>
         </Callout>
       )}

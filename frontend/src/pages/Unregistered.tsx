@@ -7,7 +7,7 @@ import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/
 import { useFeedback } from '../lib/ctx'
 import { formatCount, formatDate, formatRelative, plural } from '../lib/format'
 import { Link } from '../lib/router'
-import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, HOLD_LABEL, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, TRACKERS_HELP, trackerState, unaccountedText } from '../lib/unregistered'
+import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, HOLD_LABEL, HOLD_RELEASED, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, TRACKERS_HELP, trackerState, unaccountedText } from '../lib/unregistered'
 import { useApi } from '../lib/useApi'
 
 type Cand = Pick<Candidate, 'unregistered' | 'delete_data' | 'reasons'>
@@ -18,8 +18,6 @@ const MAX_NOTES = 3
 export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[]; onChanged: () => void }) {
   const { confirm, toast } = useFeedback()
   const [busy, setBusy] = useState<string | null>(null)
-  // The server keeps showing the hold until the next scan.
-  const [released, setReleased] = useState<string[]>([])
   const release = async (h: TrackerHealth) => {
     const ok = await confirm({
       title: `Release the hold on ${h.tracker_host}?`,
@@ -35,7 +33,6 @@ export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[
     setBusy(h.tracker_host)
     try {
       const r = await api.unregistered.releaseHold(h.tracker_host)
-      setReleased((x) => [...x, h.tracker_host])
       toast(`Hold released for ${plural(r.released, 'torrent')}. It counts from the next scan.`)
     } catch (e) {
       toast((e as Error).message, 'danger')
@@ -45,21 +42,18 @@ export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[
     }
   }
   const note = (h: TrackerHealth) => (
-    <Callout key={h.tracker_host} tone="warn" title={`${HOLD_LABEL[h.hold!] ?? 'On hold'}: ${h.tracker_host}.`}>
-      {trackerHoldText(h).map((t) => (
+    <Callout key={h.tracker_host} tone={h.released ? 'info' : 'warn'} title={`${HOLD_LABEL[h.hold!] ?? 'On hold'}: ${h.tracker_host}.`}>
+      {(h.released ? [HOLD_RELEASED] : trackerHoldText(h)).map((t) => (
         <p key={t}>{t}</p>
       ))}
-      {h.can_release &&
-        (released.includes(h.tracker_host) ? (
-          <p>You released this hold. It counts from the next scan.</p>
-        ) : (
-          <>
-            <p>{releaseHelp(h.held)}</p>
-            <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void release(h)}>
-              {busy === h.tracker_host && <Spinner small />} Release hold
-            </button>
-          </>
-        ))}
+      {h.can_release && !h.released && (
+        <>
+          <p>{releaseHelp(h.held)}</p>
+          <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void release(h)}>
+            {busy === h.tracker_host && <Spinner small />} Release hold
+          </button>
+        </>
+      )}
     </Callout>
   )
   const holds = trackers.filter((h) => h.hold !== null && h.held > 0)
@@ -123,7 +117,7 @@ export function TrackerTable({ trackers }: { trackers: TrackerHealth[] }) {
                     <td data-label="No answer" className="num">{formatCount(h.silent)}</td>
                     <td data-label="On hold" className={`num${h.held ? ' text-warn' : ''}`}>
                       {formatCount(h.held)}
-                      {h.until && <div className="small muted">until {formatDate(h.until)}</div>}
+                      {h.until && !h.released && <div className="small muted">until {formatDate(h.until)}</div>}
                     </td>
                   </tr>
                 )

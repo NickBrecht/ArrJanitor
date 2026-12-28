@@ -50,7 +50,7 @@ describe('holds', () => {
     expect(acceptLabel({ listed: 1 })).toBe('This is correct, accept 1 torrent')
     expect(acceptLabel({ listed: 0 })).toBe('This is correct, accept an empty list')
   })
-  const h = (over: Partial<TrackerHealth> = {}): TrackerHealth => ({ tracker_host: 'a.example', torrents: 60, working: 20, problems: 0, unregistered: 40, silent: 0, healthy: true, hold: 'share', held: 40, since: at(-60), until: null, can_release: true, ...over })
+  const h = (over: Partial<TrackerHealth> = {}): TrackerHealth => ({ tracker_host: 'a.example', torrents: 60, working: 20, problems: 0, unregistered: 40, silent: 0, healthy: true, hold: 'share', held: 40, since: at(-60), until: null, can_release: true, released: false, ...over })
   const text = (over: Partial<TrackerHealth>) => trackerHoldText(h(over)).join(' ')
   it('a tracker with problems: counts, waiting time from the beginning, approvals withdrawn', () => {
     const t = text({ hold: 'unhealthy', healthy: false, problems: 14, working: 23, unregistered: 2, silent: 1, torrents: 40, held: 2 })
@@ -73,7 +73,7 @@ describe('holds', () => {
     expect(text({})).not.toContain('not on hold')
   })
   it('names the state of a tracker', () => {
-    expect([h({ healthy: false, hold: 'unhealthy' }), h({ healthy: null }), h(), h({ hold: null })].map((x) => trackerState(x).label)).toEqual(['Has problems', 'No answer yet', 'On hold', 'Works'])
+    expect([h({ healthy: false, hold: 'unhealthy' }), h({ healthy: null }), h(), h({ released: true }), h({ hold: null })].map((x) => trackerState(x).label)).toEqual(['Has problems', 'No answer yet', 'On hold', 'Released', 'Works'])
     expect(TRACKERS_HELP).toMatch(/up to 10 of your torrents waits 8 days, or until you release it/)
   })
   it('says what releasing does', () => {

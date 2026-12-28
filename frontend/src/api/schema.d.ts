@@ -2427,6 +2427,11 @@ export interface components {
             hold: string | null;
             /** Problems */
             problems: number;
+            /**
+             * Released
+             * @default false
+             */
+            released: boolean;
             /** Silent */
             silent: number;
             /** Since */
@@ -2456,6 +2461,11 @@ export interface components {
             held: number;
             /** Kind */
             kind: string;
+            /**
+             * Released
+             * @default false
+             */
+            released: boolean;
             /**
              * Since
              * Format: date-time
