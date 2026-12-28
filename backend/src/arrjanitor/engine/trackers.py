@@ -12,14 +12,16 @@ import re
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from arrjanitor.contracts.engine import TorrentKey, TrackerHold, TrackerObservation
+from arrjanitor.contracts.engine import TorrentKey, TrackerHealth, TrackerHold, TrackerObservation
 from arrjanitor.contracts.models import (
     MessageMark,
     MessageMeaning,
     ScanSnapshot,
     TorrentInfo,
+    TorrentState,
     TrackerClass,
     TrackerState,
     TrackerStatus,
@@ -186,45 +188,160 @@ def watches_by_key(snapshot: ScanSnapshot) -> dict[TorrentKey, TrackerWatch]:
     return {(cid, normalize_hash(h) or ""): w for (cid, h), w in snapshot.unregistered.watches.items()}
 
 
-# ------------------------------------------------------------------------------------- outage guard
+# ---------------------------------------------------------------------------- trackers with problems
 
-SHARE_MIN = 3  # torrents
-BURST_WINDOW = timedelta(hours=24)
-BURST_MIN = 10  # together with 5 % of the host's torrents
+# An outage does not only produce timeouts: some announces are answered with "torrent not found". One message proves
+# nothing, so the guard looks at everything a tracker's torrents report in the same scan (U5, U5b).
+# Outages of up to a week are waited out: a week, and a day for every torrent to announce again.
+LONG = timedelta(days=8)
+YOUNG_SHARE = 10  # 1 / 10 %
+PROBLEMS_MIN = 3
+SHARE_MIN = 3  # torrents, while another one works
+SHARE_HOLD = timedelta(days=14)  # while another one works; without any the hold has no end
+BURST_WINDOW = timedelta(hours=72)  # together with 5 % of the host's torrents; an outage can spread slowly
+BURST_MIN = 10
 BURST_SHARE = 20  # 1 / 5 %
-BURST_ALWAYS = 25  # whatever the share
-BURST_HOLD = timedelta(days=7)
+BURST_ALWAYS = 25  # within a day, whatever the share
+BURST_ALWAYS_WINDOW = timedelta(hours=24)
+_ACTIVE = (TorrentState.SEEDING, TorrentState.DOWNLOADING)  # others do not announce and stay blank for good
 
 
-def _says_unregistered(host: str, o: TrackerObservation, watched: bool) -> bool:
-    """``host`` calls this torrent unregistered now. A tracker that is just being asked again keeps its last answer
-    while the streak runs, and a status without a host may be about any of the torrent's trackers."""
-    classes = [c for s, c in o.statuses if _host(s.host) in (host, None)]
-    if not classes or TrackerClass.OK in classes:
+@dataclass(slots=True)
+class _Host:
+    """What the torrents of one tracker report now; every torrent is in one of the first four."""
+
+    working: set[TorrentKey] = field(default_factory=set)
+    problems: set[TorrentKey] = field(default_factory=set)
+    unregistered: set[TorrentKey] = field(default_factory=set)
+    silent: set[TorrentKey] = field(default_factory=set)
+    asked_again: set[TorrentKey] = field(default_factory=set)  # silent, an announce runs, streak goes on
+    active: int = 0  # torrents that should announce and were read
+    blank: int = 0  # of these, without any answer yet
+
+    @property
+    def total(self) -> int:
+        return len(self.working) + len(self.problems) + len(self.unregistered) + len(self.silent)
+
+    @property
+    def said(self) -> set[TorrentKey]:
+        return self.unregistered | self.asked_again
+
+
+def _hosts(
+    observations: Sequence[TrackerObservation], snapshot: ScanSnapshot, watches: Mapping[TorrentKey, TrackerWatch]
+) -> dict[str, _Host]:
+    torrents: dict[TorrentKey, list[TorrentInfo]] = defaultdict(list)
+    for cs in snapshot.clients:
+        for t in cs.torrents:
+            torrents[(t.client_id, normalize_hash(t.hash) or "")].append(t)
+    out: dict[str, _Host] = defaultdict(_Host)
+    for o in observations:
+        ts = torrents[o.key]
+        names = {h for t in ts for h in tracker_hosts(t.trackers)}
+        # a host the client names only in its status counts too: the guard must see every host that says so
+        names |= {h for h in (_host(s.host) for s, _ in o.statuses) if h}
+        no_error = not o.statuses and any(t.tracker_status == () for t in ts)  # "no tracker reports an error"
+        for name in names:
+            host = out[name]
+            own = [(s, c) for s, c in o.statuses if _host(s.host) == name]
+            unnamed = [(s, c) for s, c in o.statuses if _host(s.host) is None]
+            if len(names) == 1:
+                own, unnamed = own + unnamed, []
+            classes = {c for _, c in own}
+            if no_error or TrackerClass.OK in classes:
+                host.working.add(o.key)
+            elif classes & _TROUBLE:
+                host.problems.add(o.key)
+            elif TrackerClass.UNREGISTERED in classes or any(c is TrackerClass.UNREGISTERED for _, c in unnamed):
+                host.unregistered.add(o.key)
+            else:
+                host.silent.add(o.key)
+                if TrackerClass.NOT_OBSERVED in classes and o.key in watches:
+                    host.asked_again.add(o.key)
+            if own and any(t.state in _ACTIVE for t in ts):
+                host.active += 1
+                # a message the owner marked "ignore" is an answer, too
+                host.blank += all(c in _NO_ANSWER and not s.message for s, c in own)
+    return out
+
+
+_TROUBLE = {TrackerClass.TRACKER_PROBLEM, TrackerClass.UNKNOWN_ERROR}
+_NO_ANSWER = {TrackerClass.BLANK, TrackerClass.NOT_OBSERVED}
+
+
+def _just_started(h: _Host) -> bool:
+    """Most torrents that should announce have no answer yet: the client was started a moment ago."""
+    return 2 * h.blank > h.active
+
+
+def _unhealthy(h: _Host, fresh: int) -> bool:
+    w, p = len(h.working), len(h.problems)
+    n = w + p + fresh
+    if p >= PROBLEMS_MIN and 10 * (p + fresh) >= n:
+        return True
+    if p >= 2 and p + fresh >= 3 and n >= 5 and 5 * w < 4 * n:
+        return True
+    return w == 0 and p >= 1 and p + len(h.unregistered) >= 2
+
+
+def _is_fresh(w: TrackerWatch | None, snapshot: ScanSnapshot, now: datetime | None) -> bool:
+    """A torrent that turned unregistered may be a sign of an outage, unless that was settled while its tracker was
+    fine: a long list of dead torrents must not make a tracker look broken for ever."""
+    if w is None or snapshot.unregistered is None:
+        return True
+    if w.baseline is True:
         return False
-    return TrackerClass.UNREGISTERED in classes or (watched and TrackerClass.NOT_OBSERVED in classes)
+    given = snapshot.unregistered
+    settled = now is not None and w.scans >= given.min_scans and now - as_utc(w.since) >= given.min_age
+    return w.paused is True or not settled
+
+
+def _health(
+    name: str,
+    h: _Host,
+    snapshot: ScanSnapshot,
+    watches: Mapping[TorrentKey, TrackerWatch],
+    now: datetime | None = None,
+) -> TrackerHealth:
+    now = now or max((as_utc(cs.fetched_at) for cs in snapshot.clients), default=None)
+    fresh = sum(_is_fresh(watches.get(k), snapshot, now) for k in h.unregistered)
+    healthy: bool | None = True
+    if _unhealthy(h, fresh):
+        healthy = False
+    elif not (h.working or h.problems or h.unregistered) or _just_started(h):
+        healthy = None
+    return TrackerHealth(name, len(h.working), len(h.problems), len(h.unregistered), len(h.silent), healthy)
+
+
+def tracker_health(observations: Sequence[TrackerObservation], snapshot: ScanSnapshot) -> list[TrackerHealth]:
+    """U5b, one per tracker host, sorted. Uses the streaks in ``snapshot.unregistered`` when they are there (the ones
+    stored by the previous run will do); without them every unregistered torrent counts as a new one."""
+    watches = watches_by_key(snapshot)
+    return [_health(n, h, snapshot, watches) for n, h in sorted(_hosts(observations, snapshot, watches).items())]
 
 
 def _burst(starts: Sequence[tuple[datetime, TorrentKey]], total: int, now: datetime) -> set[TorrentKey]:
-    """Torrents in a 24 h window that holds enough streak starts and whose newest start is less than 7 days ago."""
+    """Torrents in a window that holds enough streak starts and whose newest start is recent."""
     ordered = sorted(starts)
     times = [at for at, _ in ordered]
     held: set[TorrentKey] = set()
-    done = 0  # everything before this position is already held
-    for i, first in enumerate(times):
-        end = bisect_right(times, first + BURST_WINDOW)
-        n = end - i
-        if n < BURST_MIN or (n < BURST_ALWAYS and n * BURST_SHARE < total):
-            continue
-        if now < times[end - 1] + BURST_HOLD:
-            held.update(k for _, k in ordered[max(i, done) : end])
-            done = end
+    for window, enough in (
+        (BURST_WINDOW, lambda n: n >= BURST_MIN and n * BURST_SHARE >= total),
+        (BURST_ALWAYS_WINDOW, lambda n: n >= BURST_ALWAYS),
+    ):
+        done = 0  # everything before this position is already held
+        for i, first in enumerate(times):
+            end = bisect_right(times, first + window)
+            if enough(end - i) and now < times[end - 1] + LONG:
+                held.update(k for _, k in ordered[max(i, done) : end])
+                done = end
     return held
 
 
 def tracker_holds(snapshot: ScanSnapshot, now: datetime) -> list[TrackerHold]:
-    """Outage guard (U5): trackers of which too many torrents are unregistered at once, sorted by host. Released
-    torrents still count towards the limits (a later one is held again) but are not listed."""
+    """Outage guard (U5, U5b): trackers whose "unregistered" cannot be believed now, sorted by host. Released
+    torrents still count towards the limits (a later one is held again) but are not listed, except for a tracker with
+    problems: that hold cannot be released."""
     if snapshot.unregistered is None:
         return []
     return holds_from(snapshot, classify_trackers(snapshot, snapshot.unregistered.marks), now)
@@ -233,35 +350,46 @@ def tracker_holds(snapshot: ScanSnapshot, now: datetime) -> list[TrackerHold]:
 def holds_from(snapshot: ScanSnapshot, observations: Sequence[TrackerObservation], now: datetime) -> list[TrackerHold]:
     now = require_aware(now, "now")
     watches = watches_by_key(snapshot)
-    hosts: dict[TorrentKey, set[str]] = defaultdict(set)
-    for cs in snapshot.clients:
-        for t in cs.torrents:
-            hosts[(t.client_id, normalize_hash(t.hash) or "")].update(tracker_hosts(t.trackers))
-    totals: dict[str, int] = defaultdict(int)
-    said: dict[str, list[TrackerObservation]] = defaultdict(list)
-    for o in observations:
-        # a host the client names only in its status counts too: the guard must see every host that says so
-        for host in hosts[o.key] | {h for h in (_host(s.host) for s, _ in o.statuses) if h}:
-            totals[host] += 1
-            if _says_unregistered(host, o, o.key in watches):
-                said[host].append(o)
-
     out: list[TrackerHold] = []
-    for host in sorted(said):
-        now_unregistered, total = said[host], totals[host]
-        starts = {o.key: _start(watches.get(o.key), now) for o in now_unregistered}
-        fresh = [(starts[k], k) for k in starts if not _is_baseline(watches.get(k))]
-        burst = _burst(fresh, total, now)
-        n = len(now_unregistered)
-        share = n >= SHARE_MIN and 2 * n >= total
-        held = set(starts) if share else burst
-        keys = tuple(sorted(k for k in held if not _is_released(watches.get(k))))
-        if not keys:
+    for name, h in sorted(_hosts(observations, snapshot, watches).items()):
+        if not h.said:
             continue
-        since = max(starts[k] for k in keys)
-        until = None if share else max(starts[k] for k in burst) + BURST_HOLD
-        out.append(TrackerHold(host, "share" if share else "burst", n, total, since, until, keys))
+        starts = {k: _start(watches.get(k), now) for k in h.said}
+        kind, held, until = _hold(name, h, starts, snapshot, watches, now)
+        keys = tuple(sorted(k for k in held if kind == "unhealthy" or not _is_released(watches.get(k))))
+        if keys:
+            out.append(TrackerHold(name, kind, len(h.said), h.total, max(starts[k] for k in keys), until, keys))
     return out
+
+
+def _hold(
+    name: str,
+    h: _Host,
+    starts: Mapping[TorrentKey, datetime],
+    snapshot: ScanSnapshot,
+    watches: Mapping[TorrentKey, TrackerWatch],
+    now: datetime,
+) -> tuple[str, set[TorrentKey], datetime | None]:
+    """(kind, held torrents, end) of the strongest reason to hold; nothing held = the tracker is believed."""
+    everything, newest = set(starts), max(starts.values())
+    healthy = _health(name, h, snapshot, watches, now).healthy
+    if healthy is False or (healthy is None and _just_started(h)):
+        return "unhealthy", everything, None
+    n, w, p = len(everything), len(h.working), len(h.problems)
+    if n >= 2 and w == 0:  # no torrent shows that the tracker answers properly
+        return "share", everything, None
+    if n >= SHARE_MIN and n >= w + p and now < newest + SHARE_HOLD:
+        return "share", everything, newest + SHARE_HOLD
+    # A tenth of the tracker's torrents turned lately or report errors, also when we only started looking then. That is
+    # every deletion on a tracker with up to ten torrents: the few others are little evidence, and none if there is no
+    # other. So it takes longer than any usual outage instead of two days.
+    young = {k for k, at in starts.items() if now < at + LONG}
+    if young and YOUNG_SHARE * (len(young) + p) >= w + p + len(young):
+        return "share", young, max(starts[k] for k in young) + LONG
+    burst = _burst([(at, k) for k, at in starts.items() if not _is_baseline(watches.get(k))], h.total, now)
+    if burst:  # the others that turned lately are no more believable than those that make the burst
+        burst |= young
+    return "burst", burst, max((starts[k] for k in burst), default=now) + LONG
 
 
 def _start(w: TrackerWatch | None, now: datetime) -> datetime:
@@ -281,4 +409,12 @@ def watch_of(watches: Mapping[TorrentKey, TrackerWatch], key: TorrentKey, now: d
     return watches.get(key) or TrackerWatch(since=now, scans=0)
 
 
-__all__ = ["classify_message", "classify_trackers", "holds_from", "tracker_holds", "watch_of", "watches_by_key"]
+__all__ = [
+    "classify_message",
+    "classify_trackers",
+    "holds_from",
+    "tracker_health",
+    "tracker_holds",
+    "watch_of",
+    "watches_by_key",
+]

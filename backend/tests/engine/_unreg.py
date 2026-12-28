@@ -18,7 +18,7 @@ from arrjanitor.contracts.models import (
 )
 from arrjanitor.contracts.tracker_messages import tracker_message_key
 
-from ._world import at
+from ._world import World, at, h
 
 HOST = "tracker.example.org"  # the host of World.torrent()
 GONE = "Unregistered torrent"
@@ -54,10 +54,26 @@ def turned_on(
     return dataclasses.replace(snap, unregistered=given)
 
 
+def with_working(snap: ScanSnapshot, n: int = 40) -> ScanSnapshot:
+    """``n`` more torrents on the same tracker that work: the evidence that it answers properly (U5b)."""
+    if any(t.hash == h("a1100") for c in snap.clients for t in c.torrents):
+        return snap
+    w = World()
+    working = (status("", state=TrackerState.WORKING),)
+    for i in range(n):
+        size = 77_000_000 + i
+        w.torrent(h(f"a11{i:02}"), name=f"working {i}", size_bytes=size, tracker_status=working, tracker_count=1,
+                  files=(f"working {i}.bin",), file_sizes=(size,), save_path=f"/working/{i}")  # fmt: skip
+    first, *rest = snap.clients
+    first = dataclasses.replace(first, torrents=(*first.torrents, *w.torrents[1]))
+    return dataclasses.replace(snap, clients=(first, *rest))
+
+
 def unregister(snap: ScanSnapshot, keys: Iterable, w: TrackerWatch | None = None, **kw) -> ScanSnapshot:
     """The setting is on and the only tracker of ``keys`` says "Unregistered torrent", long enough by default. Every
     other torrent works."""
     keys = set(keys)
+    snap = with_working(snap)
 
     def change(t: TorrentInfo) -> TorrentInfo:
         s = status() if (t.client_id, t.hash) in keys else status("", state=TrackerState.WORKING)

@@ -195,11 +195,11 @@ def test_other_trackers_not_shown_waits() -> None:
 def test_outage_guard_holds_and_release_lets_go() -> None:
     w = current()
     keys = [KA, *((1, w.torrent(h(i), **one_file(f"m{i}.mkv", GB + i)).hash) for i in range(1, 6))]
-    snap = unregister(w.snapshot(), keys)
+    snap = unregister(w.snapshot(), keys, watch(5))
     d = decide(snap)
     assert d.status is DecisionStatus.WAITING and codes(d)[0] is ReasonCode.UNREGISTERED_TRACKER_HOLD
     assert actions(snap, approved=keys).actions == ()
-    free = unregister(w.snapshot(), keys, watch(guard_released=True))
+    free = unregister(w.snapshot(), keys, watch(5, guard_released=True))
     assert {x.key for x in actions(free, approved=keys).actions} == set(keys)
 
 

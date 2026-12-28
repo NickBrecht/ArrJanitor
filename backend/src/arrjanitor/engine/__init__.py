@@ -1,9 +1,9 @@
 """Engine: superseded and unregistered detection, safety rules, planner, executor.
 
-Exposes module-level ``detect``, ``evaluate``, ``plan``, ``execute``, ``classify_message``, ``classify_trackers`` and
-``tracker_holds`` matching ``arrjanitor.contracts.engine.EngineProtocol``. Pure: no HTTP, no DB, no wall clock;
-``execute`` is the only function that calls anything with side effects (the adapters it is given), and never when
-``dry_run=True``.
+Exposes module-level ``detect``, ``evaluate``, ``plan``, ``execute``, ``classify_message``, ``classify_trackers``,
+``tracker_health`` and ``tracker_holds`` matching ``arrjanitor.contracts.engine.EngineProtocol``. Pure: no HTTP, no DB,
+no wall clock; ``execute`` is the only function that calls anything with side effects (the adapters it is given), and
+never when ``dry_run=True``.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from .detect import IMPORT_MATCH_TOLERANCE, detect
 from .evaluate import evaluate
 from .executor import execute
 from .planner import plan
-from .trackers import classify_message, classify_trackers, tracker_holds
+from .trackers import classify_message, classify_trackers, tracker_health, tracker_holds
 
 # Capability flags read by the runner. MEDIA_SERVER_CHECK: SPEC 5.5 implemented and tested (D17-D26, P1).
 # UNREGISTERED_CHECK: SPEC 5.7 (test_unregistered.py, test_unregistered_properties.py).
@@ -29,5 +29,6 @@ __all__ = [
     "evaluate",
     "execute",
     "plan",
+    "tracker_health",
     "tracker_holds",
 ]

@@ -235,7 +235,7 @@ def test_ordinary_first_use_is_never_held() -> None:
 
 
 def test_a_whole_tracker_turning_at_once_is_held() -> None:
-    for total in (3, 10, 113, 660):
+    for total in (2, 3, 10, 113, 660):
         (hold,) = guard(tracker("a.example", total, (total, watch(0, 1))), tracker("b.example", 50, (1, watch())))
         assert (hold.host, hold.kind, hold.unregistered, hold.total) == ("a.example", "share", total, total)
         assert hold.until is None and len(hold.keys) == total
@@ -246,14 +246,15 @@ def test_a_whole_tracker_turning_at_once_is_held() -> None:
 @pytest.mark.parametrize(
     ("total", "n", "kind"),
     [
-        (1, 1, None),
-        (2, 2, None),
-        (5, 3, "share"),
-        (6, 3, "share"),
-        (7, 3, None),
+        (1, 1, "share"),  # nothing to compare with
+        (2, 2, "share"),
+        (10, 1, "share"),  # a tenth of the tracker
+        (11, 1, None),
+        (113, 1, None),
+        (20, 2, "share"),
         (200, 9, None),
-        (200, 10, "burst"),
-        (201, 10, None),
+        (201, 11, "burst"),
+        (221, 11, None),
         (2000, 24, None),
         (2000, 25, "burst"),
     ],
@@ -263,28 +264,41 @@ def test_guard_limits(total, n, kind) -> None:
     assert [x.kind for x in holds] == ([] if kind is None else [kind])
 
 
-def test_burst_ends_seven_days_after_its_newest_start() -> None:
-    rows = tracker("a.example", 100, (6, watch(3)), (6, watch(2.5)))
+def test_burst_ends_eight_days_after_its_newest_start() -> None:
+    rows = tracker("a.example", 200, (6, watch(3)), (6, watch(2.5)))
     (hold,) = guard(rows)
-    assert hold.kind == "burst" and hold.until == NOW + timedelta(days=4.5)
+    assert hold.kind == "burst" and hold.until == NOW + timedelta(days=5.5)
     assert hold.since == NOW - timedelta(days=2.5)
     assert len(guard(rows, now=hold.until - timedelta(seconds=1))) == 1
     assert guard(rows, now=hold.until) == []
 
 
-def test_burst_window_is_a_day_and_ignores_baseline() -> None:
-    spread = [(1, watch(1 + i * 0.2)) for i in range(12)]  # 6 per day
-    assert guard(tracker("a.example", 100, *spread)) == []
-    assert guard(tracker("a.example", 100, (30, watch(1, baseline=True)), (9, watch(1)))) == []
+def test_burst_window_is_three_days_and_ignores_baseline() -> None:
+    spread = [(1, watch(1 + i * 0.4)) for i in range(12)]  # 8 in three days
+    assert guard(tracker("a.example", 200, *spread)) == []
+    assert guard(tracker("a.example", 1000, (30, watch(1, baseline=True)), (9, watch(1)))) == []
     # an old single one does not become part of a later burst
-    (hold,) = guard(tracker("a.example", 100, (1, watch(30)), (10, watch(1))))
+    (hold,) = guard(tracker("a.example", 200, (1, watch(30)), (10, watch(1))))
     assert len(hold.keys) == 10
+
+
+def test_a_dead_part_does_not_hold_a_tracker_for_ever() -> None:
+    dead = watch(8.1, baseline=True)
+    assert guard(tracker("a.example", 100, (30, dead))) == []  # a week and a day after we first saw them
+    (hold,) = guard(tracker("a.example", 100, (30, watch(7, baseline=True))))
+    assert hold.kind == "share" and hold.until == NOW + timedelta(days=1)
+    (hold,) = guard(tracker("a.example", 100, (60, dead)))  # most of the tracker: two weeks
+    assert hold.kind == "share" and hold.until == NOW + timedelta(days=14 - 8.1)
+    assert guard(tracker("a.example", 100, (60, watch(14)))) == []
+    (hold,) = guard(tracker("a.example", 60, (60, watch(400))))  # nothing works: until the owner releases it
+    assert hold.until is None and len(hold.keys) == 60
+    assert guard(tracker("a.example", 60, (60, watch(400, guard_released=True)))) == []
 
 
 def test_released_torrents_are_not_held_but_still_count() -> None:
     free = watch(2, guard_released=True)
-    assert guard(tracker("a.example", 100, (12, free))) == []
-    (hold,) = guard(tracker("a.example", 100, (12, free), (1, watch(1.5))))
+    assert guard(tracker("a.example", 200, (12, free))) == []
+    (hold,) = guard(tracker("a.example", 200, (12, free), (1, watch(1.5))))
     assert len(hold.keys) == 1 and hold.unregistered == 13  # a later one is held again
 
 

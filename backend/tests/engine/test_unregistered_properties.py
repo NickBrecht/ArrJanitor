@@ -54,7 +54,10 @@ def _mixed(snap, rng, share: float):
 
     def change(t):
         s = status() if (t.client_id, t.hash) in gone else rng.choice(rest)
-        return dataclasses.replace(t, tracker_status=(s,), tracker_count=1)
+        # a tracker of its own for every torrent: the outage guard is not what is tested here
+        host = f"t{t.hash[-8:]}c{t.client_id}.example.org"
+        s = dataclasses.replace(s, host=host)
+        return dataclasses.replace(t, tracker_status=(s,), tracker_count=1, trackers=(f"https://{host}/a",))
 
     choices = {k: rng.random() < 0.8 for k in gone if rng.random() < 0.8}
     return turned_on(edit(snap, change), dict.fromkeys(gone, RELEASED), choices=choices), gone

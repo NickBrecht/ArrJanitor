@@ -10,7 +10,7 @@ import dataclasses
 import posixpath
 from datetime import datetime
 
-from arrjanitor.contracts.engine import CandidateDecision, Reason, TorrentAssessment, TorrentKey
+from arrjanitor.contracts.engine import CandidateDecision, Reason, TorrentAssessment, TorrentKey, TrackerHold
 from arrjanitor.contracts.models import (
     CandidateKind,
     CrossSeedPolicy,
@@ -39,7 +39,7 @@ from .evaluate import (
     _SharedDataIndex,
     unaccounted_reason,
 )
-from .trackers import classify_trackers, holds_from, watch_of, watches_by_key
+from .trackers import classify_trackers, holds_from, tracker_health, watch_of, watches_by_key
 
 _MIN_MEDIA_BYTES = 1 << 20  # smaller files say nothing about whose data it is (6.4)
 
@@ -48,10 +48,12 @@ _APPENDED = frozenset(
         ReasonCode.UNREGISTERED,
         ReasonCode.UNREGISTERED_NOT_PERSISTENT,
         ReasonCode.UNREGISTERED_TRACKER_HOLD,
+        ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY,
         ReasonCode.UNREGISTERED_OTHER_TRACKERS,
         ReasonCode.UNREGISTERED_NOT_CONFIRMED,
     }
 )
+_HOLDS = (ReasonCode.UNREGISTERED_TRACKER_HOLD, ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY)
 
 
 class _LibraryUse:
@@ -124,6 +126,7 @@ class UnregisteredRules:
         self.policy, self.shared, self.now, self.reappeared = policy, shared, now, reappeared
         self.observations = {o.key: o for o in classify_trackers(snapshot, self.input.marks)}
         self.holds = holds_from(snapshot, list(self.observations.values()), now)
+        self.health = {h.host: h for h in tracker_health(list(self.observations.values()), snapshot)}
         self.held = {h.host: frozenset(h.keys) for h in self.holds}
         self.watches = watches_by_key(snapshot)
         self.choices = {(cid, normalize_hash(h) or ""): v for (cid, h), v in self.input.delete_choices.items()}
@@ -252,6 +255,18 @@ class UnregisteredRules:
                 )
             )
             at = None
+        for hold in self.holds:
+            if a.key in self.held[hold.host]:
+                wait.append(self._hold_reason(hold))
+                at = None if hold.until is None else _not_before(at, hold.until)
+        if w.paused and not any(r.code in _HOLDS for r in wait):  # the streak has not started again yet
+            wait.append(
+                Reason(
+                    ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY,
+                    "Its tracker had problems in the last scan; the waiting time starts again when it works",
+                )
+            )
+            at = None
         if self.now < ready or w.scans < self.input.min_scans:
             age = max(0.0, (self.now - as_utc(w.since)).total_seconds())
             wait.append(
@@ -263,18 +278,6 @@ class UnregisteredRules:
             )
             if self.now >= ready:  # only scans are missing: when they run is not known here
                 at = None
-        for hold in self.holds:
-            if a.key not in self.held[hold.host]:
-                continue
-            until = "while that lasts" if hold.until is None else f"until {fmt_dt(hold.until)}"
-            wait.append(
-                Reason(
-                    ReasonCode.UNREGISTERED_TRACKER_HOLD,
-                    f"{hold.unregistered} of {hold.total} torrents of {hold.host} are unregistered, which looks like "
-                    f"a tracker problem; held {until}, or until you release the tracker",
-                )
-            )
-            at = None if hold.until is None else _not_before(at, hold.until)
         back = self.reappeared.get(a.key)
         if back is not None and self.now <= back:
             wait.append(_BACK_NOW)
@@ -284,6 +287,25 @@ class UnregisteredRules:
             )
             at = None
         return wait, at
+
+    def _hold_reason(self, hold: TrackerHold) -> Reason:
+        health, host = self.health[hold.host], hold.host
+        cannot_tell = "we cannot tell a deleted torrent from a tracker problem"
+        if hold.kind == "unhealthy":
+            code = ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY
+            if health.healthy is None:
+                return Reason(
+                    code, f"Most torrents of {host} have no answer yet (client just started?), so {cannot_tell}"
+                )
+            text = f"{host} has problems: {health.problems} of {health.torrents} torrents report errors"
+            return Reason(code, f"{text} and {health.working} work, so {cannot_tell}")
+        until = "while that lasts" if hold.until is None else f"until {fmt_dt(hold.until)}"
+        end = f"held {until}, or until you release the tracker"
+        if health.working:
+            text = f"{hold.unregistered} of {hold.total} torrents of {host} are unregistered, which looks like a"
+            return Reason(ReasonCode.UNREGISTERED_TRACKER_HOLD, f"{text} tracker problem; {end}")
+        text = f"No other torrent shows that {host} works, so {cannot_tell}; {end}"
+        return Reason(ReasonCode.UNREGISTERED_TRACKER_HOLD, text)
 
     def _data_choice(self, a: TorrentAssessment, t: TorrentInfo, same, other, linked, unread) -> tuple[DataChoice, str]:
         """U7: what may happen to the data, and why it stays."""
