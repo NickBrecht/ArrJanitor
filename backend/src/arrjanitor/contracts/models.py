@@ -583,9 +583,9 @@ class MessageMark:
 class TrackerWatch:
     """How long a torrent has been unregistered without interruption, this run included (SPEC 5.7 U4)."""
 
-    since: datetime  # start of the first scan of the current streak
+    since: datetime  # start of the first scan of the current streak (of the message, if it was marked later: U4)
     scans: int  # successful scans in the streak (>= 1)
-    baseline: bool = False  # already unregistered in the first scan after the setting was turned on
+    baseline: bool = False  # not news (U4): never read before, or unregistered before a blank; no part of a burst
     guard_released: bool = False  # the owner released it from the U5 hold
 
 
@@ -617,7 +617,7 @@ class ScanSnapshot:
     vanished: tuple[VanishedTorrent, ...] = ()  # SPEC 6.4c; sorted by (client_id, hash)
     # SPEC 6.6 "reappeared": (client_id, hash) -> when the torrent came back after it was gone or removed; its grace
     # period starts no earlier than this
-    reappeared: Mapping[tuple[int, str], datetime] = field(default_factory=dict)
+    reappeared: Mapping[tuple[int, str], datetime] = field(default_factory=dict)  # never eligible while now <= this
     unregistered: UnregisteredInput | None = None  # SPEC 5.7; None = off
 
 

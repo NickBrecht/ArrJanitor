@@ -673,7 +673,9 @@ class MediaServerCheckOut(Model):
 class ApprovalRevokedOut(Model):
     at: datetime  # when the run returned the approval to pending_approval
     from_action: RuleAction | None  # action the owner had approved
-    to_action: RuleAction | None  # more destructive action it would now take
+    to_action: RuleAction | None  # more destructive action it would now take; null for "vanished_sharer"
+    # "more_destructive" | "vanished_sharer" (a torrent with the same data left the client's list, SPEC 6.4c)
+    cause: str = "more_destructive"
 
 
 class DataGroupMemberOut(Model):
@@ -796,7 +798,7 @@ class CandidateOut(Model):
     # (tracker rules do not apply) and ``superseded_at`` is ``unregistered.since`` (for sorting). A superseded
     # candidate that is unregistered as well has kind "superseded" with ``unregistered`` set until U9 switches it.
     kind: CandidateKind = CandidateKind.SUPERSEDED
-    requires_approval: bool = False  # true: needs an individual approval in every mode; not part of bulk approve
+    requires_approval: bool = False  # true: needs the owner's approval in every mode, automatic included
     unregistered: UnregisteredOut | None = None
     summary: str = ""  # one plain sentence with the real values (SPEC 8.9); show it as is
     notes: list[CandidateNoteOut] = []
@@ -840,8 +842,9 @@ class CandidateActionOut(Model):
 
 
 class CandidateBulkIn(Model):
-    ids: Annotated[list[int], Field(min_length=1, max_length=500)]
+    ids: Annotated[list[int], Field(min_length=1, max_length=500)]  # explicit ids only; there is no filter form
     verb: CandidateVerb
+    preview: bool = False  # true: change nothing, only report what the verb would do
 
 
 class BulkError(Model):
@@ -850,10 +853,25 @@ class BulkError(Model):
     message: str
 
 
+class BulkBytes(Model):
+    count: int
+    bytes: int
+
+
+class BulkApproveTotals(Model):
+    """For approve: how the updated ids would be handled now. Every item uses its default; the choice to delete the
+    data of one unregistered torrent is never part of a bulk request (SPEC 5.7 U8)."""
+
+    torrent_only: BulkBytes  # removed, data stays on disk (also pause/tag); bytes = size of that data
+    with_data: BulkBytes  # removed with data; bytes = reclaimable bytes (an upper bound)
+
+
 class CandidateBulkOut(Model):
     updated: list[int]
     errors: list[BulkError]
     apply_run_id: int | None
+    approve_totals: BulkApproveTotals | None = None  # only for approve
+    preview: bool = False
 
 
 # ------------------------------------------------------------------------------------------- audit

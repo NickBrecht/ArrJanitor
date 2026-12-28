@@ -708,8 +708,8 @@ marks it. "Any error" is never read as unregistered.
 **U3 Marks.** `GET /unregistered/messages` lists the distinct messages of the latest snapshot with their class; the
 owner marks one as `removed` or `ignore`, for one tracker or all (table `tracker_message_mark`, unique by key and host;
 a new mark replaces the old one). `removed` is refused (409) for messages of step 2. Marks compare the whole key, apply
-from the next scan, and are audited as `config_changed`. A torrent whose message becomes UNREGISTERED through a mark
-starts its streak then.
+from the next scan, and are audited as `config_changed`. For the streak of torrents that already show the message see
+U4.
 
 **U6 Several trackers** (`TrackerObservation.overall`, first match): any OK -> OK; any UNREGISTERED and all reported
 ones UNREGISTERED -> UNREGISTERED; any TRACKER_PROBLEM -> that; any UNKNOWN_ERROR -> that; any NOT_OBSERVED -> that;
@@ -719,23 +719,31 @@ more than the client told us.
 
 **U4 Persistence** (runner, table `unregistered_watch`). After every run that is not partial, dry runs included:
 UNREGISTERED starts a streak (`since` = start of the run, `scans` = 1) or adds a scan; NOT_OBSERVED leaves it as it is;
-every other class deletes it, as does the torrent leaving the list. The streak is updated before `detect`, so the
-current scan counts. Required: `scans >= unregistered_min_scans` (default 3) **and** `now - since >=
-unregistered_min_hours` (default 48), else `UNREGISTERED_NOT_PERSISTENT`. 48 h covers a weekend outage's first days and
-a client restart (which blanks the messages and so restarts the clock); 3 scans stop two far-apart samples from passing.
-NOT_OBSERVED in this run -> waits with `UNREGISTERED_NOT_CONFIRMED`: a torrent is acted on only if the tracker says so
-now. Turning the setting off deletes the table. Rows from the first run after turning it on are `baseline`: they did not
-turn up together, we only started looking.
+every other class ends it, as does the torrent leaving the list. The table also follows every other error message
+(`message_key`, `message_since`, `message_scans`): if a message the torrent has shown without a break becomes
+UNREGISTERED only because the owner marked it, the streak takes over `message_since` and `message_scans`. Marking a
+message is not a tracker event. The streak is updated before `detect`, so the current scan counts. Required: `scans >=
+unregistered_min_scans` (default 3) **and** `now - since >= unregistered_min_hours` (default 48), else
+`UNREGISTERED_NOT_PERSISTENT`. 48 h covers a weekend outage's first days and a client restart (which blanks the messages
+and so restarts the clock); 3 scans stop two far-apart samples from passing. NOT_OBSERVED in this run -> waits with
+`UNREGISTERED_NOT_CONFIRMED`: a torrent is acted on only if the tracker says so now. Turning the setting off deletes the
+table. A streak is `baseline` ("not news", U5) when it cannot be said that the torrent turned unregistered now: its
+tracker state had never been read before (the first scan after turning the setting on, a client just added, a torrent
+the reading budget had not reached), or it was unregistered before and only a blank or tracker-problem reading came
+between (a client restart blanks every message). An OK reading ends that memory.
 
-**U5 Outage guard** (`tracker_holds`, per tracker host over all clients read; torrents counted under every host in their
-`tracker_status`). Held with `UNREGISTERED_TRACKER_HOLD`:
+**U5 Outage guard** (`tracker_holds`, per tracker host over all clients read; torrents counted under every host in
+`trackers`). Held with `UNREGISTERED_TRACKER_HOLD`:
 - *share*: at least 3 of the host's torrents and at least half of them are unregistered now. Lasts as long as that;
 - *burst*: streaks (without baseline) that lie within one 24 h window, if there are at least 10 and they are at least
   5 % of the host's torrents, or at least 25 whatever the share. Ends 7 days after the newest of them started.
 
 A tracker that lost its database, or answers "unregistered" by mistake, looks exactly like this. The owner can release a
 host (`POST /unregistered/holds/release`, audited as `config_changed`): it marks the currently held torrents
-(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held. Held hosts:
+(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held. Ordinary first use
+must not trip it; permanent test, with invented hosts: A 660 torrents with 8 unregistered; B 660 with 23 + 5 + 2 of
+three wordings, two of them marked `removed` at the same moment; C 113 with 1; D 250 with 1; E 1,825 with 1: none held,
+neither when the setting is turned on, nor after the marks, nor after a client restart. Held hosts:
 `RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
 
 **U7 Data.** The action is always removal: `remove_with_data` or `remove_keep_data` (never pause or tag). First match:
@@ -756,7 +764,11 @@ configured that condition is simply not checked, and the reason text says so. A 
 the torrent, so nothing can be seeded for it. The UI and the user docs say this. Exclusions, the per-run cap, failed
 sources, file-list indexing (4.4) and the audit log apply unchanged. **Every removal needs the owner's approval of that
 one torrent, in automatic mode too** (`CandidateDecision.requires_approval`): `plan` defers it with `NOT_APPROVED`
-unless its key is approved. Bulk approve refuses it per id (409). Report mode lists only.
+unless its key is approved. Bulk approve takes them only as explicit ids the owner selected, like every bulk verb (there
+is no "approve all that match a filter", and none may be added for this kind); it always uses each item's default data
+handling, never the per-item choice to delete, and clears an older choice. `CandidateBulkIn.preview = true` changes
+nothing and answers with `approve_totals`: count and bytes that would go as "torrent only" and as "with data", which the
+UI shows before the owner confirms; the real call returns the same totals for what it approved. Report mode lists only.
 
 **U9 Superseded and unregistered.** One candidate per torrent. The superseded path wins when it is ELIGIBLE by its own
 rules: it has positive proof that the file was replaced, and turning this setting on must not add an approval to what
@@ -781,16 +793,18 @@ never removed by this section, and because it shares the data, the data stays (U
 - Candidates: enabled non-default rules sorted by `(priority, id)`. Walk the torrent's trackers in client
   order; the first rule (in rule order) with a pattern matching any tracker host wins; `tracker_host` = the
   first host of that torrent that matched it. No match -> the default rule, `tracker_host` = first tracker host.
-- **No tracker host reported (rc.5)** -> `WAITING` with `NO_TRACKER_HOST` ("the client reported no tracker for this
-  torrent, so its rule is unknown"), `eligible_at` None. A strict tracker's rule could apply, and the default rule must
-  not stand in for it. `rule_id`/`rule_name` show the default rule, `tracker_host` is None; the other checks still add
-  their reasons. This holds for torrents that really have no tracker, too: remove those by hand.
+- **No tracker host reported (rc.5)** -> `WAITING` with `NO_TRACKER_HOST` ("The client reports no tracker for this
+  torrent, so no tracker rule can be chosen. It is never removed automatically: remove it by hand in the client, or
+  exclude it."), `eligible_at` None. A strict tracker's rule could apply, and the default rule must not stand in for it.
+  `rule_id`/`rule_name` show the default rule, `tracker_host` is None; the other checks still add their reasons. This
+  holds for torrents that really have no tracker, too: remove those by hand.
 
 ### 6.2 Checks (all evaluated; every failure adds a reason)
 1. Exclusions: `label` matches `category` or any `tag` (case-insensitive, exact, trimmed) -> `EXCLUDED_LABEL`;
    `hash` equals the hash -> `EXCLUDED_HASH`. Either -> status `KEEP`.
-2. Grace: `now - superseded_at >= rule.grace` else `GRACE_NOT_ELAPSED`. For a torrent in `ScanSnapshot.reappeared`
-   the grace starts at the later of `superseded_at` and the reappearance (rc.5, 6.6).
+2. Grace: `now - superseded_at >= rule.grace` else `GRACE_NOT_ELAPSED`. For a torrent in `ScanSnapshot.reappeared` the
+   grace starts at the later of `superseded_at` and the reappearance, and `now` must be later than the reappearance
+   (rc.5, 6.6).
 3. Seed thresholds. Seed time = `seeding_time` if not None, else `now - completed_at` if `completed_at`,
    else unknown. Ratio = `ratio` or unknown. Unknown value for a configured threshold -> that threshold
    fails with `SEED_DATA_UNKNOWN`.
@@ -907,7 +921,9 @@ decision `WAITING` with `VANISHED_SHARER` ("<name> has the same data and left <c
 from
 <hold end> on if it stays away"), listed in `shares_data_with_vanished`; `eligible_at` is at least the hold end. Waiting
 and not "keep data": the state resolves itself within a day, while a removal without data would leave the files behind
-for good. In a data group (5.6 X9) one such member makes the group wait.
+for good. In a data group (5.6 X9) one such member makes the group wait. If the candidate was approved, the runner
+withdraws the approval, sets `approval_revoked = {at, from_action, to_action: null, cause: "vanished_sharer"}` and adds
+to the reason "Your approval was withdrawn; approve again after that"; the summary sentence says the same.
 
 Permanent regression test (from review): original superseded and eligible, cross-seed in the same folder listed ->
 `remove_keep_data`; the same scan with the cross-seed missing from the list must not give `remove_with_data`.
@@ -955,13 +971,15 @@ Candidates in `skipped`, `excluded`, `done`, `gone` are **never passed to `plan`
 auto mode cannot act on a skipped torrent. Every status change writes an audit `candidate_status` entry; every
 verb writes `user_decision`.
 
-**Reappeared (rc.5).** `gone` used to be final. A torrent that is listed again after its candidate was `gone`, or
-after a confirmed removal (`done`), is evaluated afresh: `decided_by/at`, `approval_revoked`, the data choice,
-`executed_at` and `result_message` are cleared and the status is computed as for a new candidate, so an old approval
-never revives. `candidate.reappeared_at` is set and passed as `ScanSnapshot.reappeared`; the rule's grace starts again
-from there (6.2), so nothing becomes eligible in the scan that finds it, unless the grace is 0. Hash exclusions still
-apply. `skipped` and `excluded` survive an absence: they are the owner's word about this hash. `done` after pause or
-tag stays `done`. A `done` removal from before rc.5 counts as reappeared only after a run has seen it absent
+**Reappeared (rc.5).** `gone` used to be final. A torrent that is listed again after its candidate was `gone`, or after
+a confirmed removal (`done`), is evaluated afresh: `decided_by/at`, `approval_revoked`, the data choice, `executed_at`
+and `result_message` are cleared and the status is computed as for a new candidate, so an old approval never revives.
+`candidate.reappeared_at` is set and passed as `ScanSnapshot.reappeared`; the rule's grace starts again from there
+(6.2), so nothing becomes eligible in the scan that finds it. With a grace of 0 it still needs one more successful scan:
+the engine keeps a torrent `WAITING` (`GRACE_NOT_ELAPSED`, "came back in this scan; needs one more scan") while `now` is
+not later than its `reappeared` time, which is the `now` of the run that found it. Hash exclusions still apply.
+`skipped` and `excluded` survive an absence: they are the owner's word about this hash. `done` after pause or tag stays
+`done`. A `done` removal from before rc.5 counts as reappeared only after a run has seen it absent
 (`candidate.absent_since`).
 
 **Unregistered candidates (rc.5, 5.7)** use the same statuses, with these differences: ELIGIBLE gives `pending_approval`

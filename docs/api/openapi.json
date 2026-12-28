@@ -34,6 +34,11 @@
             "title": "At",
             "type": "string"
           },
+          "cause": {
+            "default": "more_destructive",
+            "title": "Cause",
+            "type": "string"
+          },
           "from_action": {
             "anyOf": [
               {
@@ -334,6 +339,43 @@
         "title": "AuthStateOut",
         "type": "object"
       },
+      "BulkApproveTotals": {
+        "additionalProperties": false,
+        "description": "For approve: how the updated ids would be handled now. Every item uses its default; the choice to delete the\ndata of one unregistered torrent is never part of a bulk request (SPEC 5.7 U8).",
+        "properties": {
+          "torrent_only": {
+            "$ref": "#/components/schemas/BulkBytes"
+          },
+          "with_data": {
+            "$ref": "#/components/schemas/BulkBytes"
+          }
+        },
+        "required": [
+          "torrent_only",
+          "with_data"
+        ],
+        "title": "BulkApproveTotals",
+        "type": "object"
+      },
+      "BulkBytes": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "bytes"
+        ],
+        "title": "BulkBytes",
+        "type": "object"
+      },
       "BulkError": {
         "additionalProperties": false,
         "properties": {
@@ -413,6 +455,11 @@
             "title": "Ids",
             "type": "array"
           },
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          },
           "verb": {
             "$ref": "#/components/schemas/CandidateVerb"
           }
@@ -438,12 +485,27 @@
             ],
             "title": "Apply Run Id"
           },
+          "approve_totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BulkApproveTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "errors": {
             "items": {
               "$ref": "#/components/schemas/BulkError"
             },
             "title": "Errors",
             "type": "array"
+          },
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
           },
           "updated": {
             "items": {
