@@ -102,27 +102,31 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
   rc.3 the migration engine (only that engine, never the serving one) uses the pysqlite recipe
   (`isolation_level = None`, `BEGIN IMMEDIATE` on begin) with `transaction_per_migration`, so a revision and its
   version bump commit together or not at all (`db/recovery.py`).
-- **Interrupted migrations (2.0.0-rc.3).** After the verified backup and before the first step,
-  `arrjanitor.db.migrating` (JSON: from, to, backup, attempt, aside, activity = highest run and audit ids) is
+- **Interrupted migrations (2.0.0-rc.3; rules as of 2.0.0-rc.4).** After the verified backup and before the first
+  step, `arrjanitor.db.migrating` (JSON: from, to, backup, attempt, aside, activity = highest run and audit ids) is
   written atomically next to the database and removed after the last step; a leftover `.migrating.tmp` is deleted
   at start. At start, before the server listens and while it holds `flock` on `arrjanitor.db.lock` (a separate
   file: the database file safety rules above still hold):
-  - A **consistent** database (integrity ok, no table, column or index that only a later revision creates) is never
-    restored, whatever the marker says (also empty, unreadable, or left by a hand rollback): the marker is renamed
-    to `arrjanitor.db.stale-marker-<UTC>` and the start goes on (at head: nothing to do; behind: backup and
-    migrate). Exception, the loop guard: a marker with `attempt` 2 and the same run/audit ids as the database stops
-    with exit code 4 and the advice to delete the marker, not to restore.
-  - A database at a revision older than head that holds objects of later revisions (left by rc.2, or a step that
-    ran outside a transaction) is restored: the backup (the marker's; without a readable marker the newest clean
-    backup of the database's revision or an older one) must pass `integrity_check`, be at that revision, hold
-    nothing of later revisions, have the same highest run and audit ids, the same admin account / sources / rules
-    (row count and last change), and every setting of the backup unchanged (a setting only the database has counts
-    only if it differs from its built-in default); the database is copied aside once (`arrjanitor.db.failed-<UTC>`),
-    the backup is copied into it with the online backup API, and the migration runs once more.
-  Any refusal leaves the database unchanged and exits with code 4 (`EXIT_RESTORE_NEEDED`) and manual steps;
-  `arrjanitor restore-backup [FILE] [--force]` lists and restores backups while the server is stopped (same checks
-  without `--force`); `reset-password` refuses while a marker exists. Tests: `tests/api/test_migration_recovery.py`,
-  `tests/api/test_restore_backup_cli.py`.
+  - A **consistent** database (integrity ok, every table, column and index of its revision present, none that only
+    a later revision creates; the owner's own extra objects do not count) is never restored, whatever the marker
+    says (also empty, unreadable, or left by a hand rollback): the marker is renamed to
+    `arrjanitor.db.stale-marker-<UTC>` and the start goes on (at head: nothing to do; behind: a fresh backup, then
+    the migration from the last committed step). Loop guard: a marker with `attempt` 2 and the same run/audit ids
+    as the database stops with exit code 4 and the advice to delete the marker, not to restore.
+  - A database that is **not consistent** (objects of later revisions, left by rc.2-era builds or a step outside a
+    transaction; or, with a marker, objects of its own revision missing) is restored. The backup (the marker's;
+    without a readable marker the newest clean backup of the database's revision or an older one) must pass
+    `integrity_check`, be exactly its revision, and match the database: same highest run and audit ids, same admin
+    account / sources / rules (row count and last change), every setting of the backup unchanged (a setting only
+    the database has counts only if it differs from its built-in default). The database is copied aside once
+    (`arrjanitor.db.failed-<UTC>`), the backup is copied into it with the online backup API, and the migration
+    runs once more.
+  - Any refusal leaves the database unchanged and exits with code 4 (`EXIT_RESTORE_NEEDED`) with manual steps.
+    `arrjanitor restore-backup [FILE] [--force]` lists and restores backups while the server is stopped (the same
+    comparison without `--force`); `reset-password` refuses while a marker exists.
+  - Migrations never end or bypass their transaction: no VACUUM, PRAGMA, COMMIT/BEGIN/SAVEPOINT, autocommit blocks
+    or commits by hand (checked statically and at run time).
+  Tests: `tests/api/test_migration_recovery.py`, `tests/api/test_restore_backup_cli.py`.
 - A revision that has shipped in any tagged release (including release candidates) is never edited, renamed or
   deleted; every schema change is a new revision on top of head. One head only (no branches).
 - No downgrades: the app never runs `alembic downgrade`, and revisions need no working `downgrade()`. Going back

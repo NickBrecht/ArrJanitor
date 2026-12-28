@@ -14,14 +14,15 @@ failed with "duplicate column name" / "table ... already exists" although ``inte
    from, to, backup, attempt, started_at, reason, aside, activity) is written atomically next to the database; it
    is removed after the last step committed. A marker at startup means "a migration started and did not finish".
 3. **A consistent database is never restored.** With transactional DDL an interrupted migration leaves the database
-   at the last step that committed: integrity_check ok (``session.check_database`` runs first) and no table, column
-   or index of a later revision. Such a database with a marker (also an empty or unreadable one, or one left by a
-   hand rollback) gets no restore and no refusal: the marker is renamed to ``arrjanitor.db.stale-marker-<UTC>`` for
-   the log and the start goes on as usual (at head: nothing to do; behind: backup and migrate). Only a failure
-   twice in a row at the same history (``attempt`` 2, same highest run/audit ids as recorded in the marker) stops
-   with ``EXIT_RESTORE_NEEDED``, so a Docker restart loop does not make one backup per start.
-3a. **Automatic restore** (only when the database holds objects of a later revision than its own, i.e. it is not
-   consistent; with a readable marker): the named backup is verified again (integrity_check, revision equal to
+   at the last step that committed: integrity_check ok (``session.check_database`` runs first), every table, column
+   and index of its revision present, and none of a later revision. Such a database with a marker (also an empty
+   or unreadable one, or one left by a hand rollback) gets no restore and no refusal: the marker is renamed to
+   ``arrjanitor.db.stale-marker-<UTC>`` for the log and the start goes on as usual (at head: nothing to do;
+   behind: backup and migrate). Only a failure twice in a row at the same history (``attempt`` 2, same highest
+   run/audit ids as recorded in the marker) stops with ``EXIT_RESTORE_NEEDED``, so a Docker restart loop does not
+   make one backup per start. A database with missing objects of its own revision is not consistent: 3a applies.
+3a. **Automatic restore** (only when the database is not consistent: objects of a later revision, or objects of
+   its own missing; with a readable marker): the named backup is verified again (integrity_check, revision equal to
    the marker's ``from``, no objects of later revisions, no runs/audit entries newer than the database's, the
    same settings, admin account, sources and rules), the current database is copied aside once to
    ``arrjanitor.db.failed-<UTC>`` (recorded in the marker), the backup is copied INTO the live database
@@ -296,8 +297,27 @@ def ahead_objects(sig: Signature, revision: str | None) -> Signature:
     return frozenset(o for o in sig - mine if o in later or o[1].startswith("_alembic_tmp_"))
 
 
+def missing_objects(sig: Signature, revision: str | None) -> Signature:
+    """Tables/columns/indexes that ``revision`` has but the database lacks. Empty for unknown revisions."""
+    _, sigs = expected_schemas()
+    return sigs[revision] - sig if revision in sigs else frozenset()
+
+
+def wrong_objects(sig: Signature, revision: str | None) -> Signature:
+    """What keeps a database from being exactly its revision: objects of later revisions, and (tagged "missing")
+    objects of its own revision that are not there. Empty means consistent at ``revision`` (the owner's own extra
+    tables and indexes do not count)."""
+    return ahead_objects(sig, revision) | frozenset(("missing", *o) for o in missing_objects(sig, revision))
+
+
+def _describe(o: tuple[str, ...]) -> str:
+    if o[0] == "missing":
+        return "missing " + _describe(o[1:])
+    return ".".join(o[1:]) if o[0] == "column" else f"{o[0]} {o[1]}"
+
+
 def describe_objects(objs: Signature, limit: int = 4) -> str:
-    names = sorted(".".join(o[1:]) if o[0] == "column" else f"{o[0]} {o[1]}" for o in objs)
+    names = sorted(_describe(o) for o in objs)
     extra = f" (+{len(names) - limit} more)" if len(names) > limit else ""
     return ", ".join(names[:limit]) + extra
 
@@ -442,7 +462,7 @@ def check_backup(path: Path) -> BackupCheck:
     elif rev not in sigs:
         problems.append(f"revision {rev} is not known to this version")
     else:
-        ahead = ahead_objects(sig, rev)
+        ahead = wrong_objects(sig, rev)
         if ahead:
             problems.append(f"copy of a half-migrated database (revision {rev} with {describe_objects(ahead)})")
     return BackupCheck(path, rev, tuple(problems), act, conf)
@@ -563,7 +583,7 @@ def _verify_restored(db_path: Path, revision: str) -> None:
     try:
         rows = [str(r[0]) for r in con.execute("pragma integrity_check(20)")]
         rev = _revision(con)
-        ahead = ahead_objects(sqlite_signature(con), rev)
+        ahead = wrong_objects(sqlite_signature(con), rev)
     finally:
         con.close()
     if rows != ["ok"] or rev != revision or ahead:
@@ -609,11 +629,11 @@ class Resume:
 
 
 def _consistency(db_path: Path) -> tuple[str | None, Signature, tuple[int, int], bool]:
-    """(revision, objects of later revisions, (run id, audit id), quick_check ok)."""
+    """(revision, wrong objects: of later revisions or missing from this one, (run id, audit id), quick_check ok)."""
     con = sqlite3.connect(db_path, timeout=30)
     try:
         rev = _revision(con)
-        ahead = ahead_objects(sqlite_signature(con), rev)
+        ahead = wrong_objects(sqlite_signature(con), rev)
         act = _activity(con)
         ok = [str(r[0]) for r in con.execute("pragma quick_check(5)")] == ["ok"]
     finally:
@@ -654,14 +674,14 @@ def recover(db_path: Path, current: str | None, head: str, backup_dir: Path | No
     remove_marker_tmp(db_path)
     marker, problem = load_marker(db_path)
     rev, ahead, act, ok = _consistency(db_path)
-    if not ahead and ok:
+    if not ahead and ok:  # every object of its revision present, nothing of a later one
         return _consistent(db_path, rev, head, act, marker, problem)
     if problem:
         kept = set_marker_aside(db_path)
         log.warning("the migration marker cannot be read (%s); ignored, kept as %s", problem, kept)
     if marker is None:
         _, sig, _ = live_state(db_path)
-        ahead = ahead_objects(sig, current)
+        ahead = wrong_objects(sig, current)
         good = backup_for_half_migrated(backup_dir, current)
         log.warning(
             "database %s is at revision %s but already contains %s from a later migration that did not finish "

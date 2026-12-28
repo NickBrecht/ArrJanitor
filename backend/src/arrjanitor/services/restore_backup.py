@@ -40,7 +40,7 @@ def describe_database(db_path: Path) -> str:
             con.close()
     except sqlite3.Error as exc:
         return f"{db_path}: not readable by SQLite ({exc})"
-    ahead = recovery.ahead_objects(sig, rev)
+    ahead = recovery.wrong_objects(sig, rev)
     state = "ok" if rows == ["ok"] else f"quick_check: {'; '.join(rows[:3])}"
     half = f", half-migrated ({recovery.describe_objects(ahead)})" if ahead else ""
     return f"{db_path}: revision {rev}, {state}{half}, last run id {act[0]}, last audit id {act[1]}"

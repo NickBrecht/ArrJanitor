@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -654,6 +655,82 @@ def test_failing_twice_at_the_same_history_stops_without_restoring(cfg, monkeypa
     monkeypatch.undo()
     recovery.marker_path(db).unlink()  # the documented way out
     assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+
+
+@pytest.mark.parametrize("history", ["unchanged", "changed"])
+def test_missing_objects_of_its_own_revision_are_not_consistent(cfg, monkeypatch, history) -> None:
+    """Defence in depth: a database lacking an object its revision has is not taken as consistent; it goes the
+    restore way (restored when nothing would be lost, else exit 4 with the database unchanged), never on silently."""
+    db, bdir = cfg
+    failed_cleanly(db, bdir, monkeypatch)
+    con = sqlite3.connect(db)
+    con.execute("drop index ix_cross_seed_link_parent")  # created by 0007, the revision the database is at
+    if history == "changed":
+        con.execute(
+            "insert into audit_log (ts, actor, event, dry_run, reasons, message, details)"
+            " values ('2026-02-01', 'system', 'auth', 0, '[]', 'later', '{}')"
+        )
+    con.commit()
+    con.close()
+    assert recovery.wrong_objects(state(db)[1], "0007") == {("missing", "index", "ix_cross_seed_link_parent")}
+    if history == "unchanged":
+        assert migrate(make_engine(db), backup_dir=bdir) == HEAD
+        assert state(db)[0] == HEAD and state(db)[1] == expected(HEAD) and len(asides(db)) == 1
+        assert stale_markers(db) == []
+    else:
+        before = digest(db)
+        with pytest.raises(recovery.RecoveryRefusedError, match="would lose them"):
+            migrate(make_engine(db), backup_dir=bdir)
+        assert digest(db) == before and asides(db) == []
+
+
+TRANSACTION_BREAKERS = re.compile(
+    r"\b(VACUUM|COMMIT|ROLLBACK|BEGIN|SAVEPOINT|RELEASE|END\s+TRANSACTION|ATTACH|DETACH)\b|\bPRAGMA\b",
+    re.IGNORECASE,
+)
+
+
+def test_migrations_never_end_or_bypass_their_transaction() -> None:
+    """Every step must be atomic (a consistent database is then exactly a revision). Static: no SQL text in a
+    migration that ends, nests or bypasses the transaction, no autocommit blocks, no commits by hand. Runtime: the
+    statements every migration sends, on the transactional engine, hold none of them either."""
+    import tokenize
+
+    versions = Path(recovery.__file__).parent / "migrations" / "versions"
+    files = sorted(versions.glob("[0-9]*.py"))
+    assert len(files) == len(recovery.expected_schemas()[0])
+    for f in files:
+        with f.open("rb") as fh:
+            for tok in tokenize.tokenize(fh.readline):
+                if tok.type == tokenize.STRING and TRANSACTION_BREAKERS.search(tok.string):
+                    pytest.fail(f"{f.name}:{tok.start[0]}: SQL that ends or bypasses the transaction: {tok.string}")
+                if tok.type == tokenize.NAME and tok.string in (
+                    "autocommit_block", "commit", "rollback", "begin", "begin_nested", "execution_options",
+                ):  # fmt: skip
+                    pytest.fail(f"{f.name}:{tok.start[0]}: {tok.string} in a migration")
+
+
+def test_the_transactional_engine_sends_only_begin_immediate_around_each_step(cfg, monkeypatch) -> None:
+    db, _ = cfg
+    sent: list[str] = []
+    real = recovery.enable_transactional_ddl
+
+    def spy(engine):
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "before_cursor_execute")
+        def _log(_conn, _cur, statement, *_a):  # noqa: ANN001
+            sent.append(statement)
+
+        return real(engine)
+
+    monkeypatch.setattr(recovery, "enable_transactional_ddl", spy)
+    recovery.upgrade(db)
+    begins = [x for x in sent if x.strip().upper().startswith("BEGIN")]
+    assert begins and all(x.strip().upper() == "BEGIN IMMEDIATE" for x in begins)
+    reads = re.compile(r"\s*PRAGMA\s+((main|temp)\.)?(table_x?info|index_list|index_info|foreign_key_list)\b", re.I)
+    bad = [x for x in sent if x not in begins and TRANSACTION_BREAKERS.search(x) and not reads.match(x)]
+    assert not bad, bad
 
 
 def test_a_partial_marker_tmp_is_removed_at_startup(cfg) -> None:
