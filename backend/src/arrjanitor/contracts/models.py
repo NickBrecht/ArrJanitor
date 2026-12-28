@@ -152,6 +152,47 @@ class DecisionStatus(StrEnum):
     ELIGIBLE = "eligible"  # superseded and all safety rules pass; may be planned
 
 
+class CandidateKind(StrEnum):
+    """Why a torrent is a candidate (SPEC 5.7). A torrent has one candidate; SPEC 5.7 U9 says which kind wins."""
+
+    SUPERSEDED = "superseded"
+    UNREGISTERED = "unregistered"  # its tracker(s) say the torrent was removed; always needs the owner's approval
+
+
+class TrackerState(StrEnum):
+    """Normalised announce state of one tracker, as the client reports it (SPEC 5.7 U1)."""
+
+    WORKING = "working"  # the last announce succeeded
+    ERROR = "error"  # the last announce failed (the message says why, if there is one)
+    UPDATING = "updating"  # an announce is in progress
+    NOT_CONTACTED = "not_contacted"  # no announce yet (just added, client just started, torrent paused)
+    UNKNOWN = "unknown"  # anything else
+
+
+class TrackerClass(StrEnum):
+    """What a tracker's state and message mean (SPEC 5.7 U2). Only UNREGISTERED can lead to a candidate."""
+
+    OK = "ok"
+    UNREGISTERED = "unregistered"
+    TRACKER_PROBLEM = "tracker_problem"  # unreachable, timeout, auth, rate limit, maintenance, ...
+    UNKNOWN_ERROR = "unknown_error"  # an error text we do not know: listed for the owner, never acted on
+    BLANK = "blank"  # no message, or a message the owner marked "ignore"
+    NOT_OBSERVED = "not_observed"  # not read in this run, or an announce is in progress
+
+
+class MessageMeaning(StrEnum):
+    REMOVED = "removed"  # the owner says this message means that the tracker removed the torrent
+    IGNORE = "ignore"  # the owner says this message means nothing
+
+
+class DataChoice(StrEnum):
+    """What may happen to the data of an unregistered torrent (SPEC 5.7 U7)."""
+
+    DELETE = "delete"  # deleted by default; the owner may approve with "keep data"
+    KEEP = "keep"  # kept by default; the owner may explicitly choose to delete it for this torrent
+    KEEP_REQUIRED = "keep_required"  # something may still use the data: never deleted
+
+
 class ReasonCode(StrEnum):
     # detection (why a torrent is or is not superseded)
     NOT_GRABBED_BY_ARR = "not_grabbed_by_arr"
@@ -185,6 +226,15 @@ class ReasonCode(StrEnum):
     # SPEC 4.4: the client gave no usable file list for this torrent; its own data is never deleted
     FILE_LIST_UNUSABLE = "file_list_unusable"
     GROUP_WAITING = "group_waiting"  # SPEC 5.6 X9: data deleted together with its group once every member is eligible
+    NO_TRACKER_HOST = "no_tracker_host"  # SPEC 6.1: the client reported no tracker, so no rule can be chosen
+    VANISHED_SHARER = "vanished_sharer"  # SPEC 6.4c: a torrent with the same data left the client's list recently
+    # unregistered torrents (SPEC 5.7; only with ScanSnapshot.unregistered)
+    UNREGISTERED = "unregistered"  # every tracker says the torrent was removed
+    UNREGISTERED_NOT_PERSISTENT = "unregistered_not_persistent"  # not long enough / not enough scans yet
+    UNREGISTERED_TRACKER_HOLD = "unregistered_tracker_hold"  # U5: too many torrents of this tracker at once
+    UNREGISTERED_OTHER_TRACKERS = "unregistered_other_trackers"  # U6: other trackers not known to agree
+    UNREGISTERED_NOT_CONFIRMED = "unregistered_not_confirmed"  # tracker state not readable in this run
+    UNREGISTERED_DATA_KEPT = "unregistered_data_kept"  # U7: why the data stays
     ELIGIBLE = "eligible"
     # planning
     CAP_REACHED = "cap_reached"
@@ -246,6 +296,7 @@ class SourceFailure:
     source_id: int
     name: str
     error: str  # sanitized message
+    code: str | None = None  # SPEC 4.6: list_empty | list_dropped | daemon_changed | list_unstable; else None
 
 
 # ------------------------------------------------------------------------------------------- arr
@@ -316,6 +367,16 @@ class ArrSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class TrackerStatus:
+    """One tracker of a torrent as the client reports it (SPEC 5.7 U1). DHT, PeX and LSD are not trackers."""
+
+    # ``tracker_host()`` of the announce URL; None if the client does not say which tracker (Deluge with several)
+    host: str | None
+    state: TrackerState
+    message: str = ""  # ``sanitize_tracker_message()`` applied by the adapter; never the raw text
+
+
+@dataclass(frozen=True, slots=True)
 class TorrentInfo:
     client_id: int
     hash: str  # lowercase info-hash (v1; for hybrid v2 torrents the id the arr uses)
@@ -345,6 +406,20 @@ class TorrentInfo:
     # without a name); then files == file_sizes == (). The torrent counts as indexed, is refetched every run (never
     # cached) and never deletes its own data (FILE_LIST_UNUSABLE). The text names the problem, never a file name.
     file_list_problem: str | None = None
+    # SPEC 5.7 U1. None = not read by ``list_torrents`` (the runner asks ``fetch_trackers`` when the feature is on);
+    # () = the client reports no tracker status. The runner sets both to None while ``clean_unregistered`` is off.
+    tracker_status: tuple[TrackerStatus, ...] | None = None
+    # announce URLs configured on the torrent (all tiers, without DHT/PeX/LSD); None = the client does not say.
+    # Larger than len(tracker_status) when the client shows fewer states than trackers (Deluge shows one).
+    tracker_count: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TrackerReport:
+    """Result of ``TrackerStatusReader.fetch_trackers`` for one torrent (SPEC 5.7 U1)."""
+
+    status: tuple[TrackerStatus, ...]
+    count: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -480,6 +555,52 @@ class UnreadClient:
     torrents: tuple[TorrentInfo, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class VanishedTorrent:
+    """SPEC 6.4c: a torrent that left the list of a client that was read, and that ArrJanitor did not remove.
+
+    ``torrent.client_id`` is the live client's id; its hash is in no client read this run. ``files``/``file_sizes``
+    are the cached lists where known; ``trackers`` is always (). Never a candidate: it only makes data deletes wait."""
+
+    torrent: TorrentInfo
+    last_seen_at: datetime
+    hold_until: datetime  # last_seen_at + VANISHED_HOLD
+
+
+VANISHED_HOLD = timedelta(hours=24)
+
+
+@dataclass(frozen=True, slots=True)
+class MessageMark:
+    """The owner's verdict on one tracker message (SPEC 5.7 U3)."""
+
+    message_key: str  # ``tracker_message_key()``
+    tracker_host: str | None  # None = every tracker
+    meaning: MessageMeaning
+
+
+@dataclass(frozen=True, slots=True)
+class TrackerWatch:
+    """How long a torrent has been unregistered without interruption, this run included (SPEC 5.7 U4)."""
+
+    since: datetime  # start of the first scan of the current streak
+    scans: int  # successful scans in the streak (>= 1)
+    baseline: bool = False  # already unregistered in the first scan after the setting was turned on
+    guard_released: bool = False  # the owner released it from the U5 hold
+
+
+@dataclass(frozen=True, slots=True)
+class UnregisteredInput:
+    """Present iff the ``clean_unregistered`` setting is on (SPEC 5.7). None = feature off, behaviour unchanged."""
+
+    min_scans: int
+    min_age: timedelta
+    marks: tuple[MessageMark, ...] = ()
+    watches: Mapping[tuple[int, str], TrackerWatch] = field(default_factory=dict)  # by (client_id, hash)
+    # the owner's data choice given with an approval (SPEC 5.7 U7): True = delete, False = keep
+    delete_choices: Mapping[tuple[int, str], bool] = field(default_factory=dict)
+
+
 RETIRED_TORRENT_DAYS = 30  # how long a removed client's torrents keep protecting data (SPEC 6.4b)
 
 
@@ -493,6 +614,11 @@ class ScanSnapshot:
     media_servers: tuple[MediaServerSnapshot, ...] = ()  # enabled servers read successfully
     cross_seeds: CrossSeedInput | None = None  # SPEC 5.6; None = superseded cross-seed detection off
     unread_clients: tuple[UnreadClient, ...] = ()  # SPEC 6.4b; sorted by client_id
+    vanished: tuple[VanishedTorrent, ...] = ()  # SPEC 6.4c; sorted by (client_id, hash)
+    # SPEC 6.6 "reappeared": (client_id, hash) -> when the torrent came back after it was gone or removed; its grace
+    # period starts no earlier than this
+    reappeared: Mapping[tuple[int, str], datetime] = field(default_factory=dict)
+    unregistered: UnregisteredInput | None = None  # SPEC 5.7; None = off
 
 
 # ------------------------------------------------------------------------------------------ policy

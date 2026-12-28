@@ -21,14 +21,19 @@ from typing import Protocol
 from .download_client import DownloadClientAdapter
 from .models import (
     ActionStatus,
+    CandidateKind,
+    DataChoice,
     DecisionStatus,
     MediaRef,
     MediaStatus,
+    MessageMark,
     Mode,
     Policy,
     ReasonCode,
     RuleAction,
     ScanSnapshot,
+    TrackerClass,
+    TrackerStatus,
 )
 
 TorrentKey = tuple[int, str]  # (client_id, lowercase hash)
@@ -72,6 +77,45 @@ class MediaServerCheck:
 # Engine capability flags: ``arrjanitor.engine.CAPABILITIES`` must contain MEDIA_SERVER_CHECK once detect()
 # implements SPEC 5.5. The runner fails any run with an enabled media server while it is missing.
 MEDIA_SERVER_CHECK = "media_server_check"
+# SPEC 5.7: classify_message, classify_trackers and tracker_holds exist, and detect/evaluate/plan handle
+# ScanSnapshot.unregistered. The runner fails any run with ``clean_unregistered`` on while it is missing.
+UNREGISTERED_CHECK = "unregistered_check"
+
+
+@dataclass(frozen=True, slots=True)
+class TrackerObservation:
+    """Output of classify_trackers(): one per torrent in every client snapshot, sorted by key (SPEC 5.7 U2, U6)."""
+
+    key: TorrentKey
+    overall: TrackerClass
+    statuses: tuple[tuple[TrackerStatus, TrackerClass], ...]  # in client order; () when nothing was read
+    # True only when every configured tracker was reported and says unregistered; False with overall UNREGISTERED
+    # means that the client did not report all of them (the torrent waits, UNREGISTERED_OTHER_TRACKERS)
+    all_trackers: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class TrackerHold:
+    """Output of tracker_holds(): one per held tracker host, sorted by host (SPEC 5.7 U5)."""
+
+    host: str
+    kind: str  # "share" (most of the tracker's torrents) | "burst" (many started together)
+    unregistered: int  # torrents of this host that are unregistered now
+    total: int  # torrents of this host in all clients read
+    since: datetime  # newest streak start among the held torrents
+    until: datetime | None  # end of a burst hold; None for a share hold (it lasts as long as the share)
+    keys: tuple[TorrentKey, ...]  # held torrents (released ones are not listed), sorted
+
+
+@dataclass(frozen=True, slots=True)
+class UnregisteredAssessment:
+    """Why a torrent counts as unregistered (SPEC 5.7); set by detect() while every reported tracker says so."""
+
+    host: str | None  # first tracker that says so
+    message: str  # sanitised display text of that tracker
+    since: datetime
+    scans: int
+    all_trackers: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,17 +148,20 @@ class TorrentAssessment:
     # SPEC 5.6 (only when ScanSnapshot.cross_seeds is set): for a not-grabbed torrent with at least one media file
     # matching an arr-grabbed torrent, every matched parent, sorted by key. Non-empty = "cross-seed".
     cross_seed_parents: tuple[CrossSeedParent, ...] = ()
+    # SPEC 5.7 (only when ScanSnapshot.unregistered is set). Independent of ``superseded``. While it is set,
+    # ``media`` and ``media_server_checks`` are filled for torrents that are not superseded, too (U7 needs them).
+    unregistered: UnregisteredAssessment | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CandidateDecision:
-    """Output of evaluate(): one per *superseded* torrent (non-superseded ones are KEEP in detect())."""
+    """Output of evaluate(): one per torrent that is superseded or unregistered (all others are KEEP in detect())."""
 
     assessment: TorrentAssessment
     status: DecisionStatus
-    rule_id: int
-    rule_name: str
-    tracker_host: str | None  # host that matched the rule (None for default rule w/o trackers)
+    rule_id: int | None  # None for kind UNREGISTERED: tracker rules do not apply
+    rule_name: str | None
+    tracker_host: str | None  # host that matched the rule; for UNREGISTERED the host that says so
     action: RuleAction | None  # effective action after cross-seed handling; None when KEEP
     delete_data: bool  # True only for REMOVE_WITH_DATA after cross-seed check
     shares_data_with: tuple[str, ...]  # other hashes in the same client sharing data, sorted
@@ -139,6 +186,13 @@ class CandidateDecision:
     # SPEC 6.4b: (client_id, hash) of torrents in ScanSnapshot.unread_clients that may use this torrent's data
     # (F3 rule), sorted; non-empty means the data is never deleted in this run
     shares_data_with_unread: tuple[TorrentKey, ...] = ()
+    # SPEC 6.4c: vanished torrents that may use this torrent's data, sorted; the decision is WAITING while non-empty
+    shares_data_with_vanished: tuple[TorrentKey, ...] = ()
+    # SPEC 5.7
+    kind: CandidateKind = CandidateKind.SUPERSEDED
+    # True: plan() acts only on a key in ``approved``, also in AUTO mode (always True for UNREGISTERED)
+    requires_approval: bool = False
+    data_choice: DataChoice | None = None  # U7; None for kind SUPERSEDED
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,8 +204,8 @@ class PlannedAction:
     tag: str | None
     size_bytes: int
     reclaimable_bytes: int
-    rule_id: int
-    superseded_at: datetime
+    rule_id: int | None  # None for kind UNREGISTERED
+    superseded_at: datetime  # ordering time; for kind UNREGISTERED the start of the unregistered streak
     # SPEC 5.6 X10: members of one data group share a group id and run consecutively (cross-seeds first, arr-grabbed
     # last); a FAILED/ABORTED member makes execute() return ABORTED for the group's remaining members
     group: str | None = None
@@ -190,7 +244,7 @@ class EngineProtocol(Protocol):
         policy: Policy,
         now: datetime,
     ) -> list[CandidateDecision]:
-        """Safety rules, SPEC section 6, for assessments with superseded=True. Sorted by key."""
+        """Safety rules, SPEC section 6, for assessments that are superseded or unregistered (5.7). Sorted by key."""
         ...
 
     def plan(
@@ -202,7 +256,8 @@ class EngineProtocol(Protocol):
         max_actions: int,
     ) -> ActionPlan:
         """REPORT: no actions, every ELIGIBLE deferred REPORT_MODE. MANUAL: only ELIGIBLE keys in
-        ``approved``; the rest NOT_APPROVED. AUTO: every ELIGIBLE. Then cap at max_actions (CAP_REACHED)."""
+        ``approved``; the rest NOT_APPROVED. AUTO: every ELIGIBLE, except that a decision with
+        ``requires_approval`` needs its key in ``approved`` as in MANUAL. Then cap at max_actions (CAP_REACHED)."""
         ...
 
     def execute(
@@ -218,6 +273,22 @@ class EngineProtocol(Protocol):
         ABORTED for the remaining actions of that client. Other IntegrationError -> FAILED, continue.
         Never raises for adapter errors. One result per planned action, same order.
         ``clock()`` supplies executed_at (UTC); tests pass a fixed clock."""
+        ...
+
+    # SPEC 5.7 (capability UNREGISTERED_CHECK)
+    def classify_message(
+        self, message: str, tracker_host: str | None, marks: Sequence[MessageMark] = ()
+    ) -> TrackerClass:
+        """Class of one error message (U2): the owner's marks, then the built-in phrases. Sanitises again."""
+        ...
+
+    def classify_trackers(self, snapshot: ScanSnapshot, marks: Sequence[MessageMark]) -> list[TrackerObservation]:
+        """One observation per torrent. Does not need ``snapshot.unregistered``: the runner calls it first and
+        updates the streaks (U4) with the result."""
+        ...
+
+    def tracker_holds(self, snapshot: ScanSnapshot, now: datetime) -> list[TrackerHold]:
+        """Outage guard (U5) from ``snapshot.unregistered.watches``; evaluate() uses the same function."""
         ...
 
 
@@ -239,4 +310,8 @@ __all__ = [
     "Reason",
     "TorrentAssessment",
     "TorrentKey",
+    "TrackerHold",
+    "TrackerObservation",
+    "UNREGISTERED_CHECK",
+    "UnregisteredAssessment",
 ]

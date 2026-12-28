@@ -28,6 +28,7 @@ from .models import (
     MediaServerKind,
     TorrentFiles,
     TorrentInfo,
+    TrackerReport,
 )
 
 
@@ -105,6 +106,8 @@ class FakeDownloadClient:
         self.config = config
         self.lazy_files = lazy_files
         self.fetch_calls: list[tuple[str, ...]] = []
+        self.tracker_calls: list[tuple[str, ...]] = []
+        self.ignore_remove: set[str] = set()  # hashes whose removal is accepted but not done (SPEC 7 step 6)
         self.fetch_fail_with: IntegrationError | None = None
         self.fetch_omit: set[str] = set()  # hashes fetch_files silently leaves out (SPEC 4.4 hole 2 tests)
         self.torrents: dict[str, TorrentInfo] = {t.hash: t for t in torrents}
@@ -159,10 +162,20 @@ class FakeDownloadClient:
                 out[h] = TorrentFiles((), ())
         return out
 
+    def fetch_trackers(self, hashes: Sequence[str]) -> dict[str, TrackerReport]:
+        self._check()
+        self.tracker_calls.append(tuple(hashes))
+        return {
+            h: TrackerReport(t.tracker_status or (), t.tracker_count)
+            for h in hashes
+            if (t := self.torrents.get(h)) is not None
+        }
+
     def remove(self, torrent_hash: str, *, delete_data: bool) -> None:
         self.calls.append(("remove", torrent_hash, {"delete_data": delete_data}))
         self._check(torrent_hash)
-        del self.torrents[torrent_hash]
+        if torrent_hash not in self.ignore_remove:
+            del self.torrents[torrent_hash]
 
     def pause(self, torrent_hash: str) -> None:
         self.calls.append(("pause", torrent_hash, {}))

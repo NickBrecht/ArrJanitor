@@ -32,9 +32,10 @@ from arrjanitor.services.runner import Integrations, retire_client_torrents, saf
 from arrjanitor.services.urls import UrlError, normalize_service_url, same_origin
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found
+from ..errors import ApiError, conflict, not_found, not_implemented
 from ..schemas import (
     MASK,
+    ClientAcceptListIn,
     ClientIn,
     ClientOut,
     ClientPatch,
@@ -329,6 +330,17 @@ def patch_client(client_id: int, body: ClientPatch, p: Auth, db: Db) -> ClientOu
         details={"entity": "download_client", "id": row.id, "fields": sorted(changes)},
     )
     return client_out(row)
+
+
+@clients.post(
+    "/{client_id}/accept-list",
+    response_model=ClientOut,
+    summary="Accept a much shorter torrent list as real",
+)
+def accept_client_list(client_id: int, body: ClientAcceptListIn, _: Auth, db: Db) -> ClientOut:
+    """SPEC 4.6. 409 when the list is not held, cannot be accepted, or ``listed`` is not the count shown now."""
+    _get_client(db, client_id)
+    raise not_implemented("accepting a torrent list")
 
 
 @clients.delete("/{client_id}", status_code=204, summary="Also deletes its torrent snapshot and candidates")

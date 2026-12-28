@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from arrjanitor.contracts.models import ExclusionKind, Mode, ReasonCode, RuleAction
+from arrjanitor.contracts.models import CandidateKind, ExclusionKind, Mode, ReasonCode, RuleAction
 from arrjanitor.db import models
 from arrjanitor.scheduler import compute_next_run
 from arrjanitor.services import lifecycle
@@ -21,12 +21,13 @@ from arrjanitor.services.configs import ordered_rules
 from arrjanitor.services.runner import RunInProgressError, RunManager
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found
+from ..errors import ApiError, conflict, not_found, not_implemented
 from ..schemas import (
     AuditEvent,
     AuditOut,
     BulkError,
     CandidateActionOut,
+    CandidateApproveIn,
     CandidateBulkIn,
     CandidateBulkOut,
     CandidateOut,
@@ -38,6 +39,8 @@ from ..schemas import (
     ExclusionIn,
     ExclusionOut,
     FileIndexingOut,
+    MessageMarkIn,
+    MessageMarkOut,
     Page,
     RuleIn,
     RuleOut,
@@ -49,6 +52,9 @@ from ..schemas import (
     SortOrder,
     SourceHealth,
     TorrentOut,
+    TrackerHoldReleaseIn,
+    TrackerHoldReleaseOut,
+    TrackerMessageOut,
 )
 from ..serialize import (
     audit_out,
@@ -406,6 +412,14 @@ def _apply_verb(db: Session, cand: models.Candidate, verb: CandidateVerb, p: Pri
 
 
 def _verb_endpoint(verb: CandidateVerb):  # noqa: ANN202
+    def approve(
+        candidate_id: int, request: Request, p: Auth, db: Db, body: CandidateApproveIn | None = None
+    ) -> CandidateActionOut:
+        if body is not None and body.delete_data is not None:
+            _get_candidate(db, candidate_id)
+            raise conflict("delete_data can only be chosen for a candidate of kind 'unregistered'")
+        return handler(candidate_id, request, p, db)
+
     def handler(candidate_id: int, request: Request, p: Auth, db: Db) -> CandidateActionOut:
         cand = _get_candidate(db, candidate_id)
         mode = Mode(get_settings(db)["mode"])
@@ -415,8 +429,9 @@ def _verb_endpoint(verb: CandidateVerb):  # noqa: ANN202
         db.refresh(cand)
         return CandidateActionOut(candidate=candidate_out(cand, client_names(db)), apply_run_id=apply_id)
 
-    handler.__name__ = f"{verb.value}_candidate"
-    return handler
+    endpoint = approve if verb is CandidateVerb.APPROVE else handler
+    endpoint.__name__ = f"{verb.value}_candidate"
+    return endpoint
 
 
 _CANDIDATE_SORT = {
@@ -454,7 +469,10 @@ def list_candidates(
     cross_seed: Annotated[
         bool | None, Query(description="true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed")
     ] = None,
+    kind: Annotated[CandidateKind | None, Query(description="superseded or unregistered (SPEC 5.7)")] = None,
 ) -> Page[CandidateOut]:
+    if kind is CandidateKind.UNREGISTERED:  # no candidate of this kind exists before SPEC 5.7 is implemented
+        return Page[CandidateOut](items=[], total=0, page=page_no, page_size=page_size)
     key = _CANDIDATE_SORT[sort]
     primary = key.desc() if order is SortOrder.DESC else key.asc()
     # NULL eligible_at (not yet computable) always last; id keeps paging stable
@@ -535,6 +553,49 @@ for _verb in CandidateVerb:
             CandidateVerb.RESET: "From skipped/approved/excluded back to waiting (removes a hash exclusion)",
         }[_verb],
     )
+
+
+# ======================================================================================= unregistered
+# SPEC 5.7. The contract is final; the handlers answer 501 until the runner implements it.
+unregistered = APIRouter(prefix="/unregistered", tags=["unregistered"])
+
+
+@unregistered.get("/messages", response_model=list[TrackerMessageOut], summary="Tracker messages seen in the last scan")
+def list_tracker_messages(_: Auth) -> list[TrackerMessageOut]:
+    """Every distinct error message with how it is classified; unknown ones first, then by number of torrents."""
+    raise not_implemented("the tracker message list")
+
+
+@unregistered.get("/marks", response_model=list[MessageMarkOut])
+def list_message_marks(_: Auth) -> list[MessageMarkOut]:
+    raise not_implemented("marking tracker messages")
+
+
+@unregistered.post(
+    "/marks",
+    response_model=MessageMarkOut,
+    status_code=201,
+    summary="Mark a message as 'removed' or 'ignore', for one tracker or all; replaces an existing mark",
+)
+def create_message_mark(body: MessageMarkIn, _: Auth) -> MessageMarkOut:
+    """409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next
+    scan; the waiting time of a torrent starts then."""
+    raise not_implemented("marking tracker messages")
+
+
+@unregistered.delete("/marks/{mark_id}", status_code=204)
+def delete_message_mark(mark_id: int, _: Auth) -> None:
+    raise not_implemented("marking tracker messages")
+
+
+@unregistered.post(
+    "/holds/release",
+    response_model=TrackerHoldReleaseOut,
+    summary="Release the torrents of one tracker from the outage hold",
+)
+def release_tracker_hold(body: TrackerHoldReleaseIn, _: Auth) -> TrackerHoldReleaseOut:
+    """404 when the tracker is not held. Every torrent still needs its own approval."""
+    raise not_implemented("releasing a tracker hold")
 
 
 # ============================================================================================== audit
@@ -690,4 +751,4 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
     )
 
 
-ROUTERS = [rules, exclusions, runs, torrents, candidates, audit_log, dashboard]
+ROUTERS = [rules, exclusions, runs, torrents, candidates, unregistered, audit_log, dashboard]

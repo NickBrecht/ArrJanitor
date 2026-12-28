@@ -23,6 +23,7 @@ from .models import (
     DownloadClientConfig,
     TorrentFiles,
     TorrentInfo,
+    TrackerReport,
 )
 
 FILE_FETCH_MAX_HASHES = 100  # runner never passes more hashes to one fetch_files call
@@ -45,7 +46,15 @@ class DownloadClientAdapter(Protocol):
     def list_torrents(self) -> list[TorrentInfo]:
         """All torrents, cheap: ONE listing request (qBit/Transmission/Deluge), every field filled EXCEPT
         ``files``/``file_sizes``, which must stay None. Never request per-torrent file lists here: a real Deluge
-        with ~3,600 torrents chokes on ``files`` for all of them (SPEC 4.4)."""
+        with ~3,600 torrents chokes on ``files`` for all of them (SPEC 4.4).
+
+        A torrent the client returned but the adapter cannot read raises ``ProtocolError``: a list is complete or
+        it is an error, never shortened (SPEC 4.6).
+
+        ``tracker_status``/``tracker_count`` (SPEC 5.7 U1) are filled when the listing request carries them (Deluge,
+        Transmission). Where it does not (qBittorrent): one WORKING status when the listing shows a working tracker,
+        () when it shows that no tracker reports an error, else None, which makes the runner ask
+        ``TrackerStatusReader.fetch_trackers``."""
         ...
 
     def fetch_files(self, hashes: Sequence[str]) -> dict[str, TorrentFiles]:
@@ -77,6 +86,27 @@ class DownloadClientAdapter(Protocol):
 
     def close(self) -> None:
         """Release the HTTP session."""
+        ...
+
+
+@runtime_checkable
+class TrackerStatusReader(Protocol):
+    """Optional: adapters whose listing leaves ``tracker_status`` None for some torrents (qBittorrent). SPEC 5.7 U1."""
+
+    def fetch_trackers(self, hashes: Sequence[str]) -> dict[str, TrackerReport]:
+        """Tracker states of the given torrents, messages sanitised with
+        ``contracts.tracker_messages.sanitize_tracker_message``. Called only while ``clean_unregistered`` is on, for
+        torrents whose ``tracker_status`` is None and again right before acting; at most ``FILE_FETCH_MAX_HASHES``
+        hashes per call. Unknown hashes are omitted; any request failure raises for the whole call."""
+        ...
+
+
+@runtime_checkable
+class DaemonIdentifier(Protocol):
+    """Optional: adapters behind which the daemon can change (Deluge Web UI). SPEC 4.6."""
+
+    def daemon_identity(self) -> str | None:
+        """Stable name of the daemon answering now, None when the client cannot tell (never a guess)."""
         ...
 
 

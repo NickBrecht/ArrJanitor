@@ -80,6 +80,8 @@
           "user_decision",
           "config_changed",
           "group_aborted",
+          "client_list_held",
+          "client_list_accepted",
           "auth"
         ],
         "title": "AuditEvent",
@@ -380,6 +382,25 @@
         "title": "CandidateActionOut",
         "type": "object"
       },
+      "CandidateApproveIn": {
+        "additionalProperties": false,
+        "description": "Optional body of approve, only for kind \"unregistered\" (SPEC 5.7 U7): the owner's choice for the data.\nOmitted = the default shown. ``delete_data: true`` is refused (409) when ``data_choice`` is keep_required.",
+        "properties": {
+          "delete_data": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Data"
+          }
+        },
+        "title": "CandidateApproveIn",
+        "type": "object"
+      },
       "CandidateBulkIn": {
         "additionalProperties": false,
         "properties": {
@@ -438,6 +459,34 @@
           "apply_run_id"
         ],
         "title": "CandidateBulkOut",
+        "type": "object"
+      },
+      "CandidateKind": {
+        "description": "Why a torrent is a candidate (SPEC 5.7). A torrent has one candidate; SPEC 5.7 U9 says which kind wins.",
+        "enum": [
+          "superseded",
+          "unregistered"
+        ],
+        "title": "CandidateKind",
+        "type": "string"
+      },
+      "CandidateNoteOut": {
+        "additionalProperties": false,
+        "description": "Display only: a note never changes a decision.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/NoteCode"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "CandidateNoteOut",
         "type": "object"
       },
       "CandidateOut": {
@@ -579,6 +628,10 @@
             "title": "Is Cross Seed",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/CandidateKind",
+            "default": "superseded"
+          },
           "media": {
             "items": {
               "$ref": "#/components/schemas/MediaOut"
@@ -596,6 +649,14 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "notes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CandidateNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
           },
           "planned_action": {
             "anyOf": [
@@ -626,6 +687,18 @@
             ],
             "title": "Ratio"
           },
+          "reappeared_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reappeared At"
+          },
           "reasons": {
             "items": {
               "$ref": "#/components/schemas/ReasonOut"
@@ -640,6 +713,22 @@
           "reclaimable_uncertain": {
             "default": false,
             "title": "Reclaimable Uncertain",
+            "type": "boolean"
+          },
+          "removal_confirmed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removal Confirmed"
+          },
+          "requires_approval": {
+            "default": false,
+            "title": "Requires Approval",
             "type": "boolean"
           },
           "result_message": {
@@ -708,12 +797,25 @@
             "title": "Shares Data With Unread Clients",
             "type": "array"
           },
+          "shares_data_with_vanished": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/VanishedSharerOut"
+            },
+            "title": "Shares Data With Vanished",
+            "type": "array"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
           },
           "status": {
             "$ref": "#/components/schemas/CandidateStatus"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
           },
           "superseded_at": {
             "format": "date-time",
@@ -730,6 +832,16 @@
               }
             ],
             "title": "Tracker Host"
+          },
+          "unregistered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnregisteredOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "updated_at": {
             "format": "date-time",
@@ -812,6 +924,22 @@
         "title": "CandidateVerb",
         "type": "string"
       },
+      "ClientAcceptListIn": {
+        "additionalProperties": false,
+        "description": "The owner confirms that the torrents are really gone. ``listed`` repeats ``list_hold.listed`` as shown.",
+        "properties": {
+          "listed": {
+            "minimum": 0.0,
+            "title": "Listed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listed"
+        ],
+        "title": "ClientAcceptListIn",
+        "type": "object"
+      },
       "ClientIn": {
         "additionalProperties": false,
         "properties": {
@@ -891,6 +1019,67 @@
         "title": "ClientKind",
         "type": "string"
       },
+      "ClientListHoldOut": {
+        "additionalProperties": false,
+        "description": "SPEC 4.6: the client's last torrent list was not trusted. Runs are partial (nothing acts) until a later list\nis complete again, or the owner accepts the new count (POST /download-clients/{id}/accept-list).",
+        "properties": {
+          "accepted": {
+            "default": false,
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "can_accept": {
+            "title": "Can Accept",
+            "type": "boolean"
+          },
+          "known": {
+            "title": "Known",
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ClientListHoldReason"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "known",
+          "listed",
+          "missing",
+          "since",
+          "last_seen_at",
+          "can_accept"
+        ],
+        "title": "ClientListHoldOut",
+        "type": "object"
+      },
+      "ClientListHoldReason": {
+        "enum": [
+          "list_empty",
+          "list_dropped",
+          "daemon_changed",
+          "list_unstable"
+        ],
+        "title": "ClientListHoldReason",
+        "type": "string"
+      },
       "ClientOut": {
         "additionalProperties": false,
         "properties": {
@@ -942,6 +1131,16 @@
               }
             ],
             "title": "Last Sync At"
+          },
+          "list_hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientListHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -1227,6 +1426,29 @@
         "title": "CrossSeedPolicy",
         "type": "string"
       },
+      "DashboardListHoldOut": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "hold": {
+            "$ref": "#/components/schemas/ClientListHoldOut"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "hold"
+        ],
+        "title": "DashboardListHoldOut",
+        "type": "object"
+      },
       "DashboardOut": {
         "additionalProperties": false,
         "properties": {
@@ -1239,6 +1461,14 @@
             },
             "title": "Candidate Counts",
             "type": "object"
+          },
+          "client_list_holds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DashboardListHoldOut"
+            },
+            "title": "Client List Holds",
+            "type": "array"
           },
           "evaluated_at": {
             "anyOf": [
@@ -1341,6 +1571,19 @@
           },
           "sources": {
             "$ref": "#/components/schemas/SourceHealth"
+          },
+          "tracker_holds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrackerHoldOut"
+            },
+            "title": "Tracker Holds",
+            "type": "array"
+          },
+          "unregistered_pending": {
+            "default": 0,
+            "title": "Unregistered Pending",
+            "type": "integer"
           }
         },
         "required": [
@@ -1358,6 +1601,16 @@
         ],
         "title": "DashboardOut",
         "type": "object"
+      },
+      "DataChoice": {
+        "description": "What may happen to the data of an unregistered torrent (SPEC 5.7 U7).",
+        "enum": [
+          "delete",
+          "keep",
+          "keep_required"
+        ],
+        "title": "DataChoice",
+        "type": "string"
       },
       "DataGroupMemberOut": {
         "additionalProperties": false,
@@ -2445,6 +2698,92 @@
         "title": "MediaType",
         "type": "string"
       },
+      "MessageMarkIn": {
+        "additionalProperties": false,
+        "properties": {
+          "meaning": {
+            "$ref": "#/components/schemas/MessageMeaning"
+          },
+          "message": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "tracker_host": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Host"
+          }
+        },
+        "required": [
+          "message",
+          "meaning"
+        ],
+        "title": "MessageMarkIn",
+        "type": "object"
+      },
+      "MessageMarkOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "meaning": {
+            "$ref": "#/components/schemas/MessageMeaning"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "message_key": {
+            "title": "Message Key",
+            "type": "string"
+          },
+          "tracker_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Host"
+          }
+        },
+        "required": [
+          "id",
+          "message",
+          "message_key",
+          "tracker_host",
+          "meaning",
+          "created_at"
+        ],
+        "title": "MessageMarkOut",
+        "type": "object"
+      },
+      "MessageMeaning": {
+        "enum": [
+          "removed",
+          "ignore"
+        ],
+        "title": "MessageMeaning",
+        "type": "string"
+      },
       "Mode": {
         "enum": [
           "report",
@@ -2452,6 +2791,13 @@
           "auto"
         ],
         "title": "Mode",
+        "type": "string"
+      },
+      "NoteCode": {
+        "enum": [
+          "seeding_clock_reset"
+        ],
+        "title": "NoteCode",
         "type": "string"
       },
       "Page_AuditOut_": {
@@ -2677,6 +3023,14 @@
           "unread_client_data_kept",
           "file_list_unusable",
           "group_waiting",
+          "no_tracker_host",
+          "vanished_sharer",
+          "unregistered",
+          "unregistered_not_persistent",
+          "unregistered_tracker_hold",
+          "unregistered_other_trackers",
+          "unregistered_not_confirmed",
+          "unregistered_data_kept",
           "eligible",
           "cap_reached",
           "not_approved",
@@ -3288,6 +3642,11 @@
             "title": "Kept By Media Server",
             "type": "integer"
           },
+          "removals_unconfirmed": {
+            "default": 0,
+            "title": "Removals Unconfirmed",
+            "type": "integer"
+          },
           "superseded": {
             "default": 0,
             "title": "Superseded",
@@ -3296,6 +3655,19 @@
           "torrents_seen": {
             "default": 0,
             "title": "Torrents Seen",
+            "type": "integer"
+          },
+          "tracker_holds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrackerHoldOut"
+            },
+            "title": "Tracker Holds",
+            "type": "array"
+          },
+          "unregistered": {
+            "default": 0,
+            "title": "Unregistered",
             "type": "integer"
           },
           "waiting": {
@@ -3375,6 +3747,11 @@
             "title": "Clean Cross Seeds",
             "type": "boolean"
           },
+          "clean_unregistered": {
+            "default": false,
+            "title": "Clean Unregistered",
+            "type": "boolean"
+          },
           "cross_seed_policy": {
             "$ref": "#/components/schemas/CrossSeedPolicy"
           },
@@ -3412,6 +3789,16 @@
           "session_ttl_hours": {
             "title": "Session Ttl Hours",
             "type": "integer"
+          },
+          "unregistered_min_hours": {
+            "default": 48,
+            "title": "Unregistered Min Hours",
+            "type": "integer"
+          },
+          "unregistered_min_scans": {
+            "default": 3,
+            "title": "Unregistered Min Scans",
+            "type": "integer"
           }
         },
         "required": [
@@ -3444,6 +3831,17 @@
               }
             ],
             "title": "Clean Cross Seeds"
+          },
+          "clean_unregistered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Unregistered"
           },
           "cross_seed_policy": {
             "anyOf": [
@@ -3564,6 +3962,32 @@
               }
             ],
             "title": "Session Ttl Hours"
+          },
+          "unregistered_min_hours": {
+            "anyOf": [
+              {
+                "maximum": 720.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unregistered Min Hours"
+          },
+          "unregistered_min_scans": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unregistered Min Scans"
           }
         },
         "title": "SettingsPatch",
@@ -3634,6 +4058,17 @@
       "SourceFailureOut": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "error": {
             "title": "Error",
             "type": "string"
@@ -3966,11 +4401,30 @@
             "title": "Tags",
             "type": "array"
           },
+          "tracker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Count"
+          },
           "tracker_hosts": {
             "items": {
               "type": "string"
             },
             "title": "Tracker Hosts",
+            "type": "array"
+          },
+          "tracker_status": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrackerStatusOut"
+            },
+            "title": "Tracker Status",
             "type": "array"
           }
         },
@@ -4014,6 +4468,212 @@
         ],
         "title": "TorrentState",
         "type": "string"
+      },
+      "TrackerClass": {
+        "description": "What a tracker's state and message mean (SPEC 5.7 U2). Only UNREGISTERED can lead to a candidate.",
+        "enum": [
+          "ok",
+          "unregistered",
+          "tracker_problem",
+          "unknown_error",
+          "blank",
+          "not_observed"
+        ],
+        "title": "TrackerClass",
+        "type": "string"
+      },
+      "TrackerHoldOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.7 U5: a tracker whose unregistered torrents are held back because too many of them turned up at once.",
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "tracker_host": {
+            "title": "Tracker Host",
+            "type": "string"
+          },
+          "unregistered": {
+            "title": "Unregistered",
+            "type": "integer"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "tracker_host",
+          "kind",
+          "unregistered",
+          "total",
+          "held",
+          "since",
+          "until"
+        ],
+        "title": "TrackerHoldOut",
+        "type": "object"
+      },
+      "TrackerHoldReleaseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "tracker_host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Tracker Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tracker_host"
+        ],
+        "title": "TrackerHoldReleaseIn",
+        "type": "object"
+      },
+      "TrackerHoldReleaseOut": {
+        "additionalProperties": false,
+        "properties": {
+          "released": {
+            "title": "Released",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "released"
+        ],
+        "title": "TrackerHoldReleaseOut",
+        "type": "object"
+      },
+      "TrackerMessageOut": {
+        "additionalProperties": false,
+        "description": "One distinct tracker message in the latest snapshot (messages are compared with digits masked).",
+        "properties": {
+          "builtin_class": {
+            "$ref": "#/components/schemas/TrackerClass"
+          },
+          "can_mark_removed": {
+            "title": "Can Mark Removed",
+            "type": "boolean"
+          },
+          "mark_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "message_key": {
+            "title": "Message Key",
+            "type": "string"
+          },
+          "torrents": {
+            "title": "Torrents",
+            "type": "integer"
+          },
+          "tracker_class": {
+            "$ref": "#/components/schemas/TrackerClass"
+          },
+          "tracker_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Host"
+          }
+        },
+        "required": [
+          "message",
+          "message_key",
+          "tracker_host",
+          "tracker_class",
+          "builtin_class",
+          "torrents",
+          "mark_id",
+          "can_mark_removed"
+        ],
+        "title": "TrackerMessageOut",
+        "type": "object"
+      },
+      "TrackerState": {
+        "description": "Normalised announce state of one tracker, as the client reports it (SPEC 5.7 U1).",
+        "enum": [
+          "working",
+          "error",
+          "updating",
+          "not_contacted",
+          "unknown"
+        ],
+        "title": "TrackerState",
+        "type": "string"
+      },
+      "TrackerStatusOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.7. ``message`` is sanitised: URLs, addresses and keys are replaced before it is stored.",
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TrackerState"
+          },
+          "tracker_class": {
+            "$ref": "#/components/schemas/TrackerClass"
+          }
+        },
+        "required": [
+          "host",
+          "state",
+          "message",
+          "tracker_class"
+        ],
+        "title": "TrackerStatusOut",
+        "type": "object"
       },
       "UnreadSharerOut": {
         "additionalProperties": false,
@@ -4060,6 +4720,112 @@
           "reason"
         ],
         "title": "UnreadSharerOut",
+        "type": "object"
+      },
+      "UnregisteredOut": {
+        "additionalProperties": false,
+        "description": "SPEC 5.7: what the tracker says about this candidate, and what may happen to its data.",
+        "properties": {
+          "confirmed_from": {
+            "format": "date-time",
+            "title": "Confirmed From",
+            "type": "string"
+          },
+          "data_choice": {
+            "$ref": "#/components/schemas/DataChoice"
+          },
+          "delete_data_chosen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Data Chosen"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "required_scans": {
+            "title": "Required Scans",
+            "type": "integer"
+          },
+          "scans": {
+            "title": "Scans",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "tracker_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Host"
+          }
+        },
+        "required": [
+          "tracker_host",
+          "message",
+          "since",
+          "scans",
+          "required_scans",
+          "confirmed_from",
+          "data_choice"
+        ],
+        "title": "UnregisteredOut",
+        "type": "object"
+      },
+      "VanishedSharerOut": {
+        "additionalProperties": false,
+        "description": "SPEC 6.4c: a torrent with the same data that recently left its client's list; data deletes wait for a day.",
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "hold_until": {
+            "format": "date-time",
+            "title": "Hold Until",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "hash",
+          "name",
+          "last_seen_at",
+          "hold_until"
+        ],
+        "title": "VanishedSharerOut",
         "type": "object"
       }
     }
@@ -4868,6 +5634,24 @@
               "description": "true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed",
               "title": "Cross Seed"
             }
+          },
+          {
+            "description": "superseded or unregistered (SPEC 5.7)",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CandidateKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "superseded or unregistered (SPEC 5.7)",
+              "title": "Kind"
+            }
           }
         ],
         "responses": {
@@ -5145,6 +5929,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CandidateApproveIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -6115,6 +6916,109 @@
           }
         },
         "summary": "Patch Client",
+        "tags": [
+          "download-clients"
+        ]
+      }
+    },
+    "/api/v1/download-clients/{client_id}/accept-list": {
+      "post": {
+        "description": "SPEC 4.6. 409 when the list is not held, cannot be accepted, or ``listed`` is not the count shown now.",
+        "operationId": "accept_client_list_api_v1_download_clients__client_id__accept_list_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientAcceptListIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Accept a much shorter torrent list as real",
         "tags": [
           "download-clients"
         ]
@@ -9119,6 +10023,444 @@
         "summary": "Latest snapshot, sorted by name",
         "tags": [
           "torrents"
+        ]
+      }
+    },
+    "/api/v1/unregistered/holds/release": {
+      "post": {
+        "description": "404 when the tracker is not held. Every torrent still needs its own approval.",
+        "operationId": "release_tracker_hold_api_v1_unregistered_holds_release_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackerHoldReleaseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackerHoldReleaseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Release the torrents of one tracker from the outage hold",
+        "tags": [
+          "unregistered"
+        ]
+      }
+    },
+    "/api/v1/unregistered/marks": {
+      "get": {
+        "operationId": "list_message_marks_api_v1_unregistered_marks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MessageMarkOut"
+                  },
+                  "title": "Response List Message Marks Api V1 Unregistered Marks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "List Message Marks",
+        "tags": [
+          "unregistered"
+        ]
+      },
+      "post": {
+        "description": "409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next\nscan; the waiting time of a torrent starts then.",
+        "operationId": "create_message_mark_api_v1_unregistered_marks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageMarkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageMarkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Mark a message as 'removed' or 'ignore', for one tracker or all; replaces an existing mark",
+        "tags": [
+          "unregistered"
+        ]
+      }
+    },
+    "/api/v1/unregistered/marks/{mark_id}": {
+      "delete": {
+        "operationId": "delete_message_mark_api_v1_unregistered_marks__mark_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mark_id",
+            "required": true,
+            "schema": {
+              "title": "Mark Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Delete Message Mark",
+        "tags": [
+          "unregistered"
+        ]
+      }
+    },
+    "/api/v1/unregistered/messages": {
+      "get": {
+        "description": "Every distinct error message with how it is classified; unknown ones first, then by number of torrents.",
+        "operationId": "list_tracker_messages_api_v1_unregistered_messages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrackerMessageOut"
+                  },
+                  "title": "Response List Tracker Messages Api V1 Unregistered Messages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Tracker messages seen in the last scan",
+        "tags": [
+          "unregistered"
         ]
       }
     }

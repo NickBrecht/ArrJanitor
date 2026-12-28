@@ -1,11 +1,11 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.0.0-rc.4, 2026-12-27. This document is the source of requirements for ArrJanitor v2; user-visible changes
-are listed in `CHANGELOG.md`.
-This document plus the committed code it points to is the contract. Where code and prose disagree, the
-**code in `backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the
-disagreement is a bug: please open a GitHub issue. Changes to the contracts or the API go through a pull request
-that updates this document, the code and `docs/api/openapi.json` together.
+Status: 2.0.0-rc.4 plus the changes specified for 2.0.0-rc.5 (marked rc.5), 2026-12-28. This document is the source of
+requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This document plus the committed code
+it points to is the contract. Where code and prose disagree, the **code in `backend/src/arrjanitor/contracts/` and
+`backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug: please open a GitHub issue. Changes to
+the contracts or the API go through a pull request that updates this document, the code and `docs/api/openapi.json`
+together.
 
 Section index: 1 Stack, 2 Repository layout, 3 Data model, 4 Python interfaces, 5 Superseded detection,
 6 Safety rules, planning, modes, 7 Runs and scheduler, 8 REST API, 9 Mock servers, 10 Testing,
@@ -145,7 +145,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `clean_cross_seeds` (5.6), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
+| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `clean_cross_seeds` (5.6), `clean_unregistered` / `unregistered_min_scans` / `unregistered_min_hours` (5.7), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
 | `admin_user` | the single admin | `username`, `password_hash` (`scrypt$n$r$p$salt$hash`) |
 | `auth_session` | UI sessions | `token_hash` (sha256 of cookie), `csrf_token`, `expires_at` |
 | `arr_instance` | Sonarr/Radarr instances | `name` unique, `kind`, `url`, `api_key` (secret), `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error` |
@@ -158,6 +158,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `cross_seed_link` | cross-seed -> parent links (5.6 X6, migration 0007) | PK (`child_client_id`, `child_hash`, `parent_client_id`, `parent_hash`); `parent_name`, `parent_size`, `parent_files` / `parent_file_sizes` JSON, `parent_instance_ids` / `parent_media` JSON, `parent_superseded`, `parent_superseded_at`, `parent_last_seen_at`, `created_at`, `updated_at`; child/parent client FKs cascade |
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
+| rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`. New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -191,12 +192,15 @@ All in `backend/src/arrjanitor/contracts/` (stdlib only). Read the docstrings; t
   `PlannedAction`, `DeferredAction`, `ActionPlan`, `ActionResult`) and `EngineProtocol` with
   `detect`, `evaluate`, `plan`, `execute`. `arrjanitor.engine` exports these four as module functions with
   identical signatures (enforced by `tests/api/test_contracts.py`).
+- `download_client.py` optional protocols (rc.5): `TrackerStatusReader.fetch_trackers(hashes)` (5.7),
+  `DaemonIdentifier.daemon_identity()` (4.6). `engine.py` (rc.5): `classify_message`, `classify_trackers`,
+  `tracker_holds` (5.7). `tracker_messages.py`: `sanitize_tracker_message`, `tracker_message_key`.
 - `errors.py`: `IntegrationError` > `ServiceUnreachableError`, `AuthenticationError`, `ProtocolError`,
   `TorrentNotFoundError`. Adapters raise nothing else.
 - `testing.py`: `FakeArrClient`, `FakeDownloadClient` (records `calls`, applies removals, injectable failures).
 
-Integrations factory (fixed signatures, `integrations/factory.py`):
-`make_arr_client(ArrInstanceConfig) -> ArrClient`, `make_download_client(DownloadClientConfig) -> DownloadClientAdapter`.
+Integrations factory (fixed signatures, `integrations/factory.py`): `make_arr_client(ArrInstanceConfig) -> ArrClient`,
+`make_download_client(DownloadClientConfig) -> DownloadClientAdapter`.
 
 Data mapping that Integrations must implement (Sonarr 4 / Radarr 5+ API v3). **Checked against sanitized real
 samples** (Sonarr 4.0.20, Radarr 7.0.3, kept outside the repo). Findings: every value inside `record.data` is a
@@ -262,12 +266,12 @@ more sharers and more media-server matches. A torrent whose list is unknown may 
    client (run `partial`, `last_error` "file list fetch failed: no file list for N torrent(s) the client still
    lists") unless a fresh `list_torrents()` in the same run confirms it is gone; gone torrents are dropped from the
    run's snapshot. Any `fetch_files` exception also fails the client.
-6. **Fresh lists before acting** (Engine hole 3). Before a real (non-dry) run executes anything, the runner refetches,
-   bypassing the cache, the lists of every planned torrent and of its known sharers (`shares_data_with`,
-   `shares_data_with_other_clients`), then re-runs `detect`, `evaluate` and `plan` on that snapshot and executes the
-   new plan. A failure there is a client failure (`before acting: ...`): partial, nothing executes. Accepted residual:
-   a torrent that is not a known sharer and whose files were renamed inside the client without changing name, size or
-   paths keeps a stale cached list until it changes.
+6. **Fresh lists before acting** (Engine hole 3; extended in rc.5, see "Before acting" in section 7). Before a real
+   (non-dry) run executes anything, the runner refetches, bypassing the cache, the lists of every planned torrent and of
+   its known sharers (`shares_data_with`, `shares_data_with_other_clients`), then re-runs `detect`, `evaluate` and
+   `plan` on that snapshot and executes the new plan. A failure there is a client failure (`before acting: ...`):
+   partial, nothing executes. Accepted residual: a torrent that is not a known sharer and whose files were renamed
+   inside the client without changing name, size or paths keeps a stale cached list until it changes.
 7. Adapters without `fetch_files` (older code) keep working: whatever `list_torrents` returned is used.
 8. **Unknown parts of a list (2.0.0-rc.2).** One odd torrent never stops the client:
    - a file whose size the client did not give usably (missing, negative, not an integer) has size `None` in
@@ -283,12 +287,55 @@ more sharers and more media-server matches. A torrent whose list is unknown may 
      names the problem and the file index, never a file name. Adapters log one warning per torrent per fetch;
    - the engine never deletes the data of a torrent with `file_list_problem` (6.4, reason `FILE_LIST_UNUSABLE`).
 
+### 4.6 Trusting a torrent list (rc.5)
+A torrent missing from a list stops protecting the data it shares, so a wrong list is more dangerous than no list.
+Known(client) = hashes of its `torrent` rows plus its `vanished_torrent` rows (6.4c), without those ArrJanitor removed
+itself (candidate `done` after a remove action). Missing = known hashes not in the new list.
+
+**L1 Rejected lists.** The read counts as a client source failure (run `partial`, nothing acts, torrent rows and
+candidates of every client untouched) when:
+
+| Code | Condition |
+|---|---|
+| `list_empty` | nothing listed, at least one torrent known |
+| `list_dropped` | missing >= 10 **and** missing >= 10 % of known; or at least 3 torrents known and none of them listed |
+| `daemon_changed` | `daemon_identity()` (optional, Deluge) differs from the stored one, both not None |
+| `list_unstable` | L4 |
+
+Why these numbers: hashes are compared, not counts, so a list that lost 500 torrents and gained 500 is caught. Both
+conditions must hold: the absolute floor lets a small client lose 2 of 5 (or 9 of 10), the share lets a client
+with 3,600 torrents lose a season's worth of manual removals. Vanished torrents stay in "known" for 24 h, so a list
+that shrinks a little in every scan still adds up. What slips under the threshold is covered by L4 and 6.4c, which
+do not depend on it.
+
+**L2 State.** The hold is stored on the client (`download_client.list_hold`: reason, known, listed, missing, since,
+last_seen_at), returned as `ClientOut.list_hold` and `DashboardOut.client_list_holds`, and named in `last_error` and in
+the run failure (`SourceFailure.code`). One audit entry `client_list_held` when a hold starts or its reason changes, not
+one per run. A later trusted list clears it.
+
+**L3 Accepting a real mass removal.** `POST /download-clients/{id}/accept-list {listed}`: `listed` must equal
+`list_hold.listed` (409 otherwise, so the owner accepts the number shown). It stores `list_accepted = {listed, at,
+actor}`, audits `client_list_accepted`, and starts nothing. The next read is judged by L1 against the accepted count
+instead of the known hashes: refused when `accepted - listed` is >= 10 and >= 10 % of accepted, or when nothing is
+listed and accepted > 0. For `daemon_changed`, accepting also stores the new identity. A read that passes replaces the
+rows, clears hold and acceptance, and creates no vanished rows: the owner said that the torrents are gone. An acceptance
+expires after 24 h. `list_unstable` cannot be accepted.
+
+**L4 Stable list before acting.** A list still growing after a client restart can be just above the threshold.
+Before anything is executed (section 7 step 4) the clients are listed again until two consecutive lists hold the same
+hashes, read at least 5 s apart, or 30 s apart when any known torrent is missing. At most 4 lists; otherwise
+`list_unstable`. The scan's own list is the first of them. L1 applies to each. Runs that execute nothing (report mode,
+dry runs, nothing planned) do not wait.
+
+First contact with a client has nothing to compare with: an empty or short first list is accepted, and L4 is its only
+guard. Rows of a disabled client stay known, so enabling a client after a long time can need L3.
+
 ### 4.5 Persisted arr history state
-`make_arr_client(config, *, history_store=None)`. The runner passes a `contracts.history_store.HistoryStateStore`
-backed by table `arr_history_state(instance_id PK -> arr_instance ON DELETE CASCADE, blob, updated_at)`, committed
-with the run's source state. The integrations layer owns the blob (versioned, embeds the config digest, ignored when it does
-not match or cannot be decoded -> full read), loads it when the in-process cache is empty, and saves after each
-consistent read. So the first scan after a container restart is incremental too. Blobs hold no secrets.
+`make_arr_client(config, *, history_store=None)`. The runner passes a `contracts.history_store.HistoryStateStore` backed
+by table `arr_history_state(instance_id PK -> arr_instance ON DELETE CASCADE, blob, updated_at)`, committed with the
+run's source state. The integrations layer owns the blob (versioned, embeds the config digest, ignored when it does not
+match or cannot be decoded -> full read), loads it when the in-process cache is empty, and saves after each consistent
+read. So the first scan after a container restart is incremental too. Blobs hold no secrets.
 
 ## 5. Superseded detection (Engine: `detect`)
 
@@ -567,15 +614,15 @@ a media file of the not-grabbed torrent.
   `NOT_APPROVED` and the others with `GROUP_INCOMPLETE`. The cap counts every member; a group that does not fit in the
   remaining cap is deferred (`CAP_REACHED`); a group larger than `max_actions_per_run` is deferred with a message
   naming the group size, so the user can raise the cap. Approval scope (6.6) applies per member.
-- **X11 Executing a group.** Members run in plan order. If one returns FAILED or ABORTED, the remaining members of
-  the same group are ABORTED (not attempted); the next run re-evaluates with whatever is left. A member held back
-  before execution (4.4 file lists still indexing) holds back the whole group. Every member's `action` audit entry
-  carries the group id (`AuditOut.group`, `details.group`); a group that stopped writes one `group_aborted` entry
-  (result `aborted`, identity of the member that failed first, `details {group, cause {client_id, hash, name,
-  result, error}, members}`). `RunStats.groups` lists each executed or dry-run group (`group`, `result` `dry_run` |
-  `ok` | `aborted`, `cause`, `members` in execution order with their result) and `RunStats.groups_aborted` counts
-  the stopped ones. Action audit entries are written in execution order (ids ascending), also across clients. Arr-grabbed torrents
-  run last because cross-seed tools link to the original's files: a failure part-way leaves the original intact.
+- **X11 Executing a group.** Members run in plan order. If one returns FAILED or ABORTED, the remaining members of the
+  same group are ABORTED (not attempted); the next run re-evaluates with whatever is left. A member held back before
+  execution (4.4 file lists still indexing) holds back the whole group. Every member's `action` audit entry carries the
+  group id (`AuditOut.group`, `details.group`); a group that stopped writes one `group_aborted` entry (result `aborted`,
+  identity of the member that failed first, `details {group, cause {client_id, hash, name, result, error}, members}`).
+  `RunStats.groups` lists each executed or dry-run group (`group`, `result` `dry_run` | `ok` | `aborted`, `cause`,
+  `members` in execution order with their result) and `RunStats.groups_aborted` counts the stopped ones. Action audit
+  entries are written in execution order (ids ascending), also across clients. Arr-grabbed torrents run last because
+  cross-seed tools link to the original's files: a failure part-way leaves the original intact.
 - **X12 Hand removal and restarts.** Links persist in the database, so a cross-seed waiting on its tracker stays a
   candidate across runs and restarts after its parent is gone (D38). If the parent was removed by hand before
   ArrJanitor ever saw it superseded, the link stored while it was current lets X7 re-verify it from history.
@@ -617,6 +664,110 @@ Test cases (engine unit tests; starred also e2e with the mocks):
 | D50 | Not-grabbed torrent with no parent | unchanged `not_grabbed_by_arr` (also with the setting on) |
 | D51 | Setting off | every rc.1 test unchanged; no `cross_seed_parents`, no link rows |
 
+### 5.7 Unregistered torrents (setting `clean_unregistered`, rc.5)
+Torrents that their tracker has deleted. A second kind of candidate next to superseded ones (`CandidateKind`). Setting
+off (default): the runner sets `tracker_status`/`tracker_count` to None and `ScanSnapshot.unregistered` to None, stores
+nothing about trackers, and every result is as without this section. Engine capability `UNREGISTERED_CHECK`.
+
+**U1 Reading.** `TorrentInfo.tracker_status` is one `TrackerStatus(host, state, message)` per tracker the client
+reports; `tracker_count` is the number of trackers configured. DHT, PeX and LSD are neither. Messages leave the adapter
+only through `contracts.tracker_messages.sanitize_tracker_message` (URLs `<url>`, addresses `<ip>`, keys and long tokens
+`<id>`, at most 300 characters); a raw message is never stored, logged, raised or returned.
+
+| Client | Status | Count |
+|---|---|---|
+| Deluge | one: the latest announce result of any tracker (`tracker_status` key); `host` only when there is one tracker | `trackers` |
+| Transmission | one per `trackerStats` entry, in the listing | `trackerStats` |
+| qBittorrent | not in the listing: a WORKING entry if the listing shows a working tracker, () if it shows no error, else None and `fetch_trackers` | `/torrents/trackers` without DHT/PeX/LSD |
+
+The runner calls `fetch_trackers` for torrents with None: torrents with a running streak first, then by the time they
+were last read, in batches like file lists (4.4: batch size, pause, budget per run). What the budget leaves unread is
+NOT_OBSERVED. A failed call is a client source failure.
+
+**U2 Classes** (`classify_message`, on `tracker_message_key`: case-folded, digit runs as `#`). WORKING -> OK, whatever
+the message. UPDATING -> NOT_OBSERVED. Any other state without a message -> BLANK. Otherwise the first match of:
+1. the owner's mark for this message and host, then the mark for all trackers (U3): `ignore` -> BLANK; `removed` ->
+   UNREGISTERED, but never for a message that step 2 matches;
+2. **tracker problem** (word-bounded): unreachable, skipping tracker announce, timed out / timeout, connection, refused,
+   reset, cannot or could not connect / resolve, host not found, name resolution, ssl, tls, certificate, http #, http
+   error, http status, error code, gateway, unavailable, maintenance, offline, is down, down for, temporarily, try
+   again, rate limit, too many, slow down, min/announce interval, unauthorized, forbidden, authentication, permission,
+   passkey, pass key, torrent pass, torrent_pass, auth key, account, banned, unregistered user, unknown user, user not
+   found, not allowed, whitelist, blacklist, client version, invalid; or the whole message is only error, failed,
+   failure, unknown, unknown error, not found, none;
+3. **unregistered** (conservative): contains `unregistered torrent`, `torrent not registered`, `torrent is not
+   registered`, `torrent not found`, `torrent does not exist`, `torrent has been deleted`, `torrent was deleted`,
+   `torrent has been removed`, `torrent is no longer registered`, `infohash not found`; or is exactly `unregistered`; or
+   starts with `trumped:`, `trumped by`, `dupe:`, `complete season uploaded`;
+4. **unknown error**.
+
+Step 2 comes first on purpose: "Unregistered torrent pass" is a bad passkey, and a release title containing "Offline"
+only costs a removal. Free text such as "Other: repacked with more subtitles" is an unknown error until the owner
+marks it. "Any error" is never read as unregistered.
+
+**U3 Marks.** `GET /unregistered/messages` lists the distinct messages of the latest snapshot with their class; the
+owner marks one as `removed` or `ignore`, for one tracker or all (table `tracker_message_mark`, unique by key and host;
+a new mark replaces the old one). `removed` is refused (409) for messages of step 2. Marks compare the whole key, apply
+from the next scan, and are audited as `config_changed`. A torrent whose message becomes UNREGISTERED through a mark
+starts its streak then.
+
+**U6 Several trackers** (`TrackerObservation.overall`, first match): any OK -> OK; any UNREGISTERED and all reported
+ones UNREGISTERED -> UNREGISTERED; any TRACKER_PROBLEM -> that; any UNKNOWN_ERROR -> that; any NOT_OBSERVED -> that;
+else BLANK. `all_trackers` is true only when `tracker_count == len(tracker_status) >= 1` and all say so. If not (Deluge
+with more than one tracker, or an unknown count) the torrent waits with `UNREGISTERED_OTHER_TRACKERS`: we do not claim
+more than the client told us.
+
+**U4 Persistence** (runner, table `unregistered_watch`). After every run that is not partial, dry runs included:
+UNREGISTERED starts a streak (`since` = start of the run, `scans` = 1) or adds a scan; NOT_OBSERVED leaves it as it is;
+every other class deletes it, as does the torrent leaving the list. The streak is updated before `detect`, so the
+current scan counts. Required: `scans >= unregistered_min_scans` (default 3) **and** `now - since >=
+unregistered_min_hours` (default 48), else `UNREGISTERED_NOT_PERSISTENT`. 48 h covers a weekend outage's first days and
+a client restart (which blanks the messages and so restarts the clock); 3 scans stop two far-apart samples from passing.
+NOT_OBSERVED in this run -> waits with `UNREGISTERED_NOT_CONFIRMED`: a torrent is acted on only if the tracker says so
+now. Turning the setting off deletes the table. Rows from the first run after turning it on are `baseline`: they did not
+turn up together, we only started looking.
+
+**U5 Outage guard** (`tracker_holds`, per tracker host over all clients read; torrents counted under every host in their
+`tracker_status`). Held with `UNREGISTERED_TRACKER_HOLD`:
+- *share*: at least 3 of the host's torrents and at least half of them are unregistered now. Lasts as long as that;
+- *burst*: streaks (without baseline) that lie within one 24 h window, if there are at least 10 and they are at least
+  5 % of the host's torrents, or at least 25 whatever the share. Ends 7 days after the newest of them started.
+
+A tracker that lost its database, or answers "unregistered" by mistake, looks exactly like this. The owner can release a
+host (`POST /unregistered/holds/release`, audited as `config_changed`): it marks the currently held torrents
+(`guard_released`), later ones are held again. A single torrent alone on its tracker is not held. Held hosts:
+`RunStats.tracker_holds`, `DashboardOut.tracker_holds`.
+
+**U7 Data.** The action is always removal: `remove_with_data` or `remove_keep_data` (never pause or tag). First match:
+
+| Choice | When |
+|---|---|
+| `keep_required` | an arr uses it: any item CURRENT or UNKNOWN; it is in an arr queue; a media server lists a file from it; another torrent in any client shares the data or may (6.4 path overlap, cross-client match, possible linked copy **whatever `cross_seeds_use_hardlinks` says**); an unread client may use it (6.4b); no usable file list, or no content path |
+| `keep` | nothing uses it, but nothing proves that it is unwanted either: never grabbed by an arr, grabbed but never imported, an item with status MISSING or REMOVED (this may be the last copy), or the download is not complete |
+| `delete` | grabbed, imported, and every item REPLACED |
+
+The owner's choice at approval (`delete_choices`) overrides `delete` and `keep`, never `keep_required`. Reason
+`UNREGISTERED_DATA_KEPT` says why data stays. The media-server check (5.5) therefore also runs for unregistered torrents
+that are not superseded, by path for imported files and by file name + size for the rest; with no media server
+configured that condition is simply not checked, and the reason text says so. A vanished sharer makes a deletion wait
+(6.4c). `cross_seed_policy = skip` applies (`KEEP`).
+
+**U8 Rules and approval.** Tracker rules do not apply (seed time, ratio, grace, rule action): the tracker no longer has
+the torrent, so nothing can be seeded for it. The UI and the user docs say this. Exclusions, the per-run cap, failed
+sources, file-list indexing (4.4) and the audit log apply unchanged. **Every removal needs the owner's approval of that
+one torrent, in automatic mode too** (`CandidateDecision.requires_approval`): `plan` defers it with `NOT_APPROVED`
+unless its key is approved. Bulk approve refuses it per id (409). Report mode lists only.
+
+**U9 Superseded and unregistered.** One candidate per torrent. The superseded path wins when it is ELIGIBLE by its own
+rules: it has positive proof that the file was replaced, and turning this setting on must not add an approval to what
+automatic mode already does. Otherwise an unregistered decision that is ELIGIBLE wins, because the rules it would wait
+for protect a seeding duty that no longer exists. If both wait, the kind stays `superseded` and the unregistered reasons
+are appended. An exclusion or a cross-seed `skip` keeps the torrent on either path. An unregistered decision never joins
+a data group (5.6 X9): it has `data_group = ()`, and shared data is kept.
+
+**U10 Cross-seeds.** Every torrent is judged by its own trackers only. A cross-seed that is registered elsewhere is
+never removed by this section, and because it shares the data, the data stays (U7).
+
 ## 6. Safety rules, planning, modes, actions (Engine: `evaluate`, `plan`, `execute`)
 
 `evaluate` processes only assessments with `superseded=True` and returns one `CandidateDecision` each.
@@ -629,13 +780,17 @@ Test cases (engine unit tests; starred also e2e with the mocks):
   Pattern `*.example.org` matches subdomains only. Patterns are lowercase DNS names (validated by the API).
 - Candidates: enabled non-default rules sorted by `(priority, id)`. Walk the torrent's trackers in client
   order; the first rule (in rule order) with a pattern matching any tracker host wins; `tracker_host` = the
-  first host of that torrent that matched it. No match (or no trackers) -> the default rule, `tracker_host` =
-  first tracker host or None.
+  first host of that torrent that matched it. No match -> the default rule, `tracker_host` = first tracker host.
+- **No tracker host reported (rc.5)** -> `WAITING` with `NO_TRACKER_HOST` ("the client reported no tracker for this
+  torrent, so its rule is unknown"), `eligible_at` None. A strict tracker's rule could apply, and the default rule must
+  not stand in for it. `rule_id`/`rule_name` show the default rule, `tracker_host` is None; the other checks still add
+  their reasons. This holds for torrents that really have no tracker, too: remove those by hand.
 
 ### 6.2 Checks (all evaluated; every failure adds a reason)
 1. Exclusions: `label` matches `category` or any `tag` (case-insensitive, exact, trimmed) -> `EXCLUDED_LABEL`;
    `hash` equals the hash -> `EXCLUDED_HASH`. Either -> status `KEEP`.
-2. Grace: `now - superseded_at >= rule.grace` else `GRACE_NOT_ELAPSED`.
+2. Grace: `now - superseded_at >= rule.grace` else `GRACE_NOT_ELAPSED`. For a torrent in `ScanSnapshot.reappeared`
+   the grace starts at the later of `superseded_at` and the reappearance (rc.5, 6.6).
 3. Seed thresholds. Seed time = `seeding_time` if not None, else `now - completed_at` if `completed_at`,
    else unknown. Ratio = `ratio` or unknown. Unknown value for a configured threshold -> that threshold
    fails with `SEED_DATA_UNKNOWN`.
@@ -739,6 +894,24 @@ Why per torrent and not "no data deletes while any client is unread": owners kee
 global block would silently stop all cleanup; the targeted rule uses the same evidence as live cross-client sharing.
 Known limit: torrents added to a client after it was last read are unknown.
 
+### 6.4c Torrents that vanished recently (rc.5)
+A torrent that leaves the list of a client that was read, without ArrJanitor having removed it, may really be gone, or
+the list may be short by that one torrent; 4.6 cannot tell for a single torrent. Its last-seen data (table
+`vanished_torrent`, copied from the torrent row, cached file list included) is passed as `ScanSnapshot.vanished` for
+`VANISHED_HOLD` = 24 h after it was last seen. It is deleted when the hash is listed again, when the hold ends, or with
+its client.
+
+Engine: vanished torrents are never assessed, decided or planned. For every decision that would delete data, both the
+same-client path rule and the cross-client rule of 6.4 are applied against every vanished torrent. A match makes the
+decision `WAITING` with `VANISHED_SHARER` ("<name> has the same data and left <client>'s list <when>; data is deleted
+from
+<hold end> on if it stays away"), listed in `shares_data_with_vanished`; `eligible_at` is at least the hold end. Waiting
+and not "keep data": the state resolves itself within a day, while a removal without data would leave the files behind
+for good. In a data group (5.6 X9) one such member makes the group wait.
+
+Permanent regression test (from review): original superseded and eligible, cross-seed in the same folder listed ->
+`remove_keep_data`; the same scan with the cross-seed missing from the list must not give `remove_with_data`.
+
 ### 6.5 Planning (`plan`) and execution (`execute`)
 - Ordered by `(superseded_at, key)`. `REPORT`: no actions; every ELIGIBLE -> deferred `REPORT_MODE`.
   `MANUAL`: ELIGIBLE and key in `approved` -> action; other ELIGIBLE -> deferred `NOT_APPROVED`.
@@ -761,7 +934,8 @@ Candidate rows exist for every torrent that has ever been superseded. Each run m
 |---|---|---|---|
 | (new), waiting, eligible, pending_approval, kept, not_superseded, failed | `kept` | `waiting` | report: `eligible`; manual: `pending_approval`; auto: executed -> `done`/`failed`/`gone` (or stays `eligible` if deferred by cap) |
 | approved | `kept` (approval revoked, audited) | `waiting` (revoked) | executed -> `done`/`failed`/`gone` (cap: stays `approved`) |
-| skipped, excluded, done, gone | unchanged (sticky) | unchanged | unchanged |
+| skipped, excluded, done | unchanged (sticky) | unchanged | unchanged |
+| gone, or done by a removal, and the torrent is listed again (rc.5) | as (new), see "Reappeared" | as (new) | as (new) |
 Additionally: no longer superseded -> `not_superseded` (except sticky); torrent absent from a client that
 was read successfully -> `gone` (except `done`). `failed` in manual mode needs a new approval.
 `pause`/`tag` actions run once: the candidate becomes `done` and is not acted on again unless `reset`.
@@ -781,6 +955,22 @@ Candidates in `skipped`, `excluded`, `done`, `gone` are **never passed to `plan`
 auto mode cannot act on a skipped torrent. Every status change writes an audit `candidate_status` entry; every
 verb writes `user_decision`.
 
+**Reappeared (rc.5).** `gone` used to be final. A torrent that is listed again after its candidate was `gone`, or
+after a confirmed removal (`done`), is evaluated afresh: `decided_by/at`, `approval_revoked`, the data choice,
+`executed_at` and `result_message` are cleared and the status is computed as for a new candidate, so an old approval
+never revives. `candidate.reappeared_at` is set and passed as `ScanSnapshot.reappeared`; the rule's grace starts again
+from there (6.2), so nothing becomes eligible in the scan that finds it, unless the grace is 0. Hash exclusions still
+apply. `skipped` and `excluded` survive an absence: they are the owner's word about this hash. `done` after pause or
+tag stays `done`. A `done` removal from before rc.5 counts as reappeared only after a run has seen it absent
+(`candidate.absent_since`).
+
+**Unregistered candidates (rc.5, 5.7)** use the same statuses, with these differences: ELIGIBLE gives `pending_approval`
+in manual **and automatic** mode; approve works in both; approve takes `{delete_data}` (stored as the data choice,
+cleared by reset, revocation and reappearance); an approval is revoked like any other when the torrent is no longer
+eligible. When the tracker lists the torrent again, or the setting is turned off, the candidate becomes
+`not_superseded`. If the kind changes, the status is recomputed; an approval survives only if it still covers the
+action.
+
 **Mode change**: `PATCH /settings` with a different `mode` re-plans the existing queue at
 once, without a scan and without executing anything (`lifecycle.status_on_mode_change`):
 | New mode | eligible | pending_approval | approved | every other status |
@@ -788,6 +978,7 @@ once, without a scan and without executing anything (`lifecycle.status_on_mode_c
 | manual | `pending_approval` | unchanged | unchanged | unchanged |
 | auto | unchanged | `eligible` | `eligible` | unchanged |
 | report | unchanged | `eligible` | `eligible` (approval cleared) | unchanged |
+Candidates that need approval in every mode (rc.5, kind `unregistered`): automatic is like manual in this table.
 Approvals moved to `eligible` lose `decided_by`/`decided_at`; switching back to manual does not restore them. One
 audit `candidate_status` entry summarises the change ("mode changed to manual: 27 candidate(s) re-planned (27
 eligible -> pending_approval)"), not one per candidate. A run already in progress finishes with the mode it started
@@ -813,6 +1004,12 @@ final commit and the release of the run slot happen together, so a run that read
 3. `detect` -> `evaluate` (Policy from DB) -> `plan(mode, approved keys, max_actions_per_run)`.
    `dry_run` runs plan as `AUTO` regardless of mode and execute with `dry_run=True` (audit `action` entries
    with `dry_run=true`, result `dry_run`); candidate statuses are still updated per the real mode.
+   **Before acting (rc.5, replaces 4.4 step 6).** If the plan holds an action and this is not a dry run, every enabled
+   client is listed again (4.6 L4), new or changed torrents get their file lists (4.4 step 3; an incomplete index blocks
+   deletes), lists of planned torrents and their known sharers are refetched, tracker states of planned
+   unregistered torrents are read again, and `detect`, `evaluate` and `plan` run on the result. Only that plan is
+   executed. A cross-seed added while the scan ran is therefore seen. Arr history, arr queues and Plex are not read
+   again. Remaining gap: a torrent added after the last list and before the removal.
 4. If any `SourceFailure` (arr instance or client): status `partial`, **no real actions**, and the candidate
    lifecycle is **frozen** (decided 2026-12-27): no new candidates, no status changes, no revoked
    approvals, no `not_superseded`/`gone` flips, reasons untouched. Only `run.stats`/`failures`, source
@@ -823,11 +1020,20 @@ final commit and the release of the run slot happen together, so a run that read
    in partial runs),
    audit `action` per result, `run.stats`, status `succeeded` (or `failed` with `error` on an exception;
    failed runs execute nothing after the exception point).
-Scheduler: asyncio task started in the app lifespan; when `scheduler_enabled`, a `scheduled` run starts every
-`scan_interval_minutes` measured from the previous run's start; first run 60 s after startup. No scheduled run (and
-`next_run_at` null) until first-run setup is done and at least one enabled instance and one enabled client exist. Settings
-changes take effect immediately (`next_run_at` recomputed; null when `scheduler_enabled` is false or the process runs with `ARRJANITOR_SCHEDULER=false`). `POST /runs` = "scan now" (`manual`).
-Approvals start an `apply` run (same pipeline, manual mode).
+6. **Confirming removals (rc.5; before step 5's persist).** After execution every client with a successful removal is
+   listed again, up to 3 times, 2 s apart, until the removed hashes are gone. Still listed -> the action becomes
+   `failed` ("the client accepted the removal but still lists the torrent"), nothing counts as freed, and the candidate
+   is `failed`. List not readable -> the action stays `ok`, `candidate.removal_confirmed` is false,
+   `RunStats.removals_unconfirmed` counts it, and the next successful scan settles it: absent -> confirmed, listed ->
+   `failed`. Inside a data group each removal is confirmed before the next member runs; "still listed" or "not readable"
+   fails the member and stops the group (5.6 X10), so data is never deleted under a cross-seed whose removal did not
+   work. The runner does this by wrapping the adapters; `execute` is unchanged. Scheduler: asyncio task started in the
+   app lifespan; when `scheduler_enabled`, a `scheduled` run starts every `scan_interval_minutes` measured from the
+   previous run's start; first run 60 s after startup. No scheduled run (and `next_run_at` null) until first-run setup
+   is done and at least one enabled instance and one enabled client exist. Settings changes take effect immediately
+   (`next_run_at` recomputed; null when `scheduler_enabled` is false or the process runs with
+   `ARRJANITOR_SCHEDULER=false`). `POST /runs` = "scan now" (`manual`). Approvals start an `apply` run (same pipeline,
+   manual mode).
 
 ## 8. REST API (`/api/v1`)
 
@@ -920,9 +1126,13 @@ and for scripts using the API key.
 | POST `/runs` | `RunIn {dry_run}` | 202 `RunOut` | scan now; 409 if running |
 | GET `/runs/{id}` | | `RunOut` | poll until status != running |
 | GET `/torrents?page&page_size&client_id&superseded&arr_only&q&hash&reason` | | `Page[TorrentOut]` | latest snapshot; `hash` exact, any case; `reason` = headline reason code (e.g. `still_in_media_server`) |
-| GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
+| POST `/download-clients/{id}/accept-list` | `ClientAcceptListIn {listed}` | `ClientOut` | rc.5, 4.6 L3; 409 when not held, not acceptable, or the count changed |
+| GET `/unregistered/messages` | | `TrackerMessageOut[]` | rc.5, 5.7 U3; unknown errors first |
+| GET / POST `/unregistered/marks`, DELETE `/unregistered/marks/{id}` | `MessageMarkIn` | `MessageMarkOut[]` / 201 / 204 | rc.5; 409 for `removed` on a tracker problem |
+| POST `/unregistered/holds/release` | `TrackerHoldReleaseIn` | `TrackerHoldReleaseOut` | rc.5, 5.7 U5; 404 when not held |
+| GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order&cross_seed&kind` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
 | GET `/candidates/{id}` | | `CandidateOut` | |
-| POST `/candidates/{id}/approve\|skip\|exclude\|reset` | | `CandidateActionOut` | 409 if verb not allowed from current status (6.6) or approve outside manual mode |
+| POST `/candidates/{id}/approve\|skip\|exclude\|reset` | | `CandidateActionOut` | 409 if verb not allowed from current status (6.6) or approve outside manual mode (kind `unregistered`: outside manual and automatic). approve: optional `CandidateApproveIn {delete_data}`, only for that kind |
 | POST `/candidates/bulk` | `CandidateBulkIn {ids, verb}` | `CandidateBulkOut` | per-id errors, one apply run |
 | GET `/audit?page&page_size&event(repeatable)&run_id&hash&since&until&include_dry_run` | | `Page[AuditOut]` | newest first |
 | GET `/dashboard` | | `DashboardOut` | reclaimable/ready/freed bytes, counts per status, last/next run, 10 recent actions, source health |
@@ -949,10 +1159,11 @@ and for scripts using the API key.
 - Integrations must not include URLs with credentials, tracker URLs, cookies or keys in exception messages.
 
 ### 8.6 Host header (DNS rebinding, security F2)
-- Every HTTP/WebSocket request must carry a `Host` that is an IP literal (v4 or v6, any port), `localhost`, or a
-  name listed in `ARRJANITOR_ALLOWED_HOSTS` (comma separated; `*.example.org` matches subdomains only; trailing
-  dots and case ignored). Otherwise 400 `invalid_host` before routing (JSON; a small static, script-free HTML
-  page when the request `Accept`s `text/html`); the first rejection per host name is logged with a hint. `ARRJANITOR_ALLOWED_HOSTS=*` turns the check off and logs a startup warning.
+- Every HTTP/WebSocket request must carry a `Host` that is an IP literal (v4 or v6, any port), `localhost`, or a name
+  listed in `ARRJANITOR_ALLOWED_HOSTS` (comma separated; `*.example.org` matches subdomains only; trailing dots and case
+  ignored). Otherwise 400 `invalid_host` before routing (JSON; a small static, script-free HTML page when the request
+  `Accept`s `text/html`); the first rejection per host name is logged with a hint. `ARRJANITOR_ALLOWED_HOSTS=*` turns
+  the check off and logs a startup warning.
 - Users who open the UI by name (`http://tower.local:8484`, a reverse proxy host) must list that name.
 
 ### 8.7 Browser security headers (security F5)
@@ -970,6 +1181,21 @@ and for scripts using the API key.
   `backups/*`, `logs/*` and `setup-token` are created 0600 and `logs/`, `backups/` 0700 whatever the container
   `UMASK`. At start, existing files with those names are chmod-ed to 0600 (best effort; failures ignored). The
   config dir's own mode and unrelated files in it are left alone.
+
+### 8.9 Summary sentence and notes (rc.5)
+`CandidateOut.summary` is one plain English sentence with the real values, built only in `services/summary.py` from the
+structured fields of the candidate; the UI shows it as is and builds none of its own. It names what happened (replaced
+when and by which release; or what the tracker said, which tracker, since when), then what follows (what it waits for
+and until when, that it waits for approval, what was done), in that order. Unknown values are left out, never guessed.
+Examples:
+- "Replaced on 3 Dec 2026 by Harbor.City.S01E03.2160p; waits for 9 more days of seeding for tracker.example.org."
+- "tracker.example.net says 'Unregistered torrent' since 1 Dec 2026 (12 scans); waits for your approval, data is kept."
+
+`CandidateOut.notes` are display only and never change a decision. `seeding_clock_reset`: the client's seeding time
+looks restarted. Set when a seeding time is known and either the client's `added_at` or `completed_at` is more than 24 h
+later than the first import from this torrent (it was added again), or the torrent is seeding and the client counts less
+than half of the time since the earlier of `completed_at` and that import, with at least 7 days missing. The text gives
+both values and says that a paused torrent or a client that was off looks the same.
 
 ## 9. Mock-server contract (Integrations)
 
@@ -1027,6 +1253,10 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   `FakeDownloadClient` only. **Every deletion path is tested in dry-run and real mode** (hard rule for contributions).
 - Integrations: each adapter against its mock, including auth failure, session expiry/re-login, paging,
   timeouts, `TorrentNotFoundError`, and that no secret appears in raised messages.
+- rc.5 regressions that must stay: a cross-seed missing from the list (6.4c), a cross-seed added during the scan (7,
+  "Before acting"), empty / dropped / growing list (4.6), a removal the client ignores, alone and inside a data group
+  (7 step 6), a reappeared torrent with an old approval (6.6), a whole tracker turning unregistered (5.7 U5), every
+  wording of 5.7 U2 with invented hosts, and an upgrade from rc.4 that makes nothing newly eligible.
 - API: tests per endpoint (auth, CSRF, masking, validation, status codes), runner tests with fakes.
 - e2e: start mocks + backend (TestClient or uvicorn on 127.0.0.1), configure through the public API only,
   `POST /runs`, assert `/candidates`, approve, check mock `calls`.
@@ -1037,10 +1267,10 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
 - Port **8484** (not used by Sonarr 8989, Radarr 7878, Lidarr 8686, Readarr 8787, Prowlarr 9696, Bazarr 6767,
   Overseerr/Jellyseerr 5055, Ombi 3579, Tautulli 8181, qBittorrent 8080, Deluge 8112, Transmission 9091,
   SABnzbd 8080/9090, NZBGet 6789).
-- Environment variables: `ARRJANITOR_CONFIG_DIR` (default `/config`), `ARRJANITOR_HOST` (`0.0.0.0`),
-  `ARRJANITOR_PORT` (`8484`), `ARRJANITOR_LOG_LEVEL` (`info`), `ARRJANITOR_STATIC_DIR` (default
-  `<package>/web/static`), `ARRJANITOR_SECURE_COOKIES` (`false`), `ARRJANITOR_SCHEDULER` (`true`; `false` turns the
-  background scheduler off, used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals + `localhost`; 8.6). Container entrypoint: `PUID` (99),
+- Environment variables: `ARRJANITOR_CONFIG_DIR` (default `/config`), `ARRJANITOR_HOST` (`0.0.0.0`), `ARRJANITOR_PORT`
+  (`8484`), `ARRJANITOR_LOG_LEVEL` (`info`), `ARRJANITOR_STATIC_DIR` (default `<package>/web/static`),
+  `ARRJANITOR_SECURE_COOKIES` (`false`), `ARRJANITOR_SCHEDULER` (`true`; `false` turns the background scheduler off,
+  used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals + `localhost`; 8.6). Container entrypoint: `PUID` (99),
   `PGID` (100), `UMASK` (022), `TZ` (affects log timestamps only).
 - `/config` layout: `arrjanitor.db` (+ `-wal`, `-shm`), `backups/` (pre-migration copies), `logs/arrjanitor.log`
   (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup), `arrjanitor.db.lock` (server lock),
@@ -1087,3 +1317,8 @@ Decided 2026-12-27; each is the protective choice unless noted.
   remove torrent only), not per rule.
 - **Q9** Plex keeps listing deleted files (unavailable, in the trash) until "Empty trash" runs. By 5.5 those still
   count as listed, so a torrent stays until Plex empties its trash (intended; the user docs explain it).
+- **Q10** (rc.5) Unregistered torrents always need an individual approval in this release, because the only evidence is
+  a free-text message from a server we do not control.
+- **Q11** (rc.5) Upgrading makes nothing eligible that was not: the new setting is off, and the other changes only add
+  reasons to wait. The one exception is intended: a `gone` torrent that is listed again gets a new evaluation, after a
+  new grace period.

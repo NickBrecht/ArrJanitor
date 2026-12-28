@@ -16,18 +16,23 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstr
 from arrjanitor.contracts.models import (
     ActionStatus,
     ArrKind,
+    CandidateKind,
     ClientKind,
     CrossSeedPolicy,
+    DataChoice,
     DecisionStatus,
     ExclusionKind,
     MediaServerKind,
     MediaStatus,
     MediaType,
+    MessageMeaning,
     Mode,
     ReasonCode,
     RuleAction,
     SeedRequirement,
     TorrentState,
+    TrackerClass,
+    TrackerState,
 )
 
 MASK = "********"
@@ -151,6 +156,11 @@ class SettingsOut(Model):
     # SPEC 5.6: torrents no arr grabbed can become candidates when every media file is proven by superseded
     # arr-grabbed torrents; data groups are removed together. Default false (behaviour as 2.0.0-rc.1).
     clean_cross_seeds: bool
+    # SPEC 5.7: torrents that their tracker says it removed become candidates (kind "unregistered"). Each one needs
+    # the owner's own approval, also in automatic mode; report mode only lists them. Default false.
+    clean_unregistered: bool = False
+    unregistered_min_scans: int = 3  # consecutive successful scans that must all see it
+    unregistered_min_hours: int = 48  # and the time since the first of them
     session_ttl_hours: int
     file_fetch_batch_size: int  # torrents per fetch_files call (1-100)
     file_fetch_pause_ms: int  # pause between calls
@@ -166,6 +176,9 @@ class SettingsPatch(Model):
     cross_seed_policy: CrossSeedPolicy | None = None
     cross_seeds_use_hardlinks: bool | None = None
     clean_cross_seeds: bool | None = None
+    clean_unregistered: bool | None = None
+    unregistered_min_scans: Annotated[int, Field(ge=2, le=100)] | None = None
+    unregistered_min_hours: Annotated[int, Field(ge=1, le=720)] | None = None
     session_ttl_hours: Annotated[int, Field(ge=1, le=8760)] | None = None
     file_fetch_batch_size: Annotated[int, Field(ge=1, le=100)] | None = None
     file_fetch_pause_ms: Annotated[int, Field(ge=0, le=10000)] | None = None
@@ -180,6 +193,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "cross_seed_policy": CrossSeedPolicy.REMOVE_TORRENT_ONLY.value,
     "cross_seeds_use_hardlinks": False,  # protective (SPEC 6.4 possible linked copies)
     "clean_cross_seeds": False,  # SPEC 5.6 superseded cross-seeds, opt-in
+    "clean_unregistered": False,  # SPEC 5.7 torrents the tracker removed, opt-in
+    "unregistered_min_scans": 3,
+    "unregistered_min_hours": 48,
     "session_ttl_hours": 720,
     # file-list indexing (SPEC 4.4): sequential batches with a pause, budget per client per run
     "file_fetch_batch_size": 100,
@@ -261,6 +277,34 @@ class ClientTestIn(ClientIn):
     id: int | None = None  # password == MASK means "use the stored password of this id"
 
 
+class ClientListHoldReason(StrEnum):
+    EMPTY = "list_empty"  # no torrents listed although some were known
+    DROPPED = "list_dropped"  # many known torrents missing at once
+    DAEMON_CHANGED = "daemon_changed"  # Deluge: the Web UI is connected to another daemon than before
+    # the list kept changing while ArrJanitor was about to act; clears by itself, cannot be accepted
+    UNSTABLE = "list_unstable"
+
+
+class ClientListHoldOut(Model):
+    """SPEC 4.6: the client's last torrent list was not trusted. Runs are partial (nothing acts) until a later list
+    is complete again, or the owner accepts the new count (POST /download-clients/{id}/accept-list)."""
+
+    reason: ClientListHoldReason
+    known: int  # torrents expected (seen before and not removed by ArrJanitor)
+    listed: int  # torrents in the list that was not trusted
+    missing: int  # expected ones that were not in it
+    since: datetime  # first run that held this client's list
+    last_seen_at: datetime  # latest run that held it
+    can_accept: bool  # false for list_unstable
+    accepted: bool = False  # the owner accepted ``listed``; takes effect with the next scan
+
+
+class ClientAcceptListIn(Model):
+    """The owner confirms that the torrents are really gone. ``listed`` repeats ``list_hold.listed`` as shown."""
+
+    listed: Annotated[int, Field(ge=0)]
+
+
 class ClientOut(Model):
     id: int
     name: str
@@ -278,6 +322,7 @@ class ClientOut(Model):
     # file-list index (SPEC 4.4): torrents of the last snapshot with a known file list / all torrents
     file_lists_indexed: int = 0
     file_lists_total: int = 0
+    list_hold: ClientListHoldOut | None = None  # SPEC 4.6; null while the list is trusted
 
 
 # ------------------------------------------------------------------------------------ media servers
@@ -465,6 +510,18 @@ class RunGroupOut(Model):
     members: list[RunGroupMemberOut]
 
 
+class TrackerHoldOut(Model):
+    """SPEC 5.7 U5: a tracker whose unregistered torrents are held back because too many of them turned up at once."""
+
+    tracker_host: str
+    kind: str  # "share" (most of the tracker's torrents) | "burst" (many started together)
+    unregistered: int
+    total: int
+    held: int  # torrents held back now (without the ones the owner released)
+    since: datetime
+    until: datetime | None  # when a burst hold ends by itself; null for a share hold
+
+
 class RunStats(Model):
     torrents_seen: int = 0
     arr_grabbed: int = 0  # torrents whose hash was grabbed by an enabled instance (cross-seeds never count)
@@ -487,13 +544,17 @@ class RunStats(Model):
     waiting_for_indexing: int = 0  # eligible data-deleting candidates held back by FILE_LISTS_INCOMPLETE (SPEC 4.4)
     groups: list[RunGroupOut] = []  # data groups this run executed or dry-ran (SPEC 5.6), in plan order
     groups_aborted: int = 0
+    removals_unconfirmed: int = 0  # removed, but the client could not be read again to confirm it (SPEC 7 step 6)
+    unregistered: int = 0  # candidates of kind "unregistered" in this run (SPEC 5.7; not part of ``superseded``)
+    tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5
 
 
 class SourceFailureOut(Model):
-    source_kind: str  # "arr" | "client"
+    source_kind: str  # "arr" | "client" | "media_server"
     source_id: int
     name: str
     error: str
+    code: str | None = None  # a ClientListHoldReason (SPEC 4.6); null for every other failure
 
 
 class RunOut(Model):
@@ -535,6 +596,15 @@ class CrossSeedParentOut(Model):
     superseded: bool  # this run's verdict for the parent
 
 
+class TrackerStatusOut(Model):
+    """SPEC 5.7. ``message`` is sanitised: URLs, addresses and keys are replaced before it is stored."""
+
+    host: str | None
+    state: TrackerState
+    message: str
+    tracker_class: TrackerClass
+
+
 class TorrentOut(Model):
     client_id: int
     client_name: str
@@ -566,6 +636,8 @@ class TorrentOut(Model):
     # possibly shared and cannot prove a cross-seed); the list is fetched again every scan until they are known
     file_sizes_unknown: int = 0
     cross_seed_parents: list[CrossSeedParentOut] = []
+    tracker_status: list[TrackerStatusOut] = []  # SPEC 5.7; [] while clean_unregistered is off or nothing was read
+    tracker_count: int | None = None  # trackers configured on the torrent, when the client says
 
 
 class CandidateStatus(StrEnum):
@@ -578,7 +650,8 @@ class CandidateStatus(StrEnum):
     DONE = "done"  # action executed OK (terminal)
     FAILED = "failed"  # last execution failed; re-planned next run if still eligible
     GONE = "gone"  # torrent disappeared from the client without our action (terminal)
-    NOT_SUPERSEDED = "not_superseded"  # was superseded, no longer is (e.g. file re-imported)
+    # was a candidate, no longer is: file re-imported, or (kind "unregistered") the tracker lists it again
+    NOT_SUPERSEDED = "not_superseded"
     KEPT = "kept"  # superseded but permanently blocked (label exclusion, cross-seed skip)
 
 
@@ -634,6 +707,42 @@ class SharedTorrentRef(Model):
     hash: str
 
 
+class UnregisteredOut(Model):
+    """SPEC 5.7: what the tracker says about this candidate, and what may happen to its data."""
+
+    tracker_host: str | None
+    message: str  # sanitised
+    since: datetime  # first scan of the current uninterrupted streak
+    scans: int  # successful scans that saw it
+    required_scans: int
+    confirmed_from: datetime  # ``since`` plus the minimum time; the required scans apply as well
+    data_choice: DataChoice
+    # the owner's choice stored with the approval; null = the default of ``data_choice``
+    delete_data_chosen: bool | None = None
+
+
+class VanishedSharerOut(Model):
+    """SPEC 6.4c: a torrent with the same data that recently left its client's list; data deletes wait for a day."""
+
+    client_id: int
+    client_name: str
+    hash: str
+    name: str
+    last_seen_at: datetime
+    hold_until: datetime
+
+
+class NoteCode(StrEnum):
+    SEEDING_CLOCK_RESET = "seeding_clock_reset"  # the client's seeding time looks restarted (SPEC 8.9)
+
+
+class CandidateNoteOut(Model):
+    """Display only: a note never changes a decision."""
+
+    code: NoteCode
+    message: str
+
+
 class CandidateOut(Model):
     id: int
     client_id: int
@@ -683,6 +792,19 @@ class CandidateOut(Model):
     result_message: str | None
     created_at: datetime
     updated_at: datetime
+    # why it is a candidate (SPEC 5.7). For "unregistered": ``unregistered`` is set, rule_id/rule_name are null
+    # (tracker rules do not apply) and ``superseded_at`` is ``unregistered.since`` (for sorting). A superseded
+    # candidate that is unregistered as well has kind "superseded" with ``unregistered`` set until U9 switches it.
+    kind: CandidateKind = CandidateKind.SUPERSEDED
+    requires_approval: bool = False  # true: needs an individual approval in every mode; not part of bulk approve
+    unregistered: UnregisteredOut | None = None
+    summary: str = ""  # one plain sentence with the real values (SPEC 8.9); show it as is
+    notes: list[CandidateNoteOut] = []
+    shares_data_with_vanished: list[VanishedSharerOut] = []  # SPEC 6.4c
+    reappeared_at: datetime | None = None  # it was gone or removed and came back; evaluated afresh (SPEC 6.6)
+    # after an executed removal: true = the client no longer lists it, false = not confirmed yet, null = not removed
+    # by ArrJanitor or removed before 2.0.0-rc.5
+    removal_confirmed: bool | None = None
 
 
 class CandidateSort(StrEnum):
@@ -703,6 +825,13 @@ class CandidateVerb(StrEnum):
     SKIP = "skip"  # allowed from waiting, eligible, pending_approval, approved, failed
     EXCLUDE = "exclude"  # allowed from any non-terminal status; creates a hash exclusion
     RESET = "reset"  # allowed from skipped, approved, excluded (deletes the hash exclusion) -> waiting until next run
+
+
+class CandidateApproveIn(Model):
+    """Optional body of approve, only for kind "unregistered" (SPEC 5.7 U7): the owner's choice for the data.
+    Omitted = the default shown. ``delete_data: true`` is refused (409) when ``data_choice`` is keep_required."""
+
+    delete_data: bool | None = None
 
 
 class CandidateActionOut(Model):
@@ -730,6 +859,45 @@ class CandidateBulkOut(Model):
 # ------------------------------------------------------------------------------------------- audit
 
 
+# ------------------------------------------------------------------------- unregistered (SPEC 5.7)
+
+
+class TrackerMessageOut(Model):
+    """One distinct tracker message in the latest snapshot (messages are compared with digits masked)."""
+
+    message: str  # sanitised, one example
+    message_key: str
+    tracker_host: str | None
+    tracker_class: TrackerClass  # as classified now, marks included
+    builtin_class: TrackerClass  # without the owner's marks
+    torrents: int
+    mark_id: int | None  # the mark that applies, if any
+    can_mark_removed: bool  # false for tracker problems and texts too general to mean anything
+
+
+class MessageMarkIn(Model):
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    tracker_host: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=255)] | None = None
+    meaning: MessageMeaning
+
+
+class MessageMarkOut(Model):
+    id: int
+    message: str
+    message_key: str
+    tracker_host: str | None  # null = every tracker
+    meaning: MessageMeaning
+    created_at: datetime
+
+
+class TrackerHoldReleaseIn(Model):
+    tracker_host: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=255)]
+
+
+class TrackerHoldReleaseOut(Model):
+    released: int  # torrents released; they still need every other check and an approval each
+
+
 class AuditEvent(StrEnum):
     RUN_STARTED = "run_started"
     RUN_FINISHED = "run_finished"
@@ -738,6 +906,8 @@ class AuditEvent(StrEnum):
     USER_DECISION = "user_decision"  # approve/skip/exclude/reset; details {verb}
     CONFIG_CHANGED = "config_changed"  # details {entity, id, fields:[names]} - never values of secrets
     GROUP_ABORTED = "group_aborted"  # a data group stopped after a member failed; details {group, cause, members}
+    CLIENT_LIST_HELD = "client_list_held"  # SPEC 4.6: a list was not trusted; details {reason, known, listed, missing}
+    CLIENT_LIST_ACCEPTED = "client_list_accepted"  # the owner accepted the new count; same details
     AUTH = "auth"  # setup, login ok/failed, logout, password change/CLI reset (actor "cli"), api key regenerated
 
 
@@ -788,6 +958,12 @@ class FileIndexingOut(Model):
     total: int
 
 
+class DashboardListHoldOut(Model):
+    client_id: int
+    client_name: str
+    hold: ClientListHoldOut
+
+
 class DashboardOut(Model):
     mode: Mode
     reclaimable_bytes: int  # candidates in waiting|eligible|pending_approval|approved|failed
@@ -809,6 +985,9 @@ class DashboardOut(Model):
     recent_actions: list[AuditOut]  # last 10 ACTION entries, newest first
     sources: SourceHealth
     file_indexing: list[FileIndexingOut] = []  # enabled clients not fully indexed; [] when all are
+    client_list_holds: list[DashboardListHoldOut] = []  # SPEC 4.6: clients whose list is not trusted
+    unregistered_pending: int = 0  # candidates of kind "unregistered" waiting for approval, in every mode
+    tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5, from the last evaluated run
 
 
 __all__ = [n for n in dir() if not n.startswith("_")] + ["ActionStatus"]

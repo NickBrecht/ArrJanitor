@@ -14,6 +14,7 @@ from arrjanitor.services.audit import audit
 from arrjanitor.services.bootstrap import get_settings
 
 from ..deps import Principal, get_db, require_auth
+from ..errors import not_implemented
 from ..schemas import MASK, ApiKeyOut, CandidateStatus, SettingsOut, SettingsPatch
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -35,6 +36,8 @@ def patch_settings(
     body: SettingsPatch, db: Session = Depends(get_db), principal: Principal = Depends(require_auth)
 ) -> SettingsOut:
     changes = body.model_dump(exclude_unset=True, exclude_none=True, mode="json")
+    if changes.get("clean_unregistered"):  # SPEC 5.7: refused until the runner implements it, never a silent no-op
+        raise not_implemented("clean_unregistered")
     old_mode = Mode(get_settings(db)["mode"])
     for key, value in changes.items():
         row = db.get(models.Setting, key)
