@@ -4067,7 +4067,7 @@
   "info": {
     "description": "Removes superseded Sonarr/Radarr torrents once private-tracker rules allow it.",
     "title": "ArrJanitor",
-    "version": "2.0.0-rc.3"
+    "version": "2.0.0-rc.4"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -4,6 +4,44 @@ Versions follow SemVer for the image, the git tag and the UI (`2.0.0-rc.1`); the
 equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in `docs/SPEC.md` section 8 ("API
 stability"), the database migration policy in section 3.
 
+## 2.0.0-rc.4 - 2026-12-27
+
+No database migration: a 2.0.0-rc.2 or 2.0.0-rc.3 database (revision 0009) starts as it is; a 2.0.0-rc.1 database
+(0006) migrates to 0009.
+
+### Changed
+
+- **An upgrade that stops half way continues instead of restoring.** Every migration step is one transaction, so a
+  stopped migration leaves the database at the last step that completed, with nothing half-written. At the next
+  start the app checks that (integrity check, every table, column and index of that step present, none of a later
+  one), makes a fresh backup and migrates on from there. Nothing is restored, so nothing you changed in between is
+  lost. 2.0.0-rc.3 restored the pre-upgrade backup instead, and stopped with exit code 4 when history or settings
+  had changed since.
+- A backup is restored automatically only for a **half-written database**, as builds before 2.0.0-rc.3 could leave
+  (2.0.0-rc.2 on a full disk: an error such as `duplicate column name` in its log): the same checks as in rc.3
+  apply (verified backup of that revision or older, no newer runs, Activity entries, settings, sources, rules or
+  password), else exit code 4 with the database unchanged.
+- A **stale migration marker** (`/config/arrjanitor.db.migrating` left after a completed upgrade, after going back
+  to an older version by hand, or empty or unreadable) no longer stops the app with exit code 4: next to a
+  consistent database it is renamed to `arrjanitor.db.stale-marker-<UTC time>` for the log and the app starts. A
+  leftover `arrjanitor.db.migrating.tmp` is removed.
+- **Loop guard:** a migration that fails twice in a row with nothing new in between stops with exit code 4; the log
+  says the database is fine and to delete the marker after fixing the cause (for example disk space), not to
+  restore a backup. A Docker restart loop then changes nothing.
+- `restore-backup` compares settings one by one: settings the new version added with their default values are no
+  change, so restoring the pre-upgrade backup after a completed upgrade no longer needs `--force` unless you changed
+  something since.
+
+### Known limits
+
+- `restore-backup --force` and an automatic restore of a half-written database still lose what changed after the
+  backup (it stays in the `arrjanitor.db.failed-<UTC time>` copy); without `--force` both refuse first.
+- With a Docker restart policy, exit code 4 makes Docker restart the container again and again; each start stops the
+  same way and changes nothing.
+- On a file system without `flock` the check for a second container on the same `/config` is skipped with a
+  warning. Two containers on one `/config` folder are not supported.
+- `arrjanitor.db.stale-marker-*` files are kept for the log; delete them at any time.
+
 ## 2.0.0-rc.3 - 2026-12-27
 
 No database migration: a 2.0.0-rc.2 database (revision 0009) starts as it is; a 2.0.0-rc.1 database (0006) migrates
@@ -14,10 +52,10 @@ to 0009 as with rc.2.
 - A database migration that stops half way (the disk fills up during the migration, or the container is killed in
   that second) no longer leaves a database that does not start (`duplicate column name` / `table ... already exists`).
   Every migration step now commits together with its version number or not at all. While a migration runs,
-  `/config/arrjanitor.db.migrating` names the verified backup made just before it; if the next start finds that
-  file, it keeps the database aside as `arrjanitor.db.failed-<UTC time>`, restores the backup into it and runs the
-  migration once more. A database that 2.0.0-rc.2 left half-migrated is recovered the same way from the clean backup
-  in the backups folder.
+  `/config/arrjanitor.db.migrating` names the verified backup made just before it; in rc.3, if the next start found
+  that file, it kept the database aside as `arrjanitor.db.failed-<UTC time>`, restored the backup into it and ran
+  the migration once more (2.0.0-rc.4 continues from the last completed step instead and restores nothing). A
+  database that 2.0.0-rc.2 left half-migrated is recovered from the clean backup in the backups folder.
 
 ### Added
 
@@ -25,7 +63,8 @@ to 0009 as with rc.2.
   app is stopped, keeping the current database aside (`docs/user/install.md`, "Upgrading").
 - Exit code 4 when an interrupted migration cannot be recovered automatically (missing or damaged backup, history or
   settings changed since the backup, the second attempt failed too, no space for the copy kept aside, another
-  container using the same `/config`); the database is left as it is and the log gives the steps. Exit code 3 stays
+  container using the same `/config`); the database is left as it is and the log gives the steps. In 2.0.0-rc.4
+  exit code 4 is limited to half-written databases, the loop guard and a second container. Exit code 3 stays
   "startup failed" for other reasons.
 - The app holds a lock on `/config/arrjanitor.db.lock` while it runs; `restore-backup` refuses while it is held.
 
@@ -38,7 +77,8 @@ to 0009 as with rc.2.
 ### Known limits
 
 - The automatic restore never discards changes: when the database has runs, Activity entries, settings, sources,
-  rules or a password changed after the backup, it stops with exit code 4. `restore-backup --force` then restores
+  rules or a password changed after the backup, it stops with exit code 4 (in rc.3 also after an ordinary
+  interrupted upgrade and with a stale marker; fixed in 2.0.0-rc.4). `restore-backup --force` then restores
   anyway and those changes are lost (they stay in the `.failed-` copy).
 - With a Docker restart policy (`--restart unless-stopped`), exit code 4 makes Docker restart the container again and
   again; each start stops the same way and changes nothing. Stop the container before `restore-backup`.

@@ -4,8 +4,8 @@ When Sonarr or Radarr upgrades a release, the old torrent keeps seeding in your 
 files are no longer hardlinked to anything in your library, so they just take up disk space. ArrJanitor finds
 those **superseded** torrents and removes them, but only once your private-tracker rules allow it.
 
-> **Status: 2.0.0-rc.3, third release candidate** of the v2 rewrite (branch `v2`): 2.0.0-rc.2 plus recovery from
-> an upgrade that stops half way. Image tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.3`; if it is not available
+> **Status: 2.0.0-rc.4, fourth release candidate** of the v2 rewrite (branch `v2`): 2.0.0-rc.2 plus recovery from
+> an upgrade that stops half way. Image tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4`; if it is not available
 > there, build it yourself (see install.md). See the [CHANGELOG](CHANGELOG.md).
 > The 2020 script is in `legacy/` for reference; v1 settings are not imported.
 
@@ -43,7 +43,7 @@ those **superseded** torrents and removes them, but only once your private-track
 - REST API under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs at
   `/api/v1/docs`.
 
-## Status (2.0.0-rc.3, 2026-12-27)
+## Status (2.0.0-rc.4, 2026-12-27)
 
 | Area | State |
 |---|---|
@@ -56,13 +56,13 @@ those **superseded** torrents and removes them, but only once your private-track
 | Plex check (never remove what Plex still lists) | built; end-to-end tested with a mock Plex |
 | Web UI (dashboard, candidates, activity, rules, instances, download clients, media servers, settings) | built; loads under the strict CSP in a headless browser |
 | Security hardening (setup token, host allow-list, security headers, private config files) | built and tested |
-| Docker image, Unraid template | `2.0.0-rc.3` built and tested locally: smoke test, e2e inside the image, upgrades from rc.1 (0006 -> 0009) and from rc.2 (no migration), migrations stopped half way and recovered (`docker/dev/recovery-test.sh`); no amd64/arm64 image built by CI yet |
-| CI (lint, tests, amd64 + arm64 image to ghcr.io on tags) | workflow written; **never run on GitHub**. Every job's steps were run locally from a clean clone for 2.0.0-rc.3, except the arm64 image build |
+| Docker image, Unraid template | `2.0.0-rc.4` built and tested locally: smoke test, e2e inside the image, upgrades from rc.1 (0006 -> 0009) and from rc.2 (no migration), migrations stopped half way and continued, rc.2-era half-written databases restored (`docker/dev/recovery-test.sh`); no amd64/arm64 image built by CI yet |
+| CI (lint, tests, amd64 + arm64 image to ghcr.io on tags) | workflow written; **never run on GitHub**. Every job's steps were run locally from a clean clone for 2.0.0-rc.4, except the arm64 image build |
 | Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, multiple users | not in the first release |
 
 ## Install
 
-Use the tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.3` (release candidates are never tagged `latest`); if it is not
+Use the tag `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4` (release candidates are never tagged `latest`); if it is not
 published yet, build the image yourself (see install.md). Supported versions of Sonarr, Radarr, the download clients and Plex:
 [support matrix](docs/user/support-matrix.md).
 
@@ -76,7 +76,7 @@ docker run -d --name arrjanitor \
   -v /path/to/appdata/arrjanitor:/config \
   -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=Etc/UTC \
   --security-opt no-new-privileges \
-  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.3
+  ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4
 ```
 
 Then open `http://<host-ip>:8484` and create the admin account with the **one-time setup token** from the

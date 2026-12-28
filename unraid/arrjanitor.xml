@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>ArrJanitor</Name>
-  <Repository>ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.3</Repository>
+  <Repository>ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.4</Repository>
   <Registry>https://github.com/NickBrecht/ArrJanitor/pkgs/container/arrjanitor</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -11,8 +11,10 @@
   <Project>https://github.com/NickBrecht/ArrJanitor</Project>
   <Overview>ArrJanitor removes torrents that Sonarr or Radarr have upgraded (superseded) from your download client, but only once your private-tracker seeding rules allow it: minimum seed time, minimum ratio and a grace period counted from the moment the torrent was replaced. Season packs are kept while any episode still uses them, and cross-seeded data is never deleted out from under another torrent. Starts in report-only mode, so nothing is removed until you choose manual approval or automatic mode. Supports any number of Sonarr/Radarr instances and Deluge, qBittorrent and Transmission clients. Web UI and REST API on port 8484; all state lives in /config. Optional Plex check: a torrent is never removed while Plex still lists a file that came from it. First start: the one-time setup token is printed in the container log and stored in /config/setup-token.</Overview>
   <Changes>
+### 2.0.0-rc.4 (2026-12-27)
+An upgrade that stops half way (disk full, container killed) continues at the next start from the last completed step, after a fresh backup; nothing is restored and nothing you changed is lost. A backup is restored only for a database left half-written by 2.0.0-rc.2. A leftover or unreadable migration marker no longer stops the container. restore-backup no longer asks for --force only because the new version added its default settings. No database migration in this release. See CHANGELOG.md.
 ### 2.0.0-rc.3 (2026-12-27)
-A database upgrade that stops half way (disk full, container killed) no longer leaves a database that does not start: each migration step is one transaction, and the next start restores the verified pre-upgrade backup and retries once. If that is not possible the container stops with exit code 4 and its log gives the steps; the new command arrjanitor restore-backup lists and restores backups. No database migration in this release. See CHANGELOG.md.
+Each migration step is one transaction; an interrupted upgrade restored the verified pre-upgrade backup at the next start (replaced in 2.0.0-rc.4 by continuing from the last completed step). New: exit code 4 and the command arrjanitor restore-backup. No database migration in this release. See CHANGELOG.md.
 ### 2.0.0-rc.2 (2026-12-27)
 Optional cleanup of superseded cross-seeds (setting Clean up cross-seeds, off by default); torrents that share data are removed together. Database migrations 0007-0009 run at the first start, with a verified backup. Fixes database damage after an upgrade when reset-password ran while the container was running. Pinned to this release candidate. See CHANGELOG.md.
 ### 2.0.0-rc.1 (2026-12-27)

@@ -1,4 +1,14 @@
-# Release checklist: 2.0.0-rc.3 (2.0.0-rc.2 and 2.0.0-rc.1 below)
+# Release checklist: 2.0.0-rc.4 (2.0.0-rc.3, 2.0.0-rc.2 and 2.0.0-rc.1 below)
+
+## 2.0.0-rc.4 additions
+
+| Item | Status | Notes |
+|---|---|---|
+| Version 2.0.0-rc.4 everywhere | done | `tests/api/test_version.py`; also the mock server's version string. No migration (head stays 0009). |
+| Consistent database never restored or blocked (R3-1) | done | `tests/api/test_migration_recovery.py`: unreadable markers (6 contents, at head and behind), interrupted upgrade with a later change kept, hand rollback that left the marker, loop guard, `.tmp` removal, missing objects of the recorded revision. QA (image from `cdeac30`, `recovery-test.sh` at `c314df3`) PASS from `rc1-6a5b552` and `2.0.0-rc.1`: interrupted upgrades migrate on with tables identical to an uninterrupted upgrade; refusals and restores tested on a really half-migrated state (0008 column + index added after the injected exit); new cases `twice`, `half-restore`, `guard-loop`, `foreign-marker`, `rc2-clean-stop`; all marker variants and `rollback-forgot-marker` healthy with nothing restored. |
+| Settings comparison in `restore-backup` (R3-2) | done | `tests/api/test_restore_backup_cli.py`: pre-upgrade backup after a completed upgrade without `--force`; a changed new setting, a changed old setting or an unknown key still need `--force`. |
+| Atomic migrations guard | done | Static scan of every migration and a run-time statement check (`test_migrations_never_end_or_bypass_their_transaction`, `test_the_transactional_engine_sends_only_begin_immediate_around_each_step`). |
+| QA verdict | done | No open defects on `r3-fixes`; GO for 2.0.0-rc.4. Defence-in-depth items (missing objects, transaction-breaking statements) added. |
 
 ## 2.0.0-rc.3 additions
 
