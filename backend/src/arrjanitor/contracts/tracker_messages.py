@@ -13,6 +13,8 @@ import unicodedata
 MAX_MESSAGE_LENGTH = 300
 
 _URL = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|www\.)\S+", re.IGNORECASE)
+# user:password@host without a scheme, and mail addresses
+_USERINFO = re.compile(r"[^\s<>\"'(),;]+@[a-z0-9\[][^\s<>\"'(),;]*", re.IGNORECASE)
 # host.tld/path without a scheme: the path may hold a passkey
 _BARE_URL = re.compile(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?/\S*", re.IGNORECASE)
 # name=value or name: value, whatever the value looks like; any name that ends in "key"
@@ -33,7 +35,9 @@ _SECRET_WORD = re.compile(
     rf"(?!(?:{'|'.join(_KEY_WORDS.split())})\b)[^\s&,;]+",
     re.IGNORECASE,
 )
-_SECRET_DIGIT_WORD = re.compile(r"\b(key|token|sid|session|hash|info_?hash)(\s+)(?!<)(?=\S*\d)[^\s&,;]+", re.IGNORECASE)
+_SECRET_DIGIT_WORD = re.compile(
+    r"\b(key|password|token|sid|session|hash|info_?hash)(\s+)(?!<)(?=\S*\d)[^\s&,;]+", re.IGNORECASE
+)
 # percent-encoded binary (an info-hash in a URL): at least four %XX in one word
 _PERCENT = re.compile(r"[^\s%]*(?:%[0-9a-f]{2}[^\s%]*){4,}", re.IGNORECASE)
 _LONG_LETTERS = re.compile(r"(?<![0-9a-z])[a-z]{20,}(?![0-9a-z])", re.IGNORECASE)  # no word of a real message is longer
@@ -56,6 +60,7 @@ def sanitize_tracker_message(raw: object) -> str:
     text = unicodedata.normalize("NFKC", raw)
     text = "".join(ch if unicodedata.category(ch)[0] != "C" else " " for ch in text)
     text = _URL.sub("<url>", text)
+    text = _USERINFO.sub("<url>", text)
     text = _BARE_URL.sub("<url>", text)
     text = _PERCENT.sub("<id>", text)
     text = _SECRET_PARAM.sub(r"\1\2<id>", text)
