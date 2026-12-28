@@ -5,6 +5,7 @@ import { MODE_LABEL, MODE_TONE } from '../lib/labels'
 import { useRouter } from '../lib/ctx'
 import { Link } from '../lib/router'
 import { Icon, type IconName } from './Icon'
+import { ListHolds } from './ListHolds'
 import { Badge } from './ui'
 import { api } from '../api/endpoints'
 import { useApi } from '../lib/useApi'
@@ -108,6 +109,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         )}
         <main id="main" className="content" tabIndex={-1}>
+          <ListHolds />
           {children}
         </main>
       </div>

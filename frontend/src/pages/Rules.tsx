@@ -10,6 +10,7 @@ import { Badge, Callout, Empty, PageHead, Panel, QueryView, Spinner } from '../c
 import { formatHours } from '../lib/format'
 import { ACTION_LABEL, ACTION_TONE, CLEAN_CROSS_SEEDS_HELP, CLEAN_CROSS_SEEDS_LABEL, HARDLINKS_LABEL, HARDLINKS_WARNING, seedSummary } from '../lib/labels'
 import { useApi } from '../lib/useApi'
+import { UnregisteredSettings } from './Unregistered'
 
 
 export function RulesPage() {
@@ -119,7 +120,10 @@ export function RulesPage() {
       </QueryView>
       <div className="grid-2">
         <GlobalSafety />
-        <Exclusions />
+        <div>
+          <UnregisteredSettings />
+          <Exclusions />
+        </div>
       </div>
       {editing && (
         <RuleForm

@@ -17,6 +17,8 @@ export interface EligibilityInput {
   now: number
   /** SPEC 5.6 X9: meets its own rule but waits for torrents with the same data (GROUP_WAITING) */
   groupWaiting?: boolean
+  /** SPEC 6.1: the client reported no tracker, so no rule can be chosen */
+  noTracker?: boolean
 }
 
 export interface Eligibility {
@@ -27,6 +29,7 @@ export interface Eligibility {
 export function eligibility(i: EligibilityInput): Eligibility {
   if (i.decision === 'eligible') return { value: 'Now', sub: 'passes every safety rule' }
   if (i.decision === 'keep') return { value: 'Not while kept', sub: 'kept by policy or a media server' }
+  if (i.noTracker) return { value: 'Not automatically', sub: 'no tracker is known, so no rule can be chosen' }
   if (i.groupWaiting) return { value: 'With its group', sub: 'its own rule is met; waits for torrents with the same data' }
   if (i.eligibleAt) return { value: formatRelative(i.eligibleAt, i.now), sub: formatDate(i.eligibleAt) }
   const r = i.rule

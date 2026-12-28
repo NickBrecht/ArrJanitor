@@ -1,5 +1,5 @@
 // Contract-shaped demo data for the dev-only mock API. Fictional titles and example.* tracker hosts.
-import type { Audit, Candidate, Client, Exclusion, Instance, Media, MediaServer, MediaServerCheck, Reason, Rule, Run, Settings, Torrent } from '../api/types'
+import type { Audit, Candidate, Client, MessageMark, TrackerHold, TrackerMessage, Exclusion, Instance, Media, MediaServer, MediaServerCheck, Reason, Rule, Run, Settings, Torrent } from '../api/types'
 import { MASK } from '../api/types'
 
 const H = 3600_000
@@ -29,6 +29,9 @@ export const settings: Settings = {
   file_fetch_pause_ms: 250,
   file_fetch_max_batches: 10,
   clean_cross_seeds: true, // the demo world has cross-seeds; the real default is off
+  clean_unregistered: true, // same here: ids 38 and up; the real default is off
+  unregistered_min_scans: 3,
+  unregistered_min_hours: 48,
 }
 
 export const instances: Instance[] = [
@@ -93,6 +96,12 @@ interface Seed {
   unread?: boolean
   /** SPEC 4.4: the client gave no usable file list (data never deleted) */
   noFileList?: boolean
+  /** SPEC 6.4c: a cross-seed with the same files left its client's list; the approval was withdrawn */
+  vanished?: boolean
+  /** SPEC 6.6: gone, then listed again this many hours ago */
+  reappearedH?: number
+  /** SPEC 8.9 */
+  note?: string
 }
 
 const seeds: Seed[] = [
@@ -154,6 +163,14 @@ seeds.push(
   { name: 'Pale.Orchard.2015.720p.WEB-DL.DD5.1.H264-GRP', status: 'eligible', decision: 'eligible', client: 2, instance: 3, rule: 1, size: 3.4 * GB, supersededH: 380, seedH: 1100, ratio: 1.2, tracker: 'tracker.public.example', media: [{ title: 'Pale Orchard (2015)', type: 'movie' }], reasons: [{ code: 'eligible', message: 'Seed time 45 d >= 14 d' }, { code: 'file_list_unusable', message: 'file list unusable (file 3 has no name); removed without data' }], noFileList: true },
 )
 
+seeds.push(
+  // ids 35-37: a vanished cross-seed (SPEC 6.4c), no tracker reported (6.1), a torrent that came back (6.6)
+  { name: 'Silver.Birch.2017.1080p.BluRay.x264-GRP', status: 'waiting', decision: 'waiting', client: 1, instance: 3, rule: 1, size: 7.9 * GB, supersededH: 360, seedH: 1400, ratio: 1.7, tracker: 'tracker.public.example', media: [{ title: 'Silver Birch (2017)', type: 'movie' }], reasons: [{ code: 'vanished_sharer', message: "Silver.Birch.2017.1080p.BluRay.x264-XSEED has the same data and left Deluge's list 6 h ago; data is deleted from tomorrow on if it stays away. Your approval was withdrawn; approve again after that" }], eligibleInH: 18, vanished: true },
+  { name: 'Old.Mill.Road.2009.720p.BluRay.x264-GRP', status: 'waiting', decision: 'waiting', client: 2, instance: 3, rule: 1, size: 4.1 * GB, supersededH: 310, seedH: 2100, ratio: 2.4, tracker: null, media: [{ title: 'Old Mill Road (2009)', type: 'movie' }], reasons: [{ code: 'no_tracker_host', message: 'The client reports no tracker for this torrent, so no tracker rule can be chosen. It is never removed automatically: remove it by hand in the client, or exclude it.' }], eligibleInH: null },
+  { name: 'Winter.Garden.S02E04.1080p.WEB.h264-GRP', status: 'waiting', decision: 'waiting', client: 1, instance: 1, rule: 1, size: 2.4 * GB, supersededH: 460, seedH: 900, ratio: 1.2, tracker: 'tracker.public.example', media: [{ title: ep('Winter Garden', 2, 4, 'Frost'), type: 'episode' }], reasons: [{ code: 'grace_not_elapsed', message: 'Came back 20 h ago; grace is 4 d' }], eligibleInH: 76, reappearedH: 20 },
+)
+seeds[4].note = 'Deluge counts 12 d 12 h of seeding, but the files were completed 18 d ago. A torrent that was paused, or a client that was off, looks the same.'
+
 const inClient = (st: string) => st !== 'gone' && st !== 'done'
 const ruleAction = (id: number) => rules.find((r) => r.id === id)!.action
 export const torrents: Torrent[] = []
@@ -195,6 +212,8 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     cross_seed_parents: parents,
     file_list_problem: s.noFileList ? 'file 3 has no name' : null,
     file_sizes_unknown: id === 33 ? 2 : 0,
+    tracker_status: [],
+    tracker_count: s.tracker ? 1 : 0,
     hash: h,
     name: s.name,
     client_id: s.client,
@@ -258,8 +277,18 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
           { client_id: -4, client_name: 'Old Deluge', hash: hash(9750 + id), name: s.name, reason: 'removed', last_seen_at: null },
         ]
       : [],
+    kind: 'superseded',
+    requires_approval: false,
+    summary: '', // filled in by summarize() when the mock server answers
+    notes: s.note ? [{ code: 'seeding_clock_reset', message: s.note }] : [],
+    shares_data_with_vanished: s.vanished
+      ? [{ client_id: 1, client_name: 'Deluge', hash: hash(9800 + id), name: s.name.replace('-GRP', '-XSEED'), last_seen_at: iso(6 * H), hold_until: iso(-18 * H) }]
+      : [],
+    reappeared_at: s.reappearedH ? iso(s.reappearedH * H) : null,
+    removal_confirmed: s.status === 'done' ? true : null,
+    unregistered: null,
     reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,
-    approval_revoked: s.revoked ? { at: iso(0.4 * H), from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
+    approval_revoked: s.vanished ? { at: iso(0.4 * H), cause: 'vanished_sharer', from_action: 'remove_with_data', to_action: null } : s.revoked ? { at: iso(0.4 * H), cause: 'more_destructive', from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
     action_tag: action === 'tag' ? rule.action_tag : null,
     media,
     reasons: s.reasons,
@@ -282,6 +311,121 @@ seeds.forEach((s, i) => {
     waits_for: self.reasons.some((r) => r.code === 'group_waiting') && !other.reasons.some((r) => r.code === 'group_waiting'),
   }]
 })
+
+// ---------- unregistered torrents (SPEC 5.7), ids 38 and up ----------
+const HELD_HOST = 'tracker.flaky.example'
+interface UnregSeed {
+  name: string
+  title?: string
+  host: string | null
+  message: string
+  sinceH: number
+  scans: number
+  size: number
+  choice: 'delete' | 'keep' | 'keep_required'
+  why?: string
+  status?: Candidate['status']
+  code?: Reason['code']
+  codeMsg?: string
+  trackers?: Torrent['tracker_status']
+}
+const unregSeeds: UnregSeed[] = [
+  { name: 'Marble.Arch.2016.1080p.BluRay.x264-GRP', title: 'Marble Arch (2016)', host: 'tracker.example-hd.org', message: 'Unregistered torrent', sinceH: 290, scans: 291, size: 11.3, choice: 'delete' },
+  { name: 'Lantern.Street.S03E02.1080p.WEB.h264-GRP', title: ep('Lantern Street', 3, 2, 'Ash'), host: 'tracker.example-hd.org', message: 'Trumped: a better release is available', sinceH: 130, scans: 128, size: 2.7, choice: 'delete' },
+  { name: 'Garden.Radio.Collection.2011-GRP', host: 'tracker.public.example', message: 'Torrent has been deleted', sinceH: 410, scans: 402, size: 5.2, choice: 'keep', why: 'Sonarr/Radarr never grabbed this torrent, so these files may be your only copy.' },
+  { name: 'Blue.Heron.2020.2160p.WEB-DL.x265-GRP', title: 'Blue Heron (2020)', host: 'tracker.example-hd.org', message: 'Unregistered torrent', sinceH: 200, scans: 199, size: 21.8, choice: 'keep_required', why: 'Your library still uses these files (Blue Heron (2020)).' },
+  { name: 'Tin.Whistle.S01.720p.HDTV.x264-XSEED', title: ep('Tin Whistle', 1, 1, 'Reed'), host: 'tracker.public.example', message: 'Torrent not registered with this tracker', sinceH: 150, scans: 148, size: 8.4, choice: 'keep_required', why: '1 other torrent uses the same files (Tin.Whistle.S01.720p.HDTV.x264-GRP in Deluge).' },
+  { name: 'Coral.Bay.2019.1080p.WEB-DL.H264-GRP', title: 'Coral Bay (2019)', host: 'tracker.public.example', message: 'Unregistered torrent', sinceH: 19, scans: 2, size: 6.1, choice: 'delete', status: 'waiting', code: 'unregistered_not_persistent', codeMsg: 'Seen in 2 of 3 scans, for 19 h of 48 h' },
+  { name: 'Amber.Lane.2013.1080p.BluRay.x264-GRP', title: 'Amber Lane (2013)', host: null, message: 'Unregistered torrent', sinceH: 100, scans: 98, size: 9.0, choice: 'delete', status: 'waiting', code: 'unregistered_other_trackers', codeMsg: 'It has 2 trackers and Deluge reports only one of them. The other one may still have it.', trackers: [{ host: null, message: 'Unregistered torrent', state: 'error', tracker_class: 'unregistered' }] },
+  { name: 'Paper.Lantern.2014.720p.BluRay.x264-GRP', title: 'Paper Lantern (2014)', host: 'tracker.example-hd.org', message: 'Unregistered torrent', sinceH: 75, scans: 70, size: 4.5, choice: 'delete', status: 'waiting', code: 'unregistered_not_confirmed', codeMsg: 'Its tracker was not read in this scan. It is checked again in the next one.' },
+  ...[1, 2, 3].map((n): UnregSeed => ({ name: `Morning.Ledger.S01E0${n}.1080p.WEB.h264-GRP`, title: ep('Morning Ledger', 1, n, `Page ${n}`), host: HELD_HOST, message: 'Unregistered torrent', sinceH: 60, scans: 58, size: 1.6, choice: 'delete', status: 'waiting', code: 'unregistered_tracker_hold', codeMsg: `41 of 52 torrents on ${HELD_HOST} say so at once` })),
+  { name: 'Stone.Bridge.2010.1080p.BluRay.x264-GRP', title: 'Stone Bridge (2010)', host: 'tracker.public.example', message: 'Unregistered torrent', sinceH: 500, scans: 90, size: 7.0, choice: 'delete', status: 'not_superseded' },
+]
+unregSeeds.forEach((u, i) => {
+  const id = candidates.length + 1
+  const size = Math.round(u.size * GB)
+  const del = u.choice === 'delete'
+  const status = u.status ?? 'eligible' // the demo starts in report mode; manual and automatic mode turn this into pending_approval
+  const base = candidates[0]
+  const reasons: Reason[] = [
+    { code: 'unregistered', message: `${u.host ?? 'The tracker'} says: ${u.message}` },
+    ...(u.code ? [{ code: u.code, message: u.codeMsg! }] : []),
+    ...(u.why ? [{ code: 'unregistered_data_kept' as const, message: u.why }] : []),
+    ...(status === 'eligible' ? [{ code: 'not_approved' as const, message: 'Waiting for your approval' }] : []),
+  ]
+  const xseed = u.name.endsWith('-XSEED')
+  const c: Candidate = {
+    ...base,
+    id, hash: hash(id), name: u.name, client_id: 1, client_name: 'Deluge', kind: 'unregistered', requires_approval: true,
+    status, decision: status === 'waiting' ? 'waiting' : status === 'not_superseded' ? 'keep' : 'eligible',
+    instance_ids: u.title ? [3] : [], rule_id: null, rule_name: null, tracker_host: u.host, planned_action: del ? 'remove_with_data' : 'remove_keep_data', delete_data: del,
+    size_bytes: size, reclaimable_bytes: del ? size : 0, superseded_at: iso(u.sinceH * H), eligible_at: u.code === 'unregistered_not_persistent' ? iso((u.sinceH - 48) * H) : null, reasons,
+    unregistered: { tracker_host: u.host, message: u.message, since: iso(u.sinceH * H), scans: u.scans, required_scans: 3, confirmed_from: iso((u.sinceH - 48) * H), data_choice: u.choice, delete_data_chosen: null },
+    media: u.title
+      ? [{ ...base.media[0], instance_id: 3, media_id: 5000 + i, media_type: / - S\d/.test(u.title) ? 'episode' : 'movie', title: u.title, status: u.choice === 'keep_required' && !xseed ? 'current' : 'replaced', replaced_at: u.choice === 'keep_required' && !xseed ? null : iso((u.sinceH + 90) * H), replaced_by_title: u.choice === 'keep_required' && !xseed ? null : betterRelease(u.name), replaced_by_download_id: null, imported_at: iso((u.sinceH + 900) * H) }]
+      : [],
+    media_server_checks: base.media_server_checks,
+    is_cross_seed: xseed,
+    shares_data_with: xseed ? [hash(9900 + id)] : [],
+    summary: '', notes: [], created_at: iso(u.sinceH * H),
+  }
+  candidates.push(c)
+  torrents.push({
+    ...torrents[0], hash: c.hash, name: c.name, client_id: 1, client_name: 'Deluge', candidate_id: id, size_bytes: size, headline_reason: 'unregistered', reasons, superseded: false, superseded_at: null,
+    file_sizes_unknown: 0, tracker_hosts: u.host ? [u.host] : ['tracker.public.example', 'tracker.second.example'], content_path: `/downloads/complete/${c.name}`,
+    tracker_status: u.trackers ?? [{ host: u.host, message: u.message, state: 'error', tracker_class: 'unregistered' }], tracker_count: u.host ? 1 : 2,
+  })
+})
+
+export const trackerHolds: TrackerHold[] = [{ tracker_host: HELD_HOST, kind: 'share', held: 3, unregistered: 41, total: 52, since: iso(60 * H), until: null }]
+
+const msg = (message: string, tracker_host: string | null, torrents: number, cls: TrackerMessage['tracker_class'], mark_id: number | null = null, builtin = cls): TrackerMessage => ({
+  message, message_key: message.toLowerCase().replace(/\d+/g, '#'), tracker_host, torrents, tracker_class: cls, builtin_class: builtin, mark_id, can_mark_removed: builtin !== 'tracker_problem',
+})
+export const trackerMessages: TrackerMessage[] = [
+  msg('Other: repacked with more subtitles', 'tracker.example-hd.org', 14, 'unknown_error'),
+  msg('Replaced by season pack', 'tracker.example-hd.org', 23, 'unknown_error'),
+  msg('Replaced by season pack', 'tracker.public.example', 5, 'unknown_error'),
+  msg('Please read the news page', 'anime.example.net', 6, 'blank', 2, 'unknown_error'),
+  msg('Pruned after 90 days', 'tracker.public.example', 2, 'unregistered', 1, 'unknown_error'),
+  msg('Unregistered torrent', 'tracker.example-hd.org', 8, 'unregistered'),
+  msg('Unregistered torrent', HELD_HOST, 41, 'unregistered'),
+  msg('Connection timed out', 'tracker.public.example', 17, 'tracker_problem'),
+]
+export const messageMarks: MessageMark[] = [
+  { id: 1, message: 'Pruned after 90 days', message_key: 'pruned after # days', tracker_host: null, meaning: 'removed', created_at: iso(200 * H) },
+  { id: 2, message: 'Please read the news page', message_key: 'please read the news page', tracker_host: 'anime.example.net', meaning: 'ignore', created_at: iso(90 * H) },
+]
+
+const day = (t: string) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+/** Stand-in for the server's services/summary.py (SPEC 8.9): same shape, only for the demo data. */
+export function summarize(c: Candidate): string {
+  const has = (code: Reason['code']) => c.reasons.some((x) => x.code === code)
+  const files = c.delete_data ? 'its files are deleted too' : 'its files are kept'
+  const next =
+    c.status === 'pending_approval' || c.status === 'failed' ? `waits for your approval, ${files}`
+    : c.status === 'approved' ? `approved, runs next; ${files}`
+    : c.status === 'eligible' ? 'ready, but report-only mode changes nothing'
+    : c.status === 'done' ? 'removed'
+    : c.status === 'gone' ? 'it is no longer in the client'
+    : c.status === 'skipped' ? 'you skipped it'
+    : c.status === 'excluded' ? 'you excluded it'
+    : has('no_tracker_host') ? 'the client reports no tracker, so it is never removed automatically'
+    : has('vanished_sharer') ? `waits until ${day(c.shares_data_with_vanished[0].hold_until)} because a torrent with the same files disappeared; your approval was withdrawn`
+    : has('unregistered_tracker_hold') ? 'on hold, because many torrents of this tracker say so at once'
+    : has('unregistered_other_trackers') ? 'waits, because another tracker may still have it'
+    : has('unregistered_not_confirmed') ? 'waits for the next scan to check the tracker again'
+    : has('group_waiting') ? 'waits for a torrent with the same files'
+    : c.eligible_at ? `waits until ${day(c.eligible_at)}`
+    : 'waits for its tracker rule'
+  if (c.unregistered) {
+    if (c.status === 'not_superseded') return `${c.unregistered.tracker_host} lists this torrent again; nothing is done.`
+    return `${c.unregistered.tracker_host ?? 'A tracker'} says '${c.unregistered.message}' since ${day(c.unregistered.since)} (${c.unregistered.scans} scans); ${next}.`
+  }
+  if (c.status === 'not_superseded' || c.status === 'kept') return `Kept: ${c.reasons[0].message}.`
+  const by = c.media.find((m) => m.replaced_by_title)?.replaced_by_title
+  return `Replaced on ${day(c.superseded_at)}${by ? ` by ${by.replace(/-[A-Za-z0-9]+$/, '')}` : ''}; ${next}.`
+}
 
 // A cross-seed and a couple of ordinary torrents for the torrents list.
 torrents.push({
@@ -366,7 +510,7 @@ export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
     finished_at: iso(started - 42_000),
     error: status === 'failed' ? 'Database is locked' : null,
     failures: status === 'partial' ? [PARTIAL_FAILURES[partialAt]] : [],
-    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, ...((RUN_GROUPS[i] ?? []).some((g) => g.result === 'aborted') ? { actions_planned: 4, actions_ok: 1, actions_failed: 1, actions_aborted: 2 } : { actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_aborted: 0 }), actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
+    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0, unregistered: 0, tracker_holds: [], removals_unconfirmed: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, ...((RUN_GROUPS[i] ?? []).some((g) => g.result === 'aborted') ? { actions_planned: 4, actions_ok: 1, actions_failed: 1, actions_aborted: 2 } : { actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_aborted: 0 }), actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, unregistered: 12, tracker_holds: trackerHolds, removals_unconfirmed: 0, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
   }
 })
 

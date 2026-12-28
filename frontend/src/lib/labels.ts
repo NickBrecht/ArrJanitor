@@ -4,9 +4,11 @@ import type {
   AuditEvent,
   Candidate,
   Dashboard,
+  CandidateKind,
   CandidateStatus,
   CandidateVerb,
   ClientKind,
+  ClientListHold,
   MediaServerKind,
   MediaStatus,
   Mode,
@@ -59,7 +61,7 @@ export const STATUS_TONE: Record<CandidateStatus, Tone> = {
   kept: 'muted',
 }
 export const STATUS_HELP: Record<CandidateStatus, string> = {
-  waiting: 'Superseded, but the grace period or seed requirement is not met yet.',
+  waiting: 'Superseded, but not ready yet: something below still has to happen first.',
   eligible: 'Passes every safety rule.',
   pending_approval: 'Passes every safety rule and waits for your approval.',
   approved: 'Approved; the action runs in the next apply run.',
@@ -72,15 +74,31 @@ export const STATUS_HELP: Record<CandidateStatus, string> = {
   kept: 'Kept by an exclusion or the cross-seed policy.',
 }
 /** Status help that depends on the mode (SPEC 6.6): what happens next to an eligible / pending candidate. */
-export function statusHelp(status: CandidateStatus, mode: Mode | null): string {
+export function statusHelp(status: CandidateStatus, mode: Mode | null, kind: CandidateKind = 'superseded'): string {
+  if (kind === 'unregistered') return unregisteredStatusHelp(status, mode)
   if (status === 'eligible') {
     if (mode === 'auto') return 'Passes every safety rule. Automatic mode: its action runs in the next scan.'
     if (mode === 'manual') return 'Passes every safety rule. Manual approval mode: it moves to Pending approval when the queue is refreshed.'
     return 'Passes every safety rule. Report-only mode: nothing will be done.'
   }
   if (status === 'pending_approval' && mode === 'auto') return 'Passes every safety rule. Automatic mode: its action runs in the next scan without approval.'
-  if (status === 'pending_approval' && mode === 'report') return 'Was waiting for approval; report-only mode does nothing with it.'
+  if (status === 'pending_approval' && mode === 'report') return STATUS_HELP_REPORT
   return STATUS_HELP[status]
+}
+
+/** Unregistered torrents (SPEC 5.7 U8): no tracker rule applies, and each one needs an approval, in automatic mode too. */
+function unregisteredStatusHelp(status: CandidateStatus, mode: Mode | null): string {
+  if (status === 'waiting') return 'The tracker says that it no longer has this torrent. ArrJanitor waits to be sure.'
+  if (status === 'eligible') return mode === 'report' ? 'Ready for your decision. Report-only mode: nothing will be done.' : 'Ready. It needs your approval.'
+  if (status === 'pending_approval') return mode === 'report' ? STATUS_HELP_REPORT : 'Ready. It is removed only if you approve it, in automatic mode too.'
+  if (status === 'not_superseded') return 'The tracker lists the torrent again, or the check was turned off.'
+  return STATUS_HELP[status]
+}
+const STATUS_HELP_REPORT = 'Was waiting for approval; report-only mode does nothing with it.'
+
+/** "Not superseded" makes no sense for a torrent that was a candidate because its tracker had deleted it. */
+export function statusLabel(status: CandidateStatus, kind: CandidateKind = 'superseded'): string {
+  return kind === 'unregistered' && status === 'not_superseded' ? 'No longer unregistered' : STATUS_LABEL[status]
 }
 
 export const ALL_STATUSES = Object.keys(STATUS_LABEL) as CandidateStatus[]
@@ -139,6 +157,14 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   not_approved: 'Not approved yet',
   report_mode: 'Report-only mode',
   file_lists_incomplete: 'Waiting for file-list indexing',
+  no_tracker_host: 'No tracker reported',
+  vanished_sharer: 'A torrent with the same files disappeared',
+  unregistered: 'Unregistered',
+  unregistered_not_persistent: 'Not confirmed for long enough yet',
+  unregistered_tracker_hold: 'On hold: the tracker may have a problem',
+  unregistered_other_trackers: 'Other trackers may still have it',
+  unregistered_not_confirmed: 'Tracker not checked in this scan',
+  unregistered_data_kept: 'Files kept',
 }
 const BLOCKING: ReasonCode[] = [
   'grace_not_elapsed',
@@ -156,9 +182,15 @@ const BLOCKING: ReasonCode[] = [
   'cross_seed_unmatched',
   'cross_seed_parent_not_superseded',
   'group_waiting',
+  'no_tracker_host',
+  'vanished_sharer',
+  'unregistered_not_persistent',
+  'unregistered_tracker_hold',
+  'unregistered_other_trackers',
+  'unregistered_not_confirmed',
 ]
 export function reasonTone(code: ReasonCode): Tone {
-  if (code === 'eligible' || code === 'superseded' || code === 'superseded_cross_seed') return 'accent'
+  if (code === 'eligible' || code === 'unregistered' || code === 'superseded' || code === 'superseded_cross_seed') return 'accent'
   if (code === 'cross_seed_data_kept' || code === 'possible_linked_copy' || code === 'unread_client_data_kept' || code === 'file_list_unusable') return 'warn'
   if (BLOCKING.includes(code)) return 'warn'
   return 'muted'
@@ -200,6 +232,8 @@ export const EVENT_LABEL: Record<AuditEvent, string> = {
   user_decision: 'User decision',
   config_changed: 'Config changed',
   group_aborted: 'Group stopped',
+  client_list_held: 'Client list on hold',
+  client_list_accepted: 'Client list accepted',
   auth: 'Auth',
 }
 export const ALL_EVENTS = Object.keys(EVENT_LABEL) as AuditEvent[]
@@ -216,6 +250,8 @@ export function mediaServerHeadline(c: Candidate): string | null {
 export function candidateHeadline(c: Candidate): string | null {
   const ms = mediaServerHeadline(c)
   if (ms) return ms
+  for (const code of ['no_tracker_host', 'vanished_sharer', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed'] as const)
+    if (c.reasons.some((r) => r.code === code)) return REASON_LABEL[code]
   if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
   if (c.reasons.some((r) => r.code === 'group_waiting')) return REASON_LABEL.group_waiting
   if (c.reasons.some((r) => r.code === 'file_list_unusable')) return REASON_LABEL.file_list_unusable
@@ -258,12 +294,12 @@ export function resultTone(result: string | null | undefined): Tone {
 
 /**
  * Verbs the UI offers per status (SPEC 6.6). The server is the authority and answers 409 otherwise.
- * approve: pending_approval/failed, manual mode only. reset: skipped/approved/excluded (removes the hash exclusion).
+ * approve: pending_approval/failed, manual mode only (unregistered torrents: in automatic mode too). reset: skipped/approved/excluded (removes the hash exclusion).
  */
 const STICKY: CandidateStatus[] = ['skipped', 'excluded', 'done', 'gone']
-export function allowedVerbs(status: CandidateStatus, mode: Mode): CandidateVerb[] {
+export function allowedVerbs(status: CandidateStatus, mode: Mode, kind: CandidateKind = 'superseded'): CandidateVerb[] {
   const v: CandidateVerb[] = []
-  if (mode === 'manual' && (status === 'pending_approval' || status === 'failed')) v.push('approve')
+  if ((mode === 'manual' || (mode === 'auto' && kind === 'unregistered')) && (status === 'pending_approval' || status === 'failed')) v.push('approve')
   if (!STICKY.includes(status)) v.push('skip')
   if (status !== 'excluded' && status !== 'done' && status !== 'gone') v.push('exclude')
   if (status === 'skipped' || status === 'approved' || status === 'excluded') v.push('reset')
@@ -288,9 +324,11 @@ export function runSummary(r: Run): string {
   const parts = [`${plural(s.torrents_seen, 'torrent')} seen`, `${s.arr_grabbed} grabbed by Sonarr/Radarr`]
   if (s.cross_seeds) parts.push(plural(s.cross_seeds, 'cross-seed'))
   parts.push(`${s.superseded} superseded`, `${s.eligible} eligible`, `${s.waiting} waiting`)
+  if (s.unregistered) parts.push(`${s.unregistered} unregistered`)
   if (s.kept_by_media_server) parts.push(`${s.kept_by_media_server} kept by media server`)
   if (s.waiting_for_indexing) parts.push(`${s.waiting_for_indexing} waiting for file-list indexing`)
   if (s.actions_ok || s.actions_failed) parts.push(`${s.actions_ok} actions OK, ${s.actions_failed} failed`)
+  if (s.removals_unconfirmed) parts.push(`${plural(s.removals_unconfirmed, 'removal')} not confirmed yet`)
   if (s.actions_aborted > 0) parts.push(`${s.actions_aborted} not attempted`)
   if (s.actions_dry_run) parts.push(`${s.actions_dry_run} dry-run actions`)
   if (s.bytes_freed) parts.push(`${formatBytes(s.bytes_freed)} freed`)
@@ -298,11 +336,13 @@ export function runSummary(r: Run): string {
 }
 
 type SourceFailure = Run['failures'][number]
+const LIST_HOLD_CODES: Record<ClientListHold['reason'], true> = { list_empty: true, list_dropped: true, daemon_changed: true, list_unstable: true }
 
 /** Plain-language explanation of one source failure in a run. */
 export function failureHint(f: SourceFailure): string {
   if (f.source_kind === 'media_server')
     return `${f.name} could not be read, so ArrJanitor cannot tell whether it still lists these files. Every torrent stays kept until ${f.name} answers again; check its URL, token and that it is running (Media servers → Test).`
+  if (f.code && f.code in LIST_HOLD_CODES) return `${f.name} was read, but its torrent list cannot be trusted, so nothing was changed. See the note at the top of the page.`
   if (f.source_kind === 'client' && f.error.startsWith('file list fetch failed'))
     return `The file lists of some torrents could not be read from ${f.name}. Without them ArrJanitor cannot match files safely, so nothing was decided this run. It retries on the next run; a large client may need a longer timeout (Download clients → Edit).`
   if (f.source_kind === 'client') return `${f.name} could not be read. Check its URL and password (Download clients → Test).`

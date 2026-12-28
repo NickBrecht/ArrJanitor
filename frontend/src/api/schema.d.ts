@@ -296,6 +296,26 @@ export interface paths {
         patch: operations["patch_client_api_v1_download_clients__client_id__patch"];
         trace?: never;
     };
+    "/api/v1/download-clients/{client_id}/accept-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a much shorter torrent list as real
+         * @description SPEC 4.6. 409 when the list is not held, cannot be accepted, or ``listed`` is not the count shown now.
+         */
+        post: operations["accept_client_list_api_v1_download_clients__client_id__accept_list_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/download-clients/{client_id}/test": {
         parameters: {
             query?: never;
@@ -648,6 +668,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/unregistered/holds/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release the torrents of one tracker from the outage hold
+         * @description 404 when the tracker is not held. Every torrent still needs its own approval.
+         */
+        post: operations["release_tracker_hold_api_v1_unregistered_holds_release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unregistered/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Message Marks */
+        get: operations["list_message_marks_api_v1_unregistered_marks_get"];
+        put?: never;
+        /**
+         * Mark a message as 'removed' or 'ignore', for one tracker or all; replaces an existing mark
+         * @description 409 when ``removed`` is asked for a message that is a tracker problem or too general. Applies from the next
+         *     scan; the waiting time of a torrent starts then.
+         */
+        post: operations["create_message_mark_api_v1_unregistered_marks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unregistered/marks/{mark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Message Mark */
+        delete: operations["delete_message_mark_api_v1_unregistered_marks__mark_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unregistered/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracker messages seen in the last scan
+         * @description Every distinct error message with how it is classified; unknown ones first, then by number of torrents.
+         */
+        get: operations["list_tracker_messages_api_v1_unregistered_messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -669,6 +768,11 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Cause
+             * @default more_destructive
+             */
+            cause: string;
             from_action: components["schemas"]["RuleAction"] | null;
             to_action: components["schemas"]["RuleAction"] | null;
         };
@@ -681,7 +785,7 @@ export interface components {
          * AuditEvent
          * @enum {string}
          */
-        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "auth";
+        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "client_list_held" | "client_list_accepted" | "auth";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["RuleAction"] | null;
@@ -741,6 +845,22 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /**
+         * BulkApproveTotals
+         * @description For approve: how the updated ids would be handled now. Every item uses its default; the choice to delete the
+         *     data of one unregistered torrent is never part of a bulk request (SPEC 5.7 U8).
+         */
+        BulkApproveTotals: {
+            torrent_only: components["schemas"]["BulkBytes"];
+            with_data: components["schemas"]["BulkBytes"];
+        };
+        /** BulkBytes */
+        BulkBytes: {
+            /** Bytes */
+            bytes: number;
+            /** Count */
+            count: number;
+        };
         /** BulkError */
         BulkError: {
             code: components["schemas"]["ErrorCode"];
@@ -755,20 +875,55 @@ export interface components {
             apply_run_id: number | null;
             candidate: components["schemas"]["CandidateOut"];
         };
+        /**
+         * CandidateApproveIn
+         * @description Optional body of approve, only for kind "unregistered" (SPEC 5.7 U7): the owner's choice for the data.
+         *     Omitted = the default shown. ``delete_data: true`` is refused (409) when ``data_choice`` is keep_required.
+         */
+        CandidateApproveIn: {
+            /** Delete Data */
+            delete_data?: boolean | null;
+        };
         /** CandidateBulkIn */
         CandidateBulkIn: {
             /** Ids */
             ids: number[];
+            /**
+             * Preview
+             * @default false
+             */
+            preview: boolean;
             verb: components["schemas"]["CandidateVerb"];
         };
         /** CandidateBulkOut */
         CandidateBulkOut: {
             /** Apply Run Id */
             apply_run_id: number | null;
+            approve_totals?: components["schemas"]["BulkApproveTotals"] | null;
             /** Errors */
             errors: components["schemas"]["BulkError"][];
+            /**
+             * Preview
+             * @default false
+             */
+            preview: boolean;
             /** Updated */
             updated: number[];
+        };
+        /**
+         * CandidateKind
+         * @description Why a torrent is a candidate (SPEC 5.7). A torrent has one candidate; SPEC 5.7 U9 says which kind wins.
+         * @enum {string}
+         */
+        CandidateKind: "superseded" | "unregistered";
+        /**
+         * CandidateNoteOut
+         * @description Display only: a note never changes a decision.
+         */
+        CandidateNoteOut: {
+            code: components["schemas"]["NoteCode"];
+            /** Message */
+            message: string;
         };
         /** CandidateOut */
         CandidateOut: {
@@ -818,12 +973,19 @@ export interface components {
              * @default false
              */
             is_cross_seed: boolean;
+            /** @default superseded */
+            kind: components["schemas"]["CandidateKind"];
             /** Media */
             media: components["schemas"]["MediaOut"][];
             /** Media Server Checks */
             media_server_checks: components["schemas"]["MediaServerCheckOut"][];
             /** Name */
             name: string;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: components["schemas"]["CandidateNoteOut"][];
             planned_action: components["schemas"]["RuleAction"] | null;
             /**
              * Possible Linked Copies
@@ -832,6 +994,8 @@ export interface components {
             possible_linked_copies: string[];
             /** Ratio */
             ratio: number | null;
+            /** Reappeared At */
+            reappeared_at?: string | null;
             /** Reasons */
             reasons: components["schemas"]["ReasonOut"][];
             /** Reclaimable Bytes */
@@ -841,6 +1005,13 @@ export interface components {
              * @default false
              */
             reclaimable_uncertain: boolean;
+            /** Removal Confirmed */
+            removal_confirmed?: boolean | null;
+            /**
+             * Requires Approval
+             * @default false
+             */
+            requires_approval: boolean;
             /** Result Message */
             result_message: string | null;
             /** Rule Id */
@@ -858,9 +1029,19 @@ export interface components {
              * @default []
              */
             shares_data_with_unread_clients: components["schemas"]["UnreadSharerOut"][];
+            /**
+             * Shares Data With Vanished
+             * @default []
+             */
+            shares_data_with_vanished: components["schemas"]["VanishedSharerOut"][];
             /** Size Bytes */
             size_bytes: number;
             status: components["schemas"]["CandidateStatus"];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
             /**
              * Superseded At
              * Format: date-time
@@ -868,6 +1049,7 @@ export interface components {
             superseded_at: string;
             /** Tracker Host */
             tracker_host: string | null;
+            unregistered?: components["schemas"]["UnregisteredOut"] | null;
             /**
              * Updated At
              * Format: date-time
@@ -889,6 +1071,14 @@ export interface components {
          * @enum {string}
          */
         CandidateVerb: "approve" | "skip" | "exclude" | "reset";
+        /**
+         * ClientAcceptListIn
+         * @description The owner confirms that the torrents are really gone. ``listed`` repeats ``list_hold.listed`` as shown.
+         */
+        ClientAcceptListIn: {
+            /** Listed */
+            listed: number;
+        };
         /** ClientIn */
         ClientIn: {
             /**
@@ -921,6 +1111,42 @@ export interface components {
          * @enum {string}
          */
         ClientKind: "deluge" | "qbittorrent" | "transmission";
+        /**
+         * ClientListHoldOut
+         * @description SPEC 4.6: the client's last torrent list was not trusted. Runs are partial (nothing acts) until a later list
+         *     is complete again, or the owner accepts the new count (POST /download-clients/{id}/accept-list).
+         */
+        ClientListHoldOut: {
+            /**
+             * Accepted
+             * @default false
+             */
+            accepted: boolean;
+            /** Can Accept */
+            can_accept: boolean;
+            /** Known */
+            known: number;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Listed */
+            listed: number;
+            /** Missing */
+            missing: number;
+            reason: components["schemas"]["ClientListHoldReason"];
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+        };
+        /**
+         * ClientListHoldReason
+         * @enum {string}
+         */
+        ClientListHoldReason: "list_empty" | "list_dropped" | "daemon_changed" | "list_unstable";
         /** ClientOut */
         ClientOut: {
             /**
@@ -947,6 +1173,7 @@ export interface components {
             last_error: string | null;
             /** Last Sync At */
             last_sync_at: string | null;
+            list_hold?: components["schemas"]["ClientListHoldOut"] | null;
             /** Name */
             name: string;
             /** Password */
@@ -1034,12 +1261,25 @@ export interface components {
          * @enum {string}
          */
         CrossSeedPolicy: "remove_torrent_only" | "skip";
+        /** DashboardListHoldOut */
+        DashboardListHoldOut: {
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            hold: components["schemas"]["ClientListHoldOut"];
+        };
         /** DashboardOut */
         DashboardOut: {
             /** Candidate Counts */
             candidate_counts: {
                 [key: string]: number;
             };
+            /**
+             * Client List Holds
+             * @default []
+             */
+            client_list_holds: components["schemas"]["DashboardListHoldOut"][];
             /** Evaluated At */
             evaluated_at?: string | null;
             /**
@@ -1084,7 +1324,23 @@ export interface components {
             /** Running Run Id */
             running_run_id: number | null;
             sources: components["schemas"]["SourceHealth"];
+            /**
+             * Tracker Holds
+             * @default []
+             */
+            tracker_holds: components["schemas"]["TrackerHoldOut"][];
+            /**
+             * Unregistered Pending
+             * @default 0
+             */
+            unregistered_pending: number;
         };
+        /**
+         * DataChoice
+         * @description What may happen to the data of an unregistered torrent (SPEC 5.7 U7).
+         * @enum {string}
+         */
+        DataChoice: "delete" | "keep" | "keep_required";
         /**
          * DataGroupMemberOut
          * @description SPEC 5.6 X9: another torrent whose data must be removed in the same run as this candidate's.
@@ -1470,11 +1726,46 @@ export interface components {
          * @enum {string}
          */
         MediaType: "episode" | "movie";
+        /** MessageMarkIn */
+        MessageMarkIn: {
+            meaning: components["schemas"]["MessageMeaning"];
+            /** Message */
+            message: string;
+            /** Tracker Host */
+            tracker_host?: string | null;
+        };
+        /** MessageMarkOut */
+        MessageMarkOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            meaning: components["schemas"]["MessageMeaning"];
+            /** Message */
+            message: string;
+            /** Message Key */
+            message_key: string;
+            /** Tracker Host */
+            tracker_host: string | null;
+        };
+        /**
+         * MessageMeaning
+         * @enum {string}
+         */
+        MessageMeaning: "removed" | "ignore";
         /**
          * Mode
          * @enum {string}
          */
         Mode: "report" | "manual" | "auto";
+        /**
+         * NoteCode
+         * @enum {string}
+         */
+        NoteCode: "seeding_clock_reset";
         /** Page[AuditOut] */
         Page_AuditOut_: {
             /** Items */
@@ -1547,7 +1838,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -1782,6 +2073,11 @@ export interface components {
              */
             kept_by_media_server: number;
             /**
+             * Removals Unconfirmed
+             * @default 0
+             */
+            removals_unconfirmed: number;
+            /**
              * Superseded
              * @default 0
              */
@@ -1791,6 +2087,16 @@ export interface components {
              * @default 0
              */
             torrents_seen: number;
+            /**
+             * Tracker Holds
+             * @default []
+             */
+            tracker_holds: components["schemas"]["TrackerHoldOut"][];
+            /**
+             * Unregistered
+             * @default 0
+             */
+            unregistered: number;
             /**
              * Waiting
              * @default 0
@@ -1835,6 +2141,11 @@ export interface components {
             api_key: string;
             /** Clean Cross Seeds */
             clean_cross_seeds: boolean;
+            /**
+             * Clean Unregistered
+             * @default false
+             */
+            clean_unregistered: boolean;
             cross_seed_policy: components["schemas"]["CrossSeedPolicy"];
             /** Cross Seeds Use Hardlinks */
             cross_seeds_use_hardlinks: boolean;
@@ -1853,11 +2164,23 @@ export interface components {
             scheduler_enabled: boolean;
             /** Session Ttl Hours */
             session_ttl_hours: number;
+            /**
+             * Unregistered Min Hours
+             * @default 48
+             */
+            unregistered_min_hours: number;
+            /**
+             * Unregistered Min Scans
+             * @default 3
+             */
+            unregistered_min_scans: number;
         };
         /** SettingsPatch */
         SettingsPatch: {
             /** Clean Cross Seeds */
             clean_cross_seeds?: boolean | null;
+            /** Clean Unregistered */
+            clean_unregistered?: boolean | null;
             cross_seed_policy?: components["schemas"]["CrossSeedPolicy"] | null;
             /** Cross Seeds Use Hardlinks */
             cross_seeds_use_hardlinks?: boolean | null;
@@ -1876,6 +2199,10 @@ export interface components {
             scheduler_enabled?: boolean | null;
             /** Session Ttl Hours */
             session_ttl_hours?: number | null;
+            /** Unregistered Min Hours */
+            unregistered_min_hours?: number | null;
+            /** Unregistered Min Scans */
+            unregistered_min_scans?: number | null;
         };
         /** SetupIn */
         SetupIn: {
@@ -1902,6 +2229,8 @@ export interface components {
         SortOrder: "asc" | "desc";
         /** SourceFailureOut */
         SourceFailureOut: {
+            /** Code */
+            code?: string | null;
             /** Error */
             error: string;
             /** Name */
@@ -2030,14 +2359,98 @@ export interface components {
             superseded_at: string | null;
             /** Tags */
             tags: string[];
+            /** Tracker Count */
+            tracker_count?: number | null;
             /** Tracker Hosts */
             tracker_hosts: string[];
+            /**
+             * Tracker Status
+             * @default []
+             */
+            tracker_status: components["schemas"]["TrackerStatusOut"][];
         };
         /**
          * TorrentState
          * @enum {string}
          */
         TorrentState: "downloading" | "seeding" | "paused" | "queued" | "checking" | "error" | "unknown";
+        /**
+         * TrackerClass
+         * @description What a tracker's state and message mean (SPEC 5.7 U2). Only UNREGISTERED can lead to a candidate.
+         * @enum {string}
+         */
+        TrackerClass: "ok" | "unregistered" | "tracker_problem" | "unknown_error" | "blank" | "not_observed";
+        /**
+         * TrackerHoldOut
+         * @description SPEC 5.7 U5: a tracker whose unregistered torrents are held back because too many of them turned up at once.
+         */
+        TrackerHoldOut: {
+            /** Held */
+            held: number;
+            /** Kind */
+            kind: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Total */
+            total: number;
+            /** Tracker Host */
+            tracker_host: string;
+            /** Unregistered */
+            unregistered: number;
+            /** Until */
+            until: string | null;
+        };
+        /** TrackerHoldReleaseIn */
+        TrackerHoldReleaseIn: {
+            /** Tracker Host */
+            tracker_host: string;
+        };
+        /** TrackerHoldReleaseOut */
+        TrackerHoldReleaseOut: {
+            /** Released */
+            released: number;
+        };
+        /**
+         * TrackerMessageOut
+         * @description One distinct tracker message in the latest snapshot (messages are compared with digits masked).
+         */
+        TrackerMessageOut: {
+            builtin_class: components["schemas"]["TrackerClass"];
+            /** Can Mark Removed */
+            can_mark_removed: boolean;
+            /** Mark Id */
+            mark_id: number | null;
+            /** Message */
+            message: string;
+            /** Message Key */
+            message_key: string;
+            /** Torrents */
+            torrents: number;
+            tracker_class: components["schemas"]["TrackerClass"];
+            /** Tracker Host */
+            tracker_host: string | null;
+        };
+        /**
+         * TrackerState
+         * @description Normalised announce state of one tracker, as the client reports it (SPEC 5.7 U1).
+         * @enum {string}
+         */
+        TrackerState: "working" | "error" | "updating" | "not_contacted" | "unknown";
+        /**
+         * TrackerStatusOut
+         * @description SPEC 5.7. ``message`` is sanitised: URLs, addresses and keys are replaced before it is stored.
+         */
+        TrackerStatusOut: {
+            /** Host */
+            host: string | null;
+            /** Message */
+            message: string;
+            state: components["schemas"]["TrackerState"];
+            tracker_class: components["schemas"]["TrackerClass"];
+        };
         /**
          * UnreadSharerOut
          * @description SPEC 6.4b: a last-seen torrent of a client not read in the run (disabled or removed) that may use the data.
@@ -2055,6 +2468,57 @@ export interface components {
             name: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * UnregisteredOut
+         * @description SPEC 5.7: what the tracker says about this candidate, and what may happen to its data.
+         */
+        UnregisteredOut: {
+            /**
+             * Confirmed From
+             * Format: date-time
+             */
+            confirmed_from: string;
+            data_choice: components["schemas"]["DataChoice"];
+            /** Delete Data Chosen */
+            delete_data_chosen?: boolean | null;
+            /** Message */
+            message: string;
+            /** Required Scans */
+            required_scans: number;
+            /** Scans */
+            scans: number;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Tracker Host */
+            tracker_host: string | null;
+        };
+        /**
+         * VanishedSharerOut
+         * @description SPEC 6.4c: a torrent with the same data that recently left its client's list; data deletes wait for a day.
+         */
+        VanishedSharerOut: {
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            /** Hash */
+            hash: string;
+            /**
+             * Hold Until
+             * Format: date-time
+             */
+            hold_until: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Name */
+            name: string;
         };
     };
     responses: never;
@@ -2546,6 +3010,8 @@ export interface operations {
                 order?: components["schemas"]["SortOrder"];
                 /** @description true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed */
                 cross_seed?: boolean | null;
+                /** @description superseded or unregistered (SPEC 5.7) */
+                kind?: components["schemas"]["CandidateKind"] | null;
             };
             header?: never;
             path?: never;
@@ -2781,7 +3247,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CandidateApproveIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -3542,6 +4012,86 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ClientPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept_client_list_api_v1_download_clients__client_id__accept_list_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientAcceptListIn"];
             };
         };
         responses: {
@@ -6002,6 +6552,384 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_TorrentOut_"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    release_tracker_hold_api_v1_unregistered_holds_release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerHoldReleaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerHoldReleaseOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_message_marks_api_v1_unregistered_marks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageMarkOut"][];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_message_mark_api_v1_unregistered_marks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageMarkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageMarkOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_message_mark_api_v1_unregistered_marks__mark_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mark_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_tracker_messages_api_v1_unregistered_messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerMessageOut"][];
                 };
             };
             /** @description unauthorized / setup_required */

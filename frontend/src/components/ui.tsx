@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import type { ApiError } from '../api/client'
 import { CROSS_SEED_BADGE_HELP, PLEX_HELP, type Tone } from '../lib/labels'
+import { UNREGISTERED_BADGE_HELP } from '../lib/unregistered'
 import { Icon, type IconName } from './Icon'
 
 export function Badge({ tone = 'muted', children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
@@ -189,6 +190,18 @@ export function CrossSeedBadge() {
       {' '}
       <Badge tone="info" title={CROSS_SEED_BADGE_HELP}>
         Cross-seed
+      </Badge>
+    </>
+  )
+}
+
+/** SPEC 5.7: the tracker has deleted this torrent. */
+export function UnregisteredBadge() {
+  return (
+    <>
+      {' '}
+      <Badge tone="warn" title={UNREGISTERED_BADGE_HELP}>
+        Unregistered
       </Badge>
     </>
   )

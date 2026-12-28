@@ -92,6 +92,16 @@ function DashboardBody({ d }: { d: Dashboard }) {
           Runs with a failing source execute no actions. Check <Link to="/instances">Instances</Link>, <Link to="/clients">Download clients</Link> and <Link to="/media-servers">Media servers</Link>.
         </Callout>
       )}
+      {d.tracker_holds.length > 0 && (
+        <Callout tone="warn" title={`On hold: ${d.tracker_holds.map((h) => h.tracker_host).join(', ')}.`}>
+          Many torrents were reported as deleted at about the same time, so they wait. <Link to="/candidates?kind=unregistered">See unregistered torrents</Link>
+        </Callout>
+      )}
+      {d.unregistered_pending > 0 && (
+        <Callout tone="info" title={`${plural(d.unregistered_pending, 'unregistered torrent')} ${d.unregistered_pending === 1 ? 'waits' : 'wait'} for your decision.`}>
+          Their trackers no longer have them. <Link to="/candidates?kind=unregistered&status=pending_approval">Review</Link>
+        </Callout>
+      )}
       {d.file_indexing.length > 0 && (
         <Callout tone="info" title="Indexing file lists.">
           {d.file_indexing.map((f) => (
@@ -105,7 +115,7 @@ function DashboardBody({ d }: { d: Dashboard }) {
           <div className="label">Reclaimable</div>
           <div className="value">{upTo(d.reclaimable_bytes, d.reclaimable_uncertain_bytes)}</div>
           <div className="hint">
-            Superseded torrents whose data would be deleted
+            Torrents whose data would be deleted
             {d.reclaimable_uncertain_bytes > 0 && <>; {formatBytes(d.reclaimable_uncertain_bytes)} of it may not be freed (hardlinked cross-seeds)</>}
           </div>
         </div>

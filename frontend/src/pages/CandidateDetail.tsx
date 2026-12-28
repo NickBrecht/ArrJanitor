@@ -4,9 +4,9 @@ import type { Candidate, CandidateVerb, MediaServer, Mode, Rule } from '../api/t
 import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
-import { Badge, Breakable, Callout, CrossSeedBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
+import { Badge, Breakable, Callout, CrossSeedBadge, UnregisteredBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
 import { formatBytes, formatDate, formatHours, formatRatio, formatRelative, formatSeconds, plural, shortHash } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, statusLabel, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
 import { pendingRevocation, revocationText } from '../lib/approvalScope'
 import { Link } from '../lib/router'
 import { useApi } from '../lib/useApi'
@@ -14,6 +14,8 @@ import { runVerb } from './candidateActions'
 import { eligibility } from '../lib/eligibility'
 import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
 import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, type NoteInput } from '../lib/dataNotes'
+import { filesPlan } from '../lib/unregistered'
+import { UnregisteredDetail } from './Unregistered'
 
 interface Extra {
   rule: Rule | null
@@ -36,17 +38,19 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
   const [busy, setBusy] = useState<CandidateVerb | null>(null)
   const c = q.data
 
-  const act = async (verb: CandidateVerb) => {
+  const act = async (verb: CandidateVerb, deleteData?: boolean) => {
     if (!c) return
     setBusy(verb)
-    const runId = await runVerb(verb, [c], fb)
+    const runId = await runVerb(verb, [c], fb, deleteData)
     setBusy(null)
     if (runId === undefined) return
     q.reload()
     onChanged(runId)
   }
 
-  const verbs = c ? allowedVerbs(c.status, mode) : []
+  const verbs = c ? allowedVerbs(c.status, mode, c.kind) : []
+  // The other choice about the files, only where the server allows one (SPEC 5.7 U7).
+  const otherFiles = c?.unregistered && c.unregistered.data_choice !== 'keep_required' && verbs.includes('approve') ? !c.delete_data : null
   return (
     <Modal
       title={c ? <Breakable text={c.name} /> : 'Candidate'}
@@ -57,11 +61,17 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
         c && (
           <>
             <div className="left">
-              {mode !== 'manual' && c.status === 'eligible' && <span className="small muted">Approval is only available in manual approval mode.</span>}
+              {c.kind === 'unregistered' && mode === 'report' && (c.status === 'eligible' || c.status === 'pending_approval') && <span className="small muted">Report-only mode: approval is not available.</span>}
+              {otherFiles !== null && (
+                <button type="button" className={`btn${otherFiles ? ' danger-outline' : ''}`} disabled={busy !== null} onClick={() => void act('approve', otherFiles)}>
+                  {otherFiles ? 'Delete the files too…' : 'Approve, but keep the files…'}
+                </button>
+              )}
+              {c.kind !== 'unregistered' && mode !== 'manual' && c.status === 'eligible' && <span className="small muted">Approval is only available in manual approval mode.</span>}
             </div>
             {verbs.map((v) => (
-              <button key={v} type="button" className={`btn${v === 'approve' ? ' danger' : ''}`} disabled={busy !== null} onClick={() => void act(v)}>
-                {busy === v ? <Spinner small /> : <Icon name={v === 'approve' ? 'check' : v === 'skip' ? 'skip' : v === 'exclude' ? 'ban' : 'undo'} size={16} />} {VERB_LABEL[v]}
+              <button key={v} type="button" className={`btn${v === 'approve' ? (c.delete_data || c.kind !== 'unregistered' ? ' danger' : ' primary') : ''}`} disabled={busy !== null} onClick={() => void act(v)}>
+                {busy === v ? <Spinner small /> : <Icon name={v === 'approve' ? 'check' : v === 'skip' ? 'skip' : v === 'exclude' ? 'ban' : 'undo'} size={16} />} {v === 'approve' && c.kind === 'unregistered' ? (c.delete_data ? 'Approve and delete files' : 'Approve, files stay') : VERB_LABEL[v]}
               </button>
             ))}
             <button type="button" className="btn" onClick={onClose}>
@@ -78,6 +88,9 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
 
 function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extra: Extra | undefined; extraLoading: boolean }) {
   const [copied, setCopied] = useState(false)
+  const [now] = useState(() => Date.now())
+  const unreg = c.kind === 'unregistered'
+  const noTracker = c.reasons.some((r) => r.code === 'no_tracker_host')
   const revocation = pendingRevocation(c)
   // The hardlinks setting decides how linked copies are worded (SPEC 6.4); null while loading or unreadable.
   const settings = useApi(() => api.settings.get(), [])
@@ -95,16 +108,19 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="row">
-        <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>
+        <Badge tone={STATUS_TONE[c.status]}>{statusLabel(c.status, c.kind)}</Badge>
+        {c.kind === 'unregistered' && <UnregisteredBadge />}
         {c.is_cross_seed && <CrossSeedBadge />}
-        <span className="small muted">{statusHelp(c.status, mode)}</span>
+        <span className="small muted">{statusHelp(c.status, mode, c.kind)}</span>
       </div>
+      <SummaryAndNotes c={c} />
       {revocation && (
         <Callout tone="warn">
-          <strong>{revocationText(revocation)}</strong> An approval covers only the action shown when you approved it. Nothing runs until you approve again
+          <strong>{revocationText(revocation)}</strong> {revocation.cause === 'vanished_sharer' ? 'Nothing runs until you approve again, after the wait below' : 'An approval covers only the action shown when you approved it. Nothing runs until you approve again'}
           {' '}(revoked {formatRelative(revocation.at)}).
         </Callout>
       )}
+      <StateNotes c={c} />
       {mediaServerHeadline(c) && (
         <Callout tone="warn" title={`${mediaServerHeadline(c)}.`}>
           ArrJanitor keeps this torrent while a media server still shows a file that came from it. Details under Media servers below.
@@ -149,9 +165,10 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         </dd>
         <dt>Planned action</dt>
         <dd>
-          {c.planned_action ? <Badge tone={ACTION_TONE[c.planned_action]}>{ACTION_LABEL[c.planned_action]}</Badge> : <span className="muted">None (kept)</span>}
+          {noTracker ? <span className="muted">None (no tracker, no rule)</span> : c.planned_action ? <Badge tone={ACTION_TONE[c.planned_action]}>{ACTION_LABEL[c.planned_action]}</Badge> : <span className="muted">None (kept)</span>}
           {c.planned_action === 'tag' && c.action_tag && <code> {c.action_tag}</code>}
-          {c.delete_data && <span className="text-danger small"> · deletes data from disk</span>}
+          {c.delete_data && !noTracker && <span className="text-danger small"> · deletes data from disk</span>}
+          {unreg && !c.delete_data && c.planned_action && <span className="small muted"> · {filesPlan(c).why}</span>}
         </dd>
         {c.decided_by && (
           <>
@@ -165,11 +182,14 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
 
       {c.cross_seed_parents.length > 0 && <CrossSeedParents c={c} />}
 
-      <h3 className="section-title">{c.status === 'not_superseded' ? 'Sonarr/Radarr history' : 'Why it is superseded'}</h3>
-      <p className="small">
+      {unreg && <UnregisteredDetail c={c} now={now} torrent={torrent.data?.items[0]} />}
+
+      <h3 className="section-title">{unreg ? 'In your library' : c.status === 'not_superseded' ? 'Sonarr/Radarr history' : 'Why it is superseded'}</h3>
+      {unreg && c.media.length === 0 && <p className="small">Sonarr/Radarr never imported anything from this torrent.</p>}
+      {!unreg && <p className="small">
         Superseded <strong title={formatDate(c.superseded_at)}>{formatRelative(c.superseded_at)}</strong> ({formatDate(c.superseded_at)}): {replaced} of {plural(c.media.length, 'library item')} now use a file from a later import.
-      </p>
-      <div className="table-wrap">
+      </p>}
+      {c.media.length > 0 && <div className="table-wrap">
         <table className="table cards">
           <thead>
             <tr>
@@ -210,20 +230,20 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       <MediaServerSection c={c} servers={extra?.servers ?? null} />
 
       <h3 className="section-title">
-        Safety checks
-        {c.rule_name && (
+        {unreg ? 'Details' : 'Safety checks'}
+        {!unreg && !noTracker && c.rule_name && (
           <>
             {' '}
             · rule <Link to="/rules">{c.rule_name}</Link>
           </>
         )}
       </h3>
-      {extraLoading && !extra ? <Loading label="Loading rule…" /> : <Requirements c={c} extra={extra} />}
+      {unreg ? null : extraLoading && !extra ? <Loading label="Loading rule…" /> : <Requirements c={c} extra={extra} />}
       <ul className="reason-list mt">
         {c.reasons.map((r, i) => (
           <li key={i}>
@@ -336,11 +356,15 @@ function Requirements({ c, extra }: { c: Candidate; extra: Extra | undefined }) 
   const rule = extra?.rule
   const known = c.seeding_time_s != null || c.ratio != null || c.completed_at != null
   const seedH = c.seeding_time_s != null ? c.seeding_time_s / 3600 : c.completed_at ? (now - new Date(c.completed_at).getTime()) / 3_600_000 : null
-  const sinceH = (now - new Date(c.superseded_at).getTime()) / 3_600_000
+  // The grace starts again when a torrent came back (SPEC 6.2).
+  const graceFrom = c.reappeared_at && c.reappeared_at > c.superseded_at ? c.reappeared_at : c.superseded_at
+  const sinceH = (now - new Date(graceFrom).getTime()) / 3_600_000
+  const noTracker = c.reasons.some((r) => r.code === 'no_tracker_host')
   const mark = (ok: boolean | null) => (ok === null ? <span className="text-muted">unknown</span> : ok ? <span className="text-ok">met</span> : <span className="text-warn">not met</span>)
   const seedOk = rule?.min_seed_time_hours == null ? null : seedH === null ? false : seedH >= rule.min_seed_time_hours
   const ratioOk = rule?.min_ratio == null ? null : c.ratio == null ? false : c.ratio >= rule.min_ratio
-  const elig = eligibility({ decision: c.decision, eligibleAt: c.eligible_at, supersededAt: c.superseded_at, rule: rule ?? null, seedH, ratio: c.ratio, now, groupWaiting: c.reasons.some((r) => r.code === 'group_waiting') })
+  const elig = eligibility({ decision: c.decision, eligibleAt: c.eligible_at, supersededAt: graceFrom, noTracker, rule: rule ?? null, seedH, ratio: c.ratio, now, groupWaiting: c.reasons.some((r) => r.code === 'group_waiting') })
+  if (noTracker) return <p className="small muted">No rule can be chosen without a tracker, so seed time, ratio and grace are not checked.</p>
   return (
     <>
       <div className="req-grid">
@@ -371,7 +395,7 @@ function Requirements({ c, extra }: { c: Candidate; extra: Extra | undefined }) 
           </div>
         </div>
         <div className="req">
-          <div className="label">Grace since superseded</div>
+          <div className="label">{graceFrom === c.superseded_at ? 'Grace since superseded' : 'Grace since it came back'}</div>
           <div className="value">{formatHours(Math.max(0, sinceH))}</div>
           <div className="vs">{rule ? <>needs ≥ {formatHours(rule.grace_hours)} · {mark(sinceH >= rule.grace_hours)}</> : '-'}</div>
         </div>
@@ -384,6 +408,66 @@ function Requirements({ c, extra }: { c: Candidate; extra: Extra | undefined }) 
         </div>
       </div>
       {!known && <p className="small muted mt">Seed time and ratio are unavailable: the torrent is not in the latest snapshot of {c.client_name}.</p>}
+    </>
+  )
+}
+
+/** The server's one-sentence summary, and display-only notes (SPEC 8.9). */
+export function SummaryAndNotes({ c }: { c: Pick<Candidate, 'summary' | 'notes'> }) {
+  return (
+    <>
+      {c.summary && <p className="summary">{c.summary}</p>}
+      {c.notes.map((n) => (
+        <p key={n.code} className="small muted note">
+          <Icon name="info" size={14} />
+          <span>
+            <strong>{n.code === 'seeding_clock_reset' ? 'The seeding clock looks reset. ' : ''}</strong>
+            {n.message}
+          </span>
+        </p>
+      ))}
+    </>
+  )
+}
+
+/** States that need more than a badge: no tracker, a vanished torrent with the same files, a torrent that came back. */
+export function StateNotes({ c }: { c: Pick<Candidate, 'reasons' | 'client_name' | 'status' | 'shares_data_with_vanished' | 'reappeared_at' | 'removal_confirmed'> }) {
+  const vanished = c.shares_data_with_vanished
+  const until = vanished.map((v) => v.hold_until).sort().at(-1)
+  const active = !['done', 'gone', 'excluded', 'skipped'].includes(c.status)
+  return (
+    <>
+      {c.reasons.some((r) => r.code === 'no_tracker_host') && (
+        <Callout tone="warn" title="No tracker reported.">
+          {c.client_name} names no tracker for this torrent, so ArrJanitor cannot tell which rule applies. It never removes this torrent by itself: remove it by hand in {c.client_name}, or exclude it here.
+        </Callout>
+      )}
+      {until && (
+        <Callout tone="warn" title={`Waits until ${formatDate(until)}.`}>
+          {vanished.length === 1 ? 'A torrent' : `${vanished.length} torrents`} with the same files disappeared from {vanished.length === 1 ? 'its' : 'their'} client. If {vanished.length === 1 ? 'it is' : 'they are'} only missing for a moment, deleting the files now would break {vanished.length === 1 ? 'it' : 'them'}.
+          <ul className="parent-list mt">
+            {vanished.map((v) => (
+              <li key={`${v.client_id}-${v.hash}`}>
+                <span className="name">{v.name}</span>
+                <span className="small muted">
+                  {' '}
+                  · {v.client_name}, last seen {formatDate(v.last_seen_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      )}
+      {c.reappeared_at && active && (
+        <Callout tone="info" title="This torrent came back.">
+          It was gone from {c.client_name} and was listed again on {formatDate(c.reappeared_at)}. ArrJanitor treats it as new: an earlier approval no longer counts, and the grace period starts again from that day.
+        </Callout>
+      )}
+      {c.status === 'done' && c.removal_confirmed === false && (
+        <Callout tone="info" title="Not confirmed yet.">
+          {c.client_name} accepted the removal, but its list could not be read afterwards. The next scan checks it.
+        </Callout>
+      )}
     </>
   )
 }

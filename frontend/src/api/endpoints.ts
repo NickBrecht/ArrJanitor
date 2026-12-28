@@ -20,6 +20,8 @@ export interface CandidateQuery {
   order?: T.SortOrder
   /** true: only cross-seeds (SPEC 5.6); false: only torrents Sonarr/Radarr grabbed */
   cross_seed?: boolean
+  /** superseded | unregistered (SPEC 5.7) */
+  kind?: T.CandidateKind
 }
 export interface AuditQuery {
   page?: number
@@ -84,6 +86,8 @@ export const api = {
     remove: (id: number) => del(`/download-clients/${id}`),
     test: (body: T.ClientTestIn) => post<T.TestResult>('/download-clients/test', body),
     testSaved: (id: number) => post<T.TestResult>(`/download-clients/${id}/test`),
+    /** SPEC 4.6 L3: `listed` repeats the count shown; 409 when it changed */
+    acceptList: (id: number, listed: number) => post<T.Client>(`/download-clients/${id}/accept-list`, { listed }),
   },
 
   mediaServers: {
@@ -122,8 +126,19 @@ export const api = {
   candidates: {
     list: (q: CandidateQuery = {}) => get<T.Page<T.Candidate>>('/candidates', { ...q }),
     get: (id: number) => get<T.Candidate>(`/candidates/${id}`),
-    act: (id: number, verb: T.CandidateVerb) => post<T.CandidateActionOut>(`/candidates/${id}/${verb}`),
-    bulk: (ids: number[], verb: T.CandidateVerb) => post<T.CandidateBulkOut>('/candidates/bulk', { ids, verb }),
+    /** deleteData: only for approve of an unregistered torrent (SPEC 5.7 U7); omitted = the default shown */
+    act: (id: number, verb: T.CandidateVerb, deleteData?: boolean) => post<T.CandidateActionOut>(`/candidates/${id}/${verb}`, deleteData === undefined ? undefined : { delete_data: deleteData }),
+    /** preview: changes nothing, answers what approving these ids would do */
+    bulk: (ids: number[], verb: T.CandidateVerb, preview = false) => post<T.CandidateBulkOut>('/candidates/bulk', { ids, verb, preview }),
+  },
+
+  /** SPEC 5.7: torrents their tracker has deleted */
+  unregistered: {
+    messages: () => get<T.TrackerMessage[]>('/unregistered/messages'),
+    marks: () => get<T.MessageMark[]>('/unregistered/marks'),
+    mark: (body: T.MessageMarkIn) => post<T.MessageMark>('/unregistered/marks', body),
+    unmark: (id: number) => del(`/unregistered/marks/${id}`),
+    releaseHold: (tracker_host: string) => post<{ released: number }>('/unregistered/holds/release', { tracker_host }),
   },
 
   audit: {
