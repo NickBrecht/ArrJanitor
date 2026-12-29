@@ -1692,6 +1692,10 @@
             "title": "Approved Waiting",
             "type": "integer"
           },
+          "due_next": {
+            "title": "Due Next",
+            "type": "integer"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -1707,6 +1711,18 @@
               }
             ],
             "title": "Last At"
+          },
+          "last_removal_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Removal At"
           },
           "last_result": {
             "anyOf": [
@@ -1730,6 +1746,14 @@
             ],
             "title": "Last Run Id"
           },
+          "limit_per_run": {
+            "title": "Limit Per Run",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
           "next_at": {
             "anyOf": [
               {
@@ -1741,6 +1765,10 @@
               }
             ],
             "title": "Next At"
+          },
+          "runs_next": {
+            "title": "Runs Next",
+            "type": "integer"
           },
           "time": {
             "title": "Time",
@@ -1758,6 +1786,11 @@
           "next_at",
           "approved_waiting",
           "approved_ready",
+          "limit_per_run",
+          "due_next",
+          "runs_next",
+          "last_removal_at",
+          "message",
           "last_at",
           "last_run_id",
           "last_result"
@@ -2491,7 +2524,7 @@
             "items": {
               "$ref": "#/components/schemas/ForceItemIn"
             },
-            "maxItems": 100,
+            "maxItems": 500,
             "minItems": 1,
             "title": "Items",
             "type": "array"

@@ -43,12 +43,17 @@ def unflagged(assessments):
     return [a if a.superseded else dataclasses.replace(a, unaccounted_files=0) for a in assessments]
 
 
+def undescribed(decisions):
+    """Without the rc.6 descriptions (SPEC 6.8), which decide nothing."""
+    return [dataclasses.replace(d, unmet=(), force_blockers=()) for d in decisions]
+
+
 def _same(snap, pol, now, seed: int) -> int:
     assert snap.cross_seeds is None and pol.clean_cross_seeds is False
     a_new, a_old = engine.detect(snap, now), rc1.detect(snap, now)
     assert unflagged(a_new) == a_old, seed
     d_new, d_old = engine.evaluate(a_new, snap, pol, now), rc1.evaluate(a_old, snap, pol, now)
-    assert d_new == d_old, seed
+    assert undescribed(d_new) == d_old, seed
     rng = Random(seed)
     mode = rng.choice(list(Mode))
     approved = {d.assessment.key for d in d_new if rng.random() < 0.5}

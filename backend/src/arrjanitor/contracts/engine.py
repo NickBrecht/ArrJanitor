@@ -83,6 +83,7 @@ MEDIA_SERVER_CHECK = "media_server_check"
 UNREGISTERED_CHECK = "unregistered_check"
 # SPEC 6.8: plan_forced exists and evaluate() fills ``unmet`` and ``force_blockers``. Without it nothing can be forced.
 FORCED_REMOVAL = "forced_removal"
+FORCE_MAX_TORRENTS = 50  # per request, group members included (SPEC 6.8 W4)
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,14 +332,13 @@ class EngineProtocol(Protocol):
         ...
 
     # SPEC 6.8 (capability FORCED_REMOVAL)
-    def plan_forced(
-        self, decisions: Sequence[CandidateDecision], orders: Sequence[ForceOrder], *, max_actions: int
-    ) -> ForcePlan:
+    def plan_forced(self, decisions: Sequence[CandidateDecision], orders: Sequence[ForceOrder]) -> ForcePlan:
         """Plan exactly the ordered torrents from ordinary decisions. An order is refused when there is no decision
         for its key, when the decision has ``force_blockers`` that apply to it (one that only protects data does not
         apply with ``keep_data``), when the action is not a removal, or when it would delete data that a member of
-        its data group without an order still uses. All orders together count against ``max_actions``: too many are
-        all refused with CAP_REACHED. Data groups run as in plan() (same group id, cross-seeds first)."""
+        its data group without an order still uses. The limit per run does not apply: the owner confirmed this very
+        list, and the API bounds its length (FORCE_MAX_TORRENTS). Data groups run as
+        in plan() (same group id, cross-seeds first)."""
         ...
 
     def execute(
@@ -390,6 +390,7 @@ __all__ = [
     "DeferredAction",
     "EngineProtocol",
     "FORCED_REMOVAL",
+    "FORCE_MAX_TORRENTS",
     "ForceOrder",
     "ForcePlan",
     "ForceRefusal",

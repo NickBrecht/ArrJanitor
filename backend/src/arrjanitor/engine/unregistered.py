@@ -10,7 +10,15 @@ import dataclasses
 import posixpath
 from datetime import datetime
 
-from arrjanitor.contracts.engine import CandidateDecision, Reason, TorrentAssessment, TorrentKey, TrackerHold
+from arrjanitor.contracts.engine import (
+    CandidateDecision,
+    Reason,
+    TorrentAssessment,
+    TorrentKey,
+    TrackerHold,
+    UnmetRule,
+    UnmetUnit,
+)
 from arrjanitor.contracts.models import (
     CandidateKind,
     CrossSeedPolicy,
@@ -37,6 +45,7 @@ from .evaluate import (
     _keys_of,
     _not_before,
     _SharedDataIndex,
+    force_blockers,
     unaccounted_reason,
 )
 from .trackers import classify_trackers, holds_from, tracker_health, watch_of, watches_by_key
@@ -178,6 +187,10 @@ class UnregisteredRules:
             "shares_data_with_unread": unread,
             "shares_data_with_vanished": _keys_of(gone),
         }
+        if keep or wait:  # 6.8: described only, decides nothing
+            back = self.reappeared.get(a.key)
+            facts["unmet"] = self._unmet(a.key, wait)
+            facts["force_blockers"] = force_blockers(keep, wait, back is not None and self.now <= back)
         if keep:
             return self._decision(a, DecisionStatus.KEEP, choice, keep + wait + info, **facts)
         action = RuleAction.REMOVE_WITH_DATA if delete else RuleAction.REMOVE_KEEP_DATA
@@ -206,6 +219,24 @@ class UnregisteredRules:
             assessment=a, status=status, rule_id=None, rule_name=None, tracker_host=host, reasons=tuple(reasons),
             kind=CandidateKind.UNREGISTERED, requires_approval=True, data_choice=choice, **(values | facts),
         )  # fmt: skip
+
+    def _unmet(self, key: TorrentKey, wait: list[Reason]) -> tuple[UnmetRule, ...]:
+        """6.8: the waiting rules that a forced removal overrides, with their numbers."""
+        codes = {r.code for r in wait}
+        w = watch_of(self.watches, key, self.now)
+        out: list[UnmetRule] = []
+        if ReasonCode.UNREGISTERED_NOT_PERSISTENT in codes:
+            code, need = ReasonCode.UNREGISTERED_NOT_PERSISTENT, self.input.min_age.total_seconds()
+            age = max(0.0, (self.now - as_utc(w.since)).total_seconds())
+            if age < need:
+                out.append(UnmetRule(code, UnmetUnit.SECONDS, age, need, as_utc(w.since) + self.input.min_age))
+            if w.scans < self.input.min_scans:
+                out.append(UnmetRule(code, UnmetUnit.SCANS, float(w.scans), float(self.input.min_scans)))
+        if ReasonCode.UNREGISTERED_TRACKER_HOLD in codes:
+            ends = [h.until for h in self.holds if h.kind != "unhealthy" and key in self.held[h.host]]
+            until = None if not ends or None in ends else max(as_utc(x) for x in ends if x is not None)
+            out.append(UnmetRule(ReasonCode.UNREGISTERED_TRACKER_HOLD, None, None, None, until))
+        return tuple(out)
 
     def _skip(self, t: TorrentInfo, same, other, linked, unread) -> list[Reason]:
         """Cross-seed policy ``skip`` (6.4): a torrent that shares data, or may, is left alone."""

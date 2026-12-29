@@ -12,7 +12,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from arrjanitor.contracts.engine import CandidateDecision, Reason, TorrentAssessment, TorrentKey
+from arrjanitor.contracts.engine import (
+    CandidateDecision,
+    Reason,
+    TorrentAssessment,
+    TorrentKey,
+    UnmetRule,
+    UnmetUnit,
+)
 from arrjanitor.contracts.models import (
     CrossSeedPolicy,
     DecisionStatus,
@@ -408,6 +415,7 @@ class _Seed:
     passed: bool
     reasons: list[Reason]
     remaining_time: timedelta | None  # set when only seed time is missing and it is known
+    unmet: tuple[UnmetRule, ...] = ()  # the failures as numbers (6.8)
 
 
 def _seed_time(t: TorrentInfo, now: datetime) -> timedelta | None:
@@ -427,16 +435,27 @@ def _ratio(t: TorrentInfo) -> float | None:
 
 def _check_seed(rule: Rule, t: TorrentInfo, now: datetime) -> _Seed:
     results: list[tuple[str, bool, Reason | None]] = []  # (kind, ok, failure reason)
+    unmet: list[UnmetRule] = []
     remaining: timedelta | None = None
     if rule.min_seed_time is not None:
         st = _seed_time(t, now)
         need = rule.min_seed_time
         if st is None:
             results.append(("time", False, Reason(ReasonCode.SEED_DATA_UNKNOWN, "Seed time is unknown")))
+            unmet.append(UnmetRule(ReasonCode.SEED_DATA_UNKNOWN, UnmetUnit.SECONDS, None, need.total_seconds()))
         elif st >= need:
             results.append(("time", True, None))
         else:
             remaining = need - st
+            unmet.append(
+                UnmetRule(
+                    ReasonCode.SEED_TIME_NOT_MET,
+                    UnmetUnit.SECONDS,
+                    max(0.0, st.total_seconds()),
+                    need.total_seconds(),
+                    now + remaining,
+                )
+            )
             results.append(
                 (
                     "time",
@@ -451,11 +470,13 @@ def _check_seed(rule: Rule, t: TorrentInfo, now: datetime) -> _Seed:
         r = _ratio(t)
         if r is None:
             results.append(("ratio", False, Reason(ReasonCode.SEED_DATA_UNKNOWN, "Ratio is unknown")))
+            unmet.append(UnmetRule(ReasonCode.SEED_DATA_UNKNOWN, UnmetUnit.RATIO, None, rule.min_ratio))
         elif r >= rule.min_ratio:
             results.append(("ratio", True, None))
         else:
             msg = f"Ratio {r:.2f} is below the required {rule.min_ratio:g}"
             results.append(("ratio", False, Reason(ReasonCode.RATIO_NOT_MET, msg)))
+            unmet.append(UnmetRule(ReasonCode.RATIO_NOT_MET, UnmetUnit.RATIO, r, rule.min_ratio))
     if not results:
         return _Seed(True, [], None)
     oks = [ok for _, ok, _ in results]
@@ -467,7 +488,7 @@ def _check_seed(rule: Rule, t: TorrentInfo, now: datetime) -> _Seed:
         only_time_missing = all(kind == "time" for kind, ok, _ in results if not ok)
     else:
         only_time_missing = True  # ANY: meeting the time threshold alone is enough
-    return _Seed(False, failures, remaining if only_time_missing else None)
+    return _Seed(False, failures, remaining if only_time_missing else None, tuple(unmet))
 
 
 def _label_excluded(t: TorrentInfo, labels: set[str]) -> str | None:
@@ -499,6 +520,8 @@ class _Own:
     unread: tuple[TorrentKey, ...] = ()  # torrents of unread clients that may use this data (6.4b)
     unread_text: str = ""
     vanished: tuple[VanishedTorrent, ...] = ()  # torrents that left the list and may use this data (6.4c)
+    unmet: tuple[UnmetRule, ...] = ()  # 6.8: waiting rules a forced removal overrides
+    returned: bool = False  # came back in this very scan (6.6)
 
     @property
     def deletes_alone(self) -> bool:
@@ -572,9 +595,14 @@ def _own(
     back = reappeared.get(a.key)
     start = superseded_at if superseded_at is None or back is None else max(superseded_at, back)
     grace_end = start + rule.grace if start else None
+    unmet: tuple[UnmetRule, ...] = ()
     if grace_end is None or now < grace_end:
         when = fmt_dt(grace_end) if grace_end else "unknown"
         wait.append(Reason(ReasonCode.GRACE_NOT_ELAPSED, f"Grace period of {rule_note} ends {when}"))
+        age = max(0.0, (now - start).total_seconds()) if start else None
+        unmet = (
+            UnmetRule(ReasonCode.GRACE_NOT_ELAPSED, UnmetUnit.SECONDS, age, rule.grace.total_seconds(), grace_end),
+        )
     elif back is not None and now <= back:
         wait.append(_BACK_NOW)
 
@@ -590,8 +618,31 @@ def _own(
     text = shared.unread.text(unread) if unread else ""
     gone = shared.vanished_matches(a.key, now)
     return _Own(
-        a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now, unread, text, gone
-    )
+        a, t, rule, tracker, keep, wait, [], seed, grace_end, same, other, linked, has_path, now, unread, text, gone,
+        seed.unmet + unmet, back is not None and now <= back,
+    )  # fmt: skip
+
+
+# 6.8 W1: what a forced removal overrides. Everything else that keeps a torrent or makes it wait blocks it, except the
+# wait for the rest of its data group, which the owner settles in the request (W5).
+_OVERRIDABLE = frozenset(
+    {
+        ReasonCode.SEED_TIME_NOT_MET,
+        ReasonCode.RATIO_NOT_MET,
+        ReasonCode.SEED_DATA_UNKNOWN,
+        ReasonCode.GRACE_NOT_ELAPSED,
+        ReasonCode.UNREGISTERED_NOT_PERSISTENT,
+        ReasonCode.UNREGISTERED_TRACKER_HOLD,
+        ReasonCode.GROUP_WAITING,
+    }
+)
+
+
+def force_blockers(keep: Sequence[Reason], wait: Sequence[Reason], returned: bool) -> tuple[Reason, ...]:
+    out = [*keep, *(r for r in wait if r.code not in _OVERRIDABLE)]
+    if returned:
+        out.append(_BACK_NOW)
+    return tuple(out)
 
 
 _BACK_NOW = Reason(ReasonCode.GRACE_NOT_ELAPSED, "The torrent came back in this scan; needs one more scan")
@@ -725,13 +776,14 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
         "shares_data_with_vanished": _keys_of(held),
         "requires_approval": ask,
     }
+    described = {"unmet": o.unmet, "force_blockers": force_blockers(keep, wait, o.returned)}
 
     tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None
     others = tuple(other)
     if keep:
         return CandidateDecision(
             a, DecisionStatus.KEEP, rule.id, rule.name, o.tracker, None, False, tuple(same), 0, None,
-            tuple(keep + wait + info), None, others, **{**extra, "reclaimable_uncertain": False},
+            tuple(keep + wait + info), None, others, **{**extra, "reclaimable_uncertain": False}, **described,
         )  # fmt: skip
     if wait:
         eligible_at = o.eligible_at
@@ -741,7 +793,7 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
             eligible_at = _not_before(eligible_at, o.hold_end)
         return CandidateDecision(
             a, DecisionStatus.WAITING, rule.id, rule.name, o.tracker, action, delete_data, tuple(same), reclaimable,
-            eligible_at, tuple(wait + info), tag, others, **extra,
+            eligible_at, tuple(wait + info), tag, others, **extra, **described,
         )  # fmt: skip
     eligible = Reason(
         ReasonCode.ELIGIBLE, f"All safety checks of {rule_note} passed; action: {action.value}{space_note}"
@@ -758,9 +810,9 @@ def _keys_of(vs: Sequence[VanishedTorrent]) -> tuple[TorrentKey, ...]:
 
 def _missing(a: TorrentAssessment, default: Rule) -> CandidateDecision:
     """Superseded assessment without a torrent in the snapshot: nothing to judge, keep."""
+    why = (Reason(ReasonCode.SEED_DATA_UNKNOWN, "Torrent is not in the client snapshot"),)
     return CandidateDecision(
-        a, DecisionStatus.KEEP, default.id, default.name, None, None, False, (), 0, None,
-        (Reason(ReasonCode.SEED_DATA_UNKNOWN, "Torrent is not in the client snapshot"),),
+        a, DecisionStatus.KEEP, default.id, default.name, None, None, False, (), 0, None, why, force_blockers=why,
     )  # fmt: skip
 
 

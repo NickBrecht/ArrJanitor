@@ -19,7 +19,7 @@ from . import _rc4_engine as rc4
 from ._world import T0, at, cleaning, policy, with_cross_seeds
 from .test_adversarial import noisy, random_policy, simulate
 from .test_cross_seeds import base, group_of_three
-from .test_rc1_identity import _adapters, unflagged
+from .test_rc1_identity import _adapters, undescribed, unflagged
 
 Random = random.Random
 NOW = T0 + timedelta(days=3000)
@@ -32,7 +32,12 @@ def _pipeline(eng, snap, pol, now, seed):
     mode = rng.choice(list(Mode))
     approved = {x.key for x in a if rng.random() < 0.5}
     p = eng.plan(d, mode=mode, approved=approved, max_actions=rng.choice([0, 1, 3, 10_000]))
-    return unflagged(a), d, p, eng.execute(p, _adapters(snap, Random(seed)), dry_run=False, clock=lambda: now)
+    return (
+        unflagged(a),
+        undescribed(d),
+        p,
+        eng.execute(p, _adapters(snap, Random(seed)), dry_run=False, clock=lambda: now),
+    )
 
 
 def _world(seed, links, cross):
@@ -137,7 +142,7 @@ def test_only_difference_is_the_approval_for_files_never_imported(cross) -> None
     for seed in range(200):
         snap, pol = _world(seed, None, cross)
         snap, partial = _forget_one_file(snap, Random(seed))
-        d_new = engine.evaluate(engine.detect(snap, NOW), snap, pol, NOW)
+        d_new = undescribed(engine.evaluate(engine.detect(snap, NOW), snap, pol, NOW))
         d_old = rc4.evaluate(rc4.detect(snap, NOW), snap, pol, NOW)
         flagged = {d.assessment.key for d in d_new if d.requires_approval}
         for n, o in zip(d_new, d_old, strict=True):

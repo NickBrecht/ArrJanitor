@@ -159,7 +159,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
-| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `attempts`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token_hash` unique, `requested_by`, `created_at`, `expires_at`, `status`, `orders` / `preview` / `results` JSON, `run_id`, `message`; 6.8). Additive only |
+| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `attempts`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token` unique, `requested_by`, `created_at`, `expires_at`, `status`, `orders` / `preview` / `results` JSON, `run_id`, `message`; 6.8). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -1143,7 +1143,9 @@ is safe.
   next day.
 - *Limit per run.* `max_actions_per_run` applies. **The rest is taken the next day, not in further runs of the same
   night:** the limit is the owner's brake, and a chain of runs would remove it. `expected_removal_at` counts it:
-  approvals are taken in the order of `plan`, so with a limit of 10 the 11th ready one shows the day after.
+  approvals are taken in the order of `plan`, so with a limit of 10 the 11th ready one shows the day after. The
+  dashboard says it in numbers: how many are due at the next check, how many of them it removes, when the last one goes,
+  the limit, and a sentence that names where to change it.
 
 Audit: one `daily_check` entry per check that ran, `approval_withdrawn` per V4. `DashboardOut.daily_check` shows the
 next check, what is approved, and the last result.
@@ -1190,8 +1192,11 @@ first); a torrent that is not a candidate any more (the arrs use a file of it, i
 Plex lists it); `skipped` (reset first); `NO_TRACKER_HOST` (which rule would be broken is not known);
 `UNREGISTERED_TRACKER_UNHEALTHY` (what the tracker says cannot be believed, 5.7 U5b), `UNREGISTERED_OTHER_TRACKERS`,
 `UNREGISTERED_NOT_CONFIRMED`; a torrent that came back in this very scan (6.6); any failed or untrusted source; a rule
-action that is not a removal; the limit per run. Blockers that protect only data, `VANISHED_SHARER` and
-`FILE_LISTS_INCOMPLETE`, do not apply when the data is kept. Shared data is kept as in an ordinary removal (6.4, 6.4b).
+action that is not a removal. Blockers that protect only data, `VANISHED_SHARER` and `FILE_LISTS_INCOMPLETE`, do not
+apply when the data is kept. Shared data is kept as in an ordinary removal (6.4, 6.4b). The limit per run does **not**
+apply: the owner picked every torrent and confirmed the counts and bytes, which is a stronger brake, and removing 10 of
+a confirmed list of 14 would not be what he confirmed. Instead one request may hold at most 50 torrents, group members
+included (`FORCE_MAX_TORRENTS`); the preview refuses a longer one and says so.
 
 **W3 Evaluation does not change.** `evaluate` returns the same decisions as without this feature and only describes
 them: `unmet` with real numbers, `force_blockers`. `plan_forced` makes the plan from ordinary decisions, so the feature
@@ -1566,6 +1571,6 @@ Decided 2026-12-27; each is the protective choice unless noted.
   new grace period.
 - **Q12** (rc.6) Advance approvals are carried out by the daily check only, and what exceeds the limit per run waits for
   the next day (6.7 V2, V3): predictable times and an unbroken brake over speed.
-- **Q13** (rc.6) A forced removal does not override an unhealthy tracker or a missing tracker (6.8 W2). In the first
-  case the message that makes the torrent a candidate cannot be believed, in the second the owner cannot be told which
-  rule he breaks.
+- **Q13** (rc.6, confirmed by the owner's side) A forced removal does not override an unhealthy tracker or a missing
+  tracker (6.8 W2). In the first case the message that makes the torrent a candidate cannot be believed, in the second
+  the owner cannot be told which rule he breaks.

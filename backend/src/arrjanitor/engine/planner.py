@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Collection, Sequence
 from datetime import datetime
 
@@ -9,6 +10,9 @@ from arrjanitor.contracts.engine import (
     ActionPlan,
     CandidateDecision,
     DeferredAction,
+    ForceOrder,
+    ForcePlan,
+    ForceRefusal,
     PlannedAction,
     Reason,
     TorrentKey,
@@ -122,6 +126,62 @@ def plan(
         for i, d in enumerate(unit):
             actions.append(_planned(d, group, keep_data=_covered_later(d, unit[i + 1 :])))
     return ActionPlan(actions=tuple(actions), deferred=tuple(deferred))
+
+
+# 6.8 W2: these protect only data, so they do not stop a removal that keeps it
+_DATA_ONLY = frozenset({ReasonCode.VANISHED_SHARER, ReasonCode.FILE_LISTS_INCOMPLETE})
+_REMOVALS = (RuleAction.REMOVE_WITH_DATA, RuleAction.REMOVE_KEEP_DATA)
+
+
+def plan_forced(decisions: Sequence[CandidateDecision], orders: Sequence[ForceOrder]) -> ForcePlan:
+    """SPEC 6.8: plan exactly the ordered torrents from ordinary decisions, in the order of plan(). Any refusal means
+    that the caller must not execute anything."""
+    by_key: dict[TorrentKey, CandidateDecision] = {}
+    for d in decisions:
+        by_key.setdefault(_norm_key(d.assessment.key), d)
+    keep = {_norm_key(o.key): o.keep_data is not False for o in orders}
+    refused: dict[TorrentKey, list[Reason]] = {}
+    chosen: list[CandidateDecision] = []
+    for key in sorted(keep):
+        d = by_key.get(key)
+        if d is None:
+            refused[key] = [
+                Reason(ReasonCode.STILL_CURRENT, "It is not a candidate any more: nothing says it can be removed")
+            ]
+            continue
+        deletes = d.delete_data and d.action is RuleAction.REMOVE_WITH_DATA and not keep[key]
+        why = [r for r in d.force_blockers if deletes or r.code not in _DATA_ONLY]
+        if d.status is DecisionStatus.KEEP and not why:
+            why = list(d.reasons)
+        if not why and (d.action not in _REMOVALS or _since(d) is None):
+            what = d.action.value if d.action is not None else "nothing"
+            why = [Reason(ReasonCode.NOT_APPROVED, f"Its rule does not remove torrents (action: {what})")]
+        if why:
+            refused[key] = why
+            continue
+        if not deletes and d.action is RuleAction.REMOVE_WITH_DATA:
+            d = dataclasses.replace(
+                d, action=RuleAction.REMOVE_KEEP_DATA, delete_data=False, reclaimable_bytes=0, data_group=()
+            )
+        chosen.append(d)
+    # a torrent whose data goes with its group needs every other member to go with the data in this request, too
+    while True:
+        together = {_norm_key(d.assessment.key) for d in chosen if d.delete_data and d.data_group}
+        broken = [d for d in chosen if d.delete_data and not {_norm_key(m) for m in d.data_group} <= together]
+        if not broken:
+            break
+        for d in broken:
+            text = "Other torrents share its data and do not go with it in this request; its data can only be kept"
+            refused[_norm_key(d.assessment.key)] = [Reason(ReasonCode.GROUP_INCOMPLETE, text)]
+        chosen = [d for d in chosen if d not in broken]
+    actions: list[PlannedAction] = []
+    for unit in _units(sorted(chosen, key=_order)):
+        group = _group_id(unit) if len(unit) > 1 else None
+        for i, d in enumerate(unit):
+            actions.append(_planned(d, group, keep_data=_covered_later(d, unit[i + 1 :])))
+    return ForcePlan(
+        ActionPlan(tuple(actions), ()), tuple(ForceRefusal(k, tuple(v)) for k, v in sorted(refused.items()))
+    )
 
 
 class _Incomplete(list):

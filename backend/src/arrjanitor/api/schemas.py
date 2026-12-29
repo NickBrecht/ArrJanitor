@@ -987,7 +987,7 @@ class ForceItemIn(Model):
 
 
 class ForcePreviewIn(Model):
-    items: Annotated[list[ForceItemIn], Field(min_length=1, max_length=100)]  # named torrents only, no filter form
+    items: Annotated[list[ForceItemIn], Field(min_length=1, max_length=500)]  # named torrents only, no filter form
 
 
 class ForceItemOut(Model):
@@ -1024,7 +1024,9 @@ class ForcePreviewOut(Model):
     torrent_only: BulkBytes
     with_data: BulkBytes
     warnings: list[str]  # plain sentences to show above the confirm button (hit-and-run, permanent, group)
-    refused: str | None = None  # why the request as a whole cannot be done (report mode, over the limit, a blocker)
+    refused: str | None = (
+        None  # why the request as a whole cannot be done (report mode, more than 50 torrents, a blocker)
+    )
 
 
 class ForceIn(Model):
@@ -1192,7 +1194,12 @@ class DailyCheckOut(Model):
     timezone: str
     next_at: datetime | None  # null when switched off or the scheduler does not run
     approved_waiting: int  # approved in advance, not ready yet
-    approved_ready: int  # approved in advance and ready: removed by the next check, up to the limit per run
+    approved_ready: int  # approved in advance and ready
+    limit_per_run: int  # max_actions_per_run (Rules > Global safety)
+    due_next: int  # ready by the next check, as far as is known today
+    runs_next: int  # how many of these the next check removes (the limit)
+    last_removal_at: datetime | None  # the check that takes the last of them; null when nothing is due
+    message: str  # one or two plain sentences with these numbers and where to change the limit; "" when idle
     last_at: datetime | None  # last check that had something to do
     last_run_id: int | None
     last_result: str | None  # one plain sentence
