@@ -360,6 +360,10 @@ class Candidate(Base):
     removal_confirmed: Mapped[bool | None] = mapped_column(Boolean)  # SPEC 7 step 6
     requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)  # in every mode (SPEC 5.7 U8, 5.8)
     unaccounted_files: Mapped[int] = mapped_column(Integer, default=0)  # SPEC 5.8
+    # SPEC 6.7 (0011): {by, at, action, delete_data, unaccounted_files, ready_at}; SQL NULL = not approved in advance
+    advance_approval: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
+    unmet: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 6.8: [{code, unit, have, need, until}]
+    force_blockers: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 6.8 W2: [{code, message}]
     action_tag: Mapped[str | None] = mapped_column(String(64))
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
@@ -373,6 +377,42 @@ class Candidate(Base):
     result_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class JobState(Base):
+    """SPEC 6.7 V3 (0011): the daily check, so that it runs once per due time across restarts."""
+
+    __tablename__ = "job_state"
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    last_due_at: Mapped[datetime]  # last due time that was handled (or skipped because there was nothing to do)
+    pending_due_at: Mapped[datetime | None]  # a due time that is being handled: running, or to be tried again
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None]
+    last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    last_at: Mapped[datetime | None]
+    last_result: Mapped[str | None] = mapped_column(Text)
+
+
+class ForceRequest(Base):
+    """SPEC 6.8 (0011): a preview and what became of it."""
+
+    __tablename__ = "force_request"
+    __table_args__ = (UniqueConstraint("token"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))  # "previewed" or ForceStatus
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime]
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    requested_at: Mapped[datetime | None]
+    orders: Mapped[list[Any]] = mapped_column(
+        JSON, default=list
+    )  # what is removed: [{facts, requested, keep_data, ...}]
+    items: Mapped[list[Any]] = mapped_column(JSON, default=list)  # ForceItemIn list, to build the next preview
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    message: Mapped[str] = mapped_column(Text, default="")
+    results: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    next_id: Mapped[int | None] = mapped_column(Integer)  # refused: the request that holds the new preview
 
 
 class AuditEntry(Base):

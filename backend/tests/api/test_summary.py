@@ -128,3 +128,49 @@ def test_seeding_clock_note() -> None:
     assert note(cand(), added=imported, state="paused") == []
     assert note(cand(seeding_time_s=None), added=T) == []
     assert note(cand(media=[], completed_at=None)) == []
+
+
+D = 86400.0
+
+
+@pytest.mark.parametrize(
+    ("code", "unit", "have", "need", "text"),
+    [
+        ("seed_time_not_met", "seconds", 5.7 * D, 7 * D, "seeded 5.7 of 7 days"),
+        ("seed_time_not_met", "seconds", 7 * D - 1, 7 * D, "seeded 6.9 of 7 days"),  # never rounded up to "met"
+        ("seed_time_not_met", "seconds", 3600, 24 * 3600, "seeded 1 of 24 hours"),
+        ("ratio_not_met", "ratio", 0.95, 1.0, "ratio 0.95 of 1"),
+        ("ratio_not_met", "ratio", 0.999, 1.0, "ratio 0.99 of 1"),
+        ("seed_data_unknown", "seconds", None, 7 * D, "seeding time unknown, 7 days needed"),
+        ("seed_data_unknown", "ratio", None, 1.5, "ratio unknown, 1.5 needed"),
+        ("grace_not_elapsed", "seconds", 2 * D, 4 * D, "2 of 4 days since it was replaced"),
+        ("unregistered_not_persistent", "scans", 2, 3, "reported in 2 of 3 scans"),
+        ("unregistered_not_persistent", "seconds", 7200, 48 * 3600, "reported for 0 of 2 days"),
+    ],
+)
+def test_unmet_rules_in_words(code: str, unit: str, have: float | None, need: float, text: str) -> None:
+    from arrjanitor.contracts.engine import UnmetRule, UnmetUnit
+    from arrjanitor.contracts.models import ReasonCode
+
+    assert summary.unmet(UnmetRule(ReasonCode(code), UnmetUnit(unit), have, need)) == text
+
+
+def test_approved_in_advance_and_withdrawn(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    a = {
+        "approved_by": "user:admin", "approved_at": T, "action": "remove_with_data", "delete_data": True,
+        "unaccounted_files": 0, "ready_at_when_approved": None, "ready_at": None,
+        "expected_removal_at": datetime(2027, 1, 4, 19, tzinfo=UTC),
+    }  # fmt: skip
+    text = summary.sentence(cand("seed_time_not_met", advance_approval=a))
+    assert text.endswith("; approved in advance, the daily check removes it on 5 Jan 2027 04:00."), text
+    text = summary.sentence(cand("awaits_daily_check", status="approved", advance_approval=a))
+    assert text == BY + "passes every check; approved in advance, the daily check removes it on 5 Jan 2027 04:00."
+    text = summary.sentence(cand("seed_time_not_met", advance_approval={**a, "expected_removal_at": None}))
+    assert text.endswith("; approved in advance, the daily check removes it when it is ready."), text
+    gone = {
+        "at": T, "from_action": "remove_with_data", "to_action": None, "cause": "returned", "in_advance": True,
+        "message": "Your approval in advance was withdrawn: it was gone from the client and came back.",
+    }  # fmt: skip
+    text = summary.sentence(cand("seed_time_not_met", approval_revoked=gone))
+    assert text.endswith("; your approval in advance was withdrawn: it was gone from the client and came back.")

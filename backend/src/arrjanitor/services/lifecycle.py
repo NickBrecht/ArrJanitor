@@ -41,16 +41,17 @@ def next_status(
     DRY_RUN). ``needs_approval`` (SPEC 5.7 U8): automatic mode asks for this one like manual mode."""
     if prev in STICKY:
         return prev
-    if decision is DecisionStatus.KEEP:
-        return S.KEPT
-    if decision is DecisionStatus.WAITING:
-        return S.WAITING
+    # what happened first: a forced removal acts on torrents that are still waiting (SPEC 6.8)
     if result is ActionStatus.OK:
         return S.DONE
     if result is ActionStatus.GONE:
         return S.GONE
     if result is ActionStatus.FAILED:
         return S.FAILED
+    if decision is DecisionStatus.KEEP:
+        return S.KEPT
+    if decision is DecisionStatus.WAITING:
+        return S.WAITING
     if mode is Mode.MANUAL or (needs_approval and mode is Mode.AUTO):
         return S.APPROVED if prev is S.APPROVED else S.PENDING_APPROVAL
     if mode is Mode.AUTO and prev is S.FAILED:
@@ -82,6 +83,7 @@ def revive(cand: models.Candidate, now: datetime) -> None:
     cand.status = S.NOT_SUPERSEDED.value
     cand.decided_by = cand.decided_at = cand.approval_revoked = cand.owner_delete_data = None
     cand.executed_at = cand.result_message = cand.removal_confirmed = cand.absent_since = None
+    cand.advance_approval = None
     cand.reappeared_at = now
 
 

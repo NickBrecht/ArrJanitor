@@ -14,6 +14,7 @@ from arrjanitor.api.schemas import (
     CandidateStatus,
     NoteCode,
 )
+from arrjanitor.contracts.engine import UnmetRule, UnmetUnit
 from arrjanitor.contracts.models import (
     CandidateKind,
     DataChoice,
@@ -22,6 +23,8 @@ from arrjanitor.contracts.models import (
     RuleAction,
     TorrentState,
 )
+
+from . import daily
 
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -52,6 +55,69 @@ def span(d: timedelta) -> str:
 
 def _count(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
+
+
+def _number(x: float) -> str:
+    return f"{x:.2f}".rstrip("0").rstrip(".")
+
+
+def unmet(u: UnmetRule) -> str:
+    """One waiting rule with its real numbers, such as "seeded 5.7 of 7 days" (SPEC 6.8)."""
+    code, have, need = u.code, u.have, u.need
+    if code is ReasonCode.UNREGISTERED_TRACKER_HOLD:
+        return "held back, because many torrents of this tracker were reported at once"
+    if code is ReasonCode.SEED_DATA_UNKNOWN or have is None or need is None:
+        what = "ratio" if u.unit is UnmetUnit.RATIO else "seeding time"
+        return f"{what} unknown" + (f", {_amount(need, u.unit)} needed" if need is not None else "")
+    if u.unit is UnmetUnit.RATIO:
+        return f"ratio {_floor(have, need)} of {_number(need)}"
+    if u.unit is UnmetUnit.SCANS:
+        return f"reported in {int(have)} of {int(need)} scans"
+    verb = {
+        ReasonCode.SEED_TIME_NOT_MET: "seeded",
+        ReasonCode.UNREGISTERED_NOT_PERSISTENT: "reported for",
+    }.get(code, "waited")
+    size, unit = (86400, "days") if need >= 2 * 86400 else (3600, "hours")
+    shown = min(int(have / size * 10) / 10, need / size)
+    unit = unit if need != size else unit[:-1]
+    text = f"{_number(shown)} of {_number(need / size)} {unit}"
+    return f"{text} since it was replaced" if code is ReasonCode.GRACE_NOT_ELAPSED else f"{verb} {text}"
+
+
+def _amount(need: float, unit: UnmetUnit | None) -> str:
+    if unit is not UnmetUnit.SECONDS:
+        return _number(need)
+    return f"{_number(need / 86400)} days" if need >= 2 * 86400 else f"{_number(need / 3600)} hours"
+
+
+def _floor(have: float, need: float) -> str:
+    """Two places, rounded down: "1 of 1" must not stand for 0.999."""
+    return _number(int(have * 100 + 1e-9) / 100) if have < need else _number(have)
+
+
+def clock(t: datetime) -> str:
+    """A moment of the daily check, in the time zone of the app."""
+    t = t.astimezone(daily.zone())
+    return f"{t.day} {_MONTHS[t.month - 1]} {t.year} {t:%H:%M}"
+
+
+def _advance(c: CandidateOut) -> str:
+    """What an approval in advance, or the end of one, adds to the sentence (SPEC 6.7)."""
+    a, gone = c.advance_approval, c.approval_revoked
+    if a is not None:
+        if a.waits_for:
+            n = len(a.waits_for)
+            return f"; approved in advance, but {_count(n, 'torrent')} sharing its data {_need(n)} your approval"
+        if a.expected_removal_at is None:
+            return "; approved in advance, the daily check removes it when it is ready"
+        return f"; approved in advance, the daily check removes it on {clock(a.expected_removal_at)}"
+    if gone is not None and gone.in_advance:
+        return "; " + gone.message[:1].lower() + gone.message[1:].rstrip(".")
+    return ""
+
+
+def _need(n: int) -> str:
+    return "needs" if n == 1 else "need"
 
 
 def _what_happened(c: CandidateOut) -> str:
@@ -133,7 +199,7 @@ def _what_follows(c: CandidateOut) -> str:
     action = _ACTION.get(c.planned_action, "act on it") if c.planned_action else "act on it"
     s = c.status
     if s is CandidateStatus.WAITING:
-        return _waits(c)
+        return _waits(c) + _advance(c)
     if ReasonCode.FILE_LISTS_INCOMPLETE in codes and s in (
         CandidateStatus.ELIGIBLE,
         CandidateStatus.PENDING_APPROVAL,
@@ -149,12 +215,17 @@ def _what_follows(c: CandidateOut) -> str:
         if c.approval_revoked is not None:
             changed = c.approval_revoked.cause == "more_destructive"
             again = " again, because the action changed" if changed else " again"
+            if c.approval_revoked.in_advance and not changed:
+                why = c.approval_revoked.message.partition(": ")[2].rstrip(".")
+                again = f" again, because {why}," if why else " again"
         files = ""
         if c.unaccounted_files:
             n = c.unaccounted_files
             files = f"; {_count(n, 'video file')} in it {'matches' if n == 1 else 'match'} no import, so check it first"
         return f"waits for your approval{again} to {action}{_kept_data(c)}{files}"
     if s is CandidateStatus.APPROVED:
+        if c.advance_approval is not None:
+            return "passes every check" + _advance(c)
         return f"approved; the next scan will {action}"
     if s is CandidateStatus.SKIPPED:
         return "skipped until you reset it"

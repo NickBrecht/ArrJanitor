@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import delete, func, or_, select, tuple_
+from sqlalchemy import delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,8 @@ from arrjanitor.contracts.models import (
 from arrjanitor.contracts.tracker_messages import sanitize_tracker_message, tracker_message_key
 from arrjanitor.db import models
 from arrjanitor.scheduler import compute_next_run
+from arrjanitor.services import advance as advance_service
+from arrjanitor.services import force as force_service
 from arrjanitor.services import lifecycle
 from arrjanitor.services import unregistered as unregistered_service
 from arrjanitor.services.audit import audit
@@ -32,7 +34,7 @@ from arrjanitor.services.configs import ordered_rules
 from arrjanitor.services.runner import RunInProgressError, RunManager
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found, not_implemented
+from ..errors import ApiError, conflict, not_found
 from ..schemas import (
     AuditEvent,
     AuditOut,
@@ -54,9 +56,11 @@ from ..schemas import (
     ExclusionOut,
     FileIndexingOut,
     ForceIn,
+    ForceItemIn,
     ForceOut,
     ForcePreviewIn,
     ForcePreviewOut,
+    ForceStatus,
     MessageMarkIn,
     MessageMarkOut,
     Page,
@@ -79,8 +83,11 @@ from ..serialize import (
     audit_out,
     candidate_out,
     client_names,
+    daily_check_out,
     exclusion_out,
     file_index_progress,
+    force_out,
+    force_preview_out,
     group_rows,
     list_hold_out,
     page,
@@ -380,39 +387,68 @@ def _get_candidate(db: Session, candidate_id: int) -> models.Candidate:
     return row
 
 
-def _check_verb(cand: models.Candidate, verb: CandidateVerb, mode: Mode, delete_data: bool | None = None) -> None:
-    """Raises ApiError 409 when the verb is not allowed. Changes nothing."""
-    if verb is CandidateVerb.CANCEL:
-        raise not_implemented("cancelling an approval")
-    current = CandidateStatus(cand.status)
+def _check_verb(
+    cand: models.Candidate,
+    verb: CandidateVerb,
+    settings: dict,
+    delete_data: bool | None = None,
+    in_advance: bool = False,
+) -> bool:
+    """Raises ApiError 409 when the verb is not allowed. Changes nothing. True: this approves in advance (SPEC 6.7)."""
+    current, mode = CandidateStatus(cand.status), Mode(settings["mode"])
     unreg = cand.kind == CandidateKind.UNREGISTERED.value
-    if verb is CandidateVerb.APPROVE and mode is not Mode.MANUAL and not (cand.requires_approval and mode is Mode.AUTO):
-        raise conflict(
-            "approve is only available in manual and automatic mode"
-            if cand.requires_approval
-            else "approve is only available in manual mode"
-        )
     if delete_data is not None:
         if not unreg:
             raise conflict("delete_data can only be chosen for a candidate of kind 'unregistered'")
         if delete_data and (cand.unregistered or {}).get("data_choice") == DataChoice.KEEP_REQUIRED.value:
             raise conflict("the data of this torrent may still be in use and is never deleted")
+    refused = ApiError(
+        409,
+        ErrorCode.CONFLICT,
+        f"cannot {verb.value} a candidate in status '{current.value}'",
+        {"status": current.value},
+    )
+    if verb is CandidateVerb.APPROVE:
+        if mode is not Mode.MANUAL and not (cand.requires_approval and mode is Mode.AUTO):
+            raise conflict(
+                "approve is only available in manual and automatic mode"
+                if cand.requires_approval
+                else "approve is only available in manual mode"
+            )
+        if current is CandidateStatus.WAITING:
+            if not in_advance:
+                raise refused
+            may = advance_service.can(cand, mode, settings["daily_check_enabled"])
+            if not may.in_advance:
+                raise conflict(may.message)
+            return True
+        if current is CandidateStatus.APPROVED and cand.advance_approval is not None:
+            return False  # approved in advance and ready: this is an ordinary approval, it acts at once
+    if verb is CandidateVerb.CANCEL and current is CandidateStatus.WAITING and cand.advance_approval is None:
+        raise conflict("there is no approval to take back")
     if current not in lifecycle.VERB_FROM[verb]:
-        raise ApiError(
-            409,
-            ErrorCode.CONFLICT,
-            f"cannot {verb.value} a candidate in status '{current.value}'",
-            {"status": current.value},
-        )
+        raise refused
+    return False
 
 
 def _apply_verb(
-    db: Session, cand: models.Candidate, verb: CandidateVerb, p: Principal, mode: Mode, delete_data: bool | None = None
-) -> None:
-    """Validate and apply one verb (no commit). Raises ApiError 409 when not allowed."""
-    _check_verb(cand, verb, mode, delete_data)
+    db: Session,
+    cand: models.Candidate,
+    verb: CandidateVerb,
+    p: Principal,
+    settings: dict,
+    delete_data: bool | None = None,
+    in_advance: bool = False,
+) -> bool:
+    """Validate and apply one verb (no commit). Raises ApiError 409 when not allowed. True: approved in advance."""
+    advance = _check_verb(cand, verb, settings, delete_data, in_advance)
     current = CandidateStatus(cand.status)
     new = lifecycle.VERB_TO[verb]
+    had = cand.advance_approval
+    if advance:
+        new = CandidateStatus.WAITING
+    elif verb is CandidateVerb.CANCEL:
+        new = CandidateStatus.WAITING if current is CandidateStatus.WAITING else CandidateStatus.PENDING_APPROVAL
     if cand.kind == CandidateKind.UNREGISTERED.value:  # every decision starts from the default (SPEC 5.7 U7)
         unregistered_service.apply_choice(cand, delete_data)
     if verb is CandidateVerb.EXCLUDE:
@@ -432,6 +468,11 @@ def _apply_verb(
     cand.status = new.value
     cand.decided_by, cand.decided_at = p.actor, datetime.now(UTC)
     cand.approval_revoked = None  # the owner decided again (SPEC 6.6)
+    cand.advance_approval = advance_service.grant(cand, p.actor, cand.decided_at) if advance else None
+    if verb is CandidateVerb.CANCEL:
+        cand.decided_by = cand.decided_at = None
+    if cand.advance_approval is None:  # its reason would be out of date
+        cand.reasons = [r for r in cand.reasons or () if r.get("code") != ReasonCode.AWAITS_DAILY_CHECK.value]
     names = client_names(db)
     audit(
         db,
@@ -447,36 +488,51 @@ def _apply_verb(
         action=cand.planned_action,
         size_bytes=cand.size_bytes,
         reasons=cand.reasons,
-        message=f"{verb.value}: {cand.name} ({current.value} -> {new.value})",
+        message=(
+            f"approve in advance: {cand.name}"
+            if advance
+            else f"{verb.value}: {cand.name} ({current.value} -> {new.value})"
+        ),
         details={
             "verb": verb.value,
             "from": current.value,
             "to": new.value,
             **({} if delete_data is None else {"delete_data": delete_data}),
+            **({"in_advance": True} if advance or had is not None else {}),
         },
         commit=False,
     )
+    return advance
+
+
+def _forecast(request: Request, db: Session) -> advance_service.Forecast:
+    runs = request.app.state.env.scheduler
+    return advance_service.forecast(db, get_settings(db), _manager(request).clock(), running=runs)
+
+
+def _one(request: Request, db: Session, cand: models.Candidate) -> CandidateOut:
+    return candidate_out(cand, client_names(db), forecast=_forecast(request, db))
 
 
 def _verb_endpoint(verb: CandidateVerb):  # noqa: ANN202
     def approve(
         candidate_id: int, request: Request, p: Auth, db: Db, body: CandidateApproveIn | None = None
     ) -> CandidateActionOut:
-        if body is not None and body.in_advance:
-            raise not_implemented("approving in advance")
-        return act(candidate_id, request, p, db, body.delete_data if body is not None else None)
+        body = body or CandidateApproveIn()
+        return act(candidate_id, request, p, db, body.delete_data, body.in_advance)
 
     def handler(candidate_id: int, request: Request, p: Auth, db: Db) -> CandidateActionOut:
         return act(candidate_id, request, p, db, None)
 
-    def act(candidate_id: int, request: Request, p: Principal, db: Session, delete: bool | None) -> CandidateActionOut:
+    def act(
+        candidate_id: int, request: Request, p: Principal, db: Session, delete: bool | None, in_advance: bool = False
+    ) -> CandidateActionOut:
         cand = _get_candidate(db, candidate_id)
-        mode = Mode(get_settings(db)["mode"])
-        _apply_verb(db, cand, verb, p, mode, delete)
+        later = _apply_verb(db, cand, verb, p, get_settings(db), delete, in_advance)
         db.commit()
-        apply_id = _manager(request).request_apply() if verb is CandidateVerb.APPROVE else None
+        apply_id = _manager(request).request_apply() if verb is CandidateVerb.APPROVE and not later else None
         db.refresh(cand)
-        return CandidateActionOut(candidate=candidate_out(cand, client_names(db)), apply_run_id=apply_id)
+        return CandidateActionOut(candidate=_one(request, db, cand), apply_run_id=apply_id)
 
     endpoint = approve if verb is CandidateVerb.APPROVE else handler
     endpoint.__name__ = f"{verb.value}_candidate"
@@ -501,6 +557,7 @@ def _media_title_matches(pattern: str):  # noqa: ANN202 - SQL expression
 
 @candidates.get("", response_model=Page[CandidateOut], summary="Filter, sort and page candidates")
 def list_candidates(
+    request: Request,
     _: Auth,
     db: Db,
     page_no: Annotated[int, Query(ge=1, alias="page")] = 1,
@@ -536,8 +593,9 @@ def list_candidates(
         stmt = stmt.where(models.Candidate.rule_id == rule_id)
     if kind is not None:
         stmt = stmt.where(models.Candidate.kind == kind.value)
-    if advance:  # none exist before SPEC 6.7 is implemented
-        stmt = stmt.where(models.Candidate.id < 0)
+    if advance is not None:
+        has = models.Candidate.advance_approval.is_not(None) & models.Candidate.status.in_(("waiting", "approved"))
+        stmt = stmt.where(has if advance else ~has)
     if cross_seed is not None:
         n_parents = func.json_array_length(models.Candidate.cross_seed_parents)
         stmt = stmt.where(n_parents > 0 if cross_seed else n_parents == 0)
@@ -564,44 +622,97 @@ def list_candidates(
         else {}
     )
     group = group_rows(db, rows)
+    settings, forecast = get_settings(db), _forecast(request, db)
     return Page[CandidateOut](
-        items=[candidate_out(r, names, torrents, group) for r in rows], total=total, page=page_no, page_size=page_size
+        items=[candidate_out(r, names, torrents, group, forecast, settings) for r in rows],
+        total=total,
+        page=page_no,
+        page_size=page_size,
     )
 
 
 @candidates.post("/force/preview", response_model=ForcePreviewOut, summary="What forcing the named candidates would do")
-def preview_force(body: ForcePreviewIn, _: Auth) -> ForcePreviewOut:
+def preview_force(body: ForcePreviewIn, request: Request, _: Auth, db: Db) -> ForcePreviewOut:
     """SPEC 6.8. Changes nothing. Lists per torrent the rules that would be overridden, with real numbers, what happens
     to the files, and who else is affected. 404 for an unknown id."""
-    raise not_implemented("forced removal")
+    now = _manager(request).clock()
+    try:
+        preview = force_service.build(db, body.items, Mode(get_settings(db)["mode"]))
+    except KeyError as exc:
+        raise not_found(f"candidate {exc.args[0]}") from exc
+    req = None
+    if preview.refused is None:
+        force_service.prune(db, now)
+        req = force_service.store(db, preview, body.items, now)
+    db.commit()
+    return force_preview_out(db, preview, req)
 
 
 @candidates.post("/force", response_model=ForceOut, status_code=202, summary="Force exactly what a preview showed")
-def force_candidates(body: ForceIn, _: Auth) -> ForceOut:
+def force_candidates(body: ForceIn, request: Request, p: Auth, db: Db) -> ForceOut:
     """Starts a fresh scan and then removes the previewed torrents, and nothing else. 409 when the token is unknown,
     used or expired, or in report mode; also when the situation is worse than previewed (``details.preview`` holds the
     new preview). What only the fresh scan finds is reported by GET /candidates/force/{id} as "refused"."""
-    raise not_implemented("forced removal")
+    now, mode = _manager(request).clock(), Mode(get_settings(db)["mode"])
+    req = db.scalar(select(models.ForceRequest).where(models.ForceRequest.token == body.token))
+    if req is None:
+        raise conflict("this confirmation is not known; ask for a new preview")
+    if req.status != force_service.PREVIEWED:
+        raise conflict("this confirmation was used already; ask for a new preview")
+    if now > req.expires_at:
+        raise conflict("this confirmation has expired; ask for a new preview")
+    if mode is Mode.REPORT:
+        raise conflict(force_service.REPORT_MODE)
+    items = [ForceItemIn(**i) for i in req.items]
+    try:
+        current = force_service.build(db, items, mode)
+    except KeyError as exc:
+        raise conflict("one of these candidates no longer exists; ask for a new preview") from exc
+    why = current.refused or force_service.differs(req, current)
+    if why:
+        new = force_service.store(db, current, items, now) if current.refused is None else None
+        db.commit()
+        preview = force_preview_out(db, current, new).model_dump(mode="json")
+        raise ApiError(409, ErrorCode.CONFLICT, f"the situation has changed: {why}", {"preview": preview})
+    # one confirmation, one removal: only the request that turns "previewed" into "queued" goes on
+    claimed = db.execute(
+        update(models.ForceRequest)
+        .where(models.ForceRequest.id == req.id, models.ForceRequest.status == force_service.PREVIEWED)
+        .values(
+            status=ForceStatus.QUEUED.value,
+            requested_by=p.actor,
+            requested_at=now,
+            message="Waiting for the fresh scan.",
+        )
+    )
+    db.commit()
+    if claimed.rowcount != 1:
+        raise conflict("this confirmation was used already; ask for a new preview")
+    _manager(request).request_force(req.id)
+    db.expire_all()
+    return force_out(db, db.get(models.ForceRequest, req.id))
 
 
 @candidates.get("/force/{force_id}", response_model=ForceOut, summary="Poll until done, refused or failed")
-def get_force(force_id: int, _: Auth) -> ForceOut:
-    raise not_implemented("forced removal")
+def get_force(force_id: int, _: Auth, db: Db) -> ForceOut:
+    req = db.get(models.ForceRequest, force_id)
+    if req is None or req.status == force_service.PREVIEWED:
+        raise not_found("forced removal")
+    return force_out(db, req)
 
 
 @candidates.get("/{candidate_id}", response_model=CandidateOut)
-def get_candidate(candidate_id: int, _: Auth, db: Db) -> CandidateOut:
-    return candidate_out(_get_candidate(db, candidate_id), client_names(db))
+def get_candidate(candidate_id: int, request: Request, _: Auth, db: Db) -> CandidateOut:
+    return _one(request, db, _get_candidate(db, candidate_id))
 
 
 @candidates.post("/bulk", response_model=CandidateBulkOut)
 def bulk_candidates(body: CandidateBulkIn, request: Request, p: Auth, db: Db) -> CandidateBulkOut:
-    if body.in_advance:
-        raise not_implemented("approving in advance")
-    mode = Mode(get_settings(db)["mode"])
+    settings = get_settings(db)
     updated: list[int] = []
     errors: list[BulkError] = []
     only, data = BulkBytes(count=0, bytes=0), BulkBytes(count=0, bytes=0)
+    later, act_now = BulkBytes(count=0, bytes=0), False
     for cid in dict.fromkeys(body.ids):
         cand = db.get(models.Candidate, cid)
         if cand is None:
@@ -609,26 +720,27 @@ def bulk_candidates(body: CandidateBulkIn, request: Request, p: Auth, db: Db) ->
             continue
         try:
             if body.preview:
-                _check_verb(cand, body.verb, mode)
+                advance = _check_verb(cand, body.verb, settings, None, body.in_advance)
             else:
-                _apply_verb(db, cand, body.verb, p, mode)
+                advance = _apply_verb(db, cand, body.verb, p, settings, None, body.in_advance)
             updated.append(cid)
             deletes = cand.delete_data
             if cand.kind == CandidateKind.UNREGISTERED.value:  # bulk never carries the per-item choice
                 deletes = (cand.unregistered or {}).get("data_choice") == DataChoice.DELETE.value
-            total = data if deletes else only
-            total.count += 1
-            total.bytes += cand.size_bytes
+            for total in (data if deletes else only, *([later] if advance else [])):
+                total.count += 1
+                total.bytes += cand.size_bytes
+            act_now = act_now or not advance
         except ApiError as exc:
             errors.append(BulkError(id=cid, code=exc.code, message=exc.message))
     db.commit()
     approve = body.verb is CandidateVerb.APPROVE
-    apply_id = _manager(request).request_apply() if approve and updated and not body.preview else None
+    apply_id = _manager(request).request_apply() if approve and act_now and not body.preview else None
     return CandidateBulkOut(
         updated=updated,
         errors=errors,
         apply_run_id=apply_id,
-        approve_totals=BulkApproveTotals(torrent_only=only, with_data=data) if approve else None,
+        approve_totals=BulkApproveTotals(torrent_only=only, with_data=data, in_advance=later) if approve else None,
         preview=body.preview,
     )
 
@@ -1015,6 +1127,7 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
             media_servers_enabled=me,
             media_servers_failing=mf,
         ),
+        daily_check=daily_check_out(db, settings, _forecast(request, db)),
         client_list_holds=[
             DashboardListHoldOut(client_id=r.id, client_name=r.name, hold=hold)
             for r in db.scalars(

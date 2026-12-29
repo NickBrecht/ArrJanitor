@@ -23,8 +23,11 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from arrjanitor.api.schemas import (
+    ApprovalCause,
     CandidateStatus,
     ClientListHoldReason,
+    ForceItemIn,
+    ForceStatus,
     MediaOut,
     RunGroupMemberOut,
     RunGroupOut,
@@ -37,6 +40,7 @@ from arrjanitor.contracts import models as c
 from arrjanitor.contracts.arr import ArrClient
 from arrjanitor.contracts.download_client import FILE_FETCH_MAX_HASHES, DownloadClientAdapter
 from arrjanitor.contracts.engine import (
+    FORCED_REMOVAL,
     MEDIA_SERVER_CHECK,
     UNREGISTERED_CHECK,
     ActionPlan,
@@ -52,7 +56,7 @@ from arrjanitor.contracts.errors import IntegrationError, ProtocolError
 from arrjanitor.contracts.media_server import MediaServerClient
 from arrjanitor.db import models
 
-from . import client_lists, configs, lifecycle, unregistered
+from . import advance, client_lists, configs, daily, force, lifecycle, unregistered
 from .audit import audit
 from .bootstrap import get_settings
 from .client_lists import ListNotTrustedError
@@ -586,6 +590,7 @@ _DECIDING_SETTINGS = (
     "clean_unregistered",
 )
 
+_KEEPS_ADVANCE = (CandidateStatus.WAITING, CandidateStatus.APPROVED)
 _TRACKER_HOLD_CODES = frozenset({c.ReasonCode.UNREGISTERED_TRACKER_HOLD, c.ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY})
 STILL_LISTED = "the client accepted the removal but still lists the torrent"
 _REMOVALS = (c.RuleAction.REMOVE_WITH_DATA, c.RuleAction.REMOVE_KEEP_DATA)
@@ -656,6 +661,8 @@ class RunManager:
         self._running_id: int | None = None
         self._thread: threading.Thread | None = None
         self._pending_apply = False
+        self._mode_now = c.Mode.REPORT  # of the current run
+        self._pending_force: list[int] = []  # confirmed force requests that wait for the current run
 
     # ------------------------------------------------------------------------------------- control
     @property
@@ -670,9 +677,18 @@ class RunManager:
                 .where(models.Run.status == RunStatus.RUNNING.value)
                 .values(status=RunStatus.FAILED.value, error="interrupted by restart", finished_at=self.clock())
             )
+            force.recover(db)
             db.commit()
 
-    def start(self, trigger: RunTrigger, *, dry_run: bool = False, background: bool = True) -> int:
+    def start(
+        self,
+        trigger: RunTrigger,
+        *,
+        dry_run: bool = False,
+        background: bool = True,
+        link: Callable[[Session, int], None] | None = None,
+    ) -> int:
+        """``link(db, run_id)`` records what the run is for, in the transaction that creates it."""
         with self._lock:
             if self._running_id is not None:
                 raise RunInProgressError(self._running_id)
@@ -687,8 +703,11 @@ class RunManager:
                     failures=[],
                 )
                 db.add(run)
-                db.commit()
+                db.flush()
                 run_id = run.id
+                if link is not None:
+                    link(db, run_id)
+                db.commit()
             self._running_id = run_id
             if trigger is RunTrigger.APPLY:
                 self._pending_apply = False
@@ -706,6 +725,31 @@ class RunManager:
         except RunInProgressError:
             self._pending_apply = True
             return None
+
+    def start_daily(self, due_at: datetime, *, background: bool = True) -> int:
+        """SPEC 6.7 V3. Raises RunInProgressError; the scheduler tries again."""
+        return self.start(
+            RunTrigger.DAILY_CHECK,
+            background=background,
+            link=lambda db, run_id: daily.started(db, due_at, run_id, self.clock()),
+        )
+
+    def request_force(self, request_id: int, *, background: bool = True) -> int | None:
+        """SPEC 6.8 W6: start the confirmed request now, or right after the current run. The run id if started."""
+
+        def link(db: Session, run_id: int) -> None:
+            req = db.get(models.ForceRequest, request_id)
+            assert req is not None
+            req.run_id, req.status = run_id, ForceStatus.RUNNING.value
+
+        while True:
+            try:
+                return self.start(RunTrigger.FORCE, background=background, link=link)
+            except RunInProgressError:
+                with self._lock:
+                    if self._running_id is not None:  # else that run ended just now and would never look at the queue
+                        self._pending_force.append(request_id)
+                        return None
 
     def wait(self, timeout: float | None = 30) -> None:
         t = self._thread
@@ -730,14 +774,28 @@ class RunManager:
                         message=f"run {run_id} failed: {safe_error(exc)}",
                         commit=False,
                     )
+                    self._after_failure(db, run, safe_error(exc))
                 self._finish(db, run_id)
         finally:
             with self._lock:
                 if self._running_id == run_id:  # never clear a run started after this one finished
                     self._running_id = None
                 pending = self._pending_apply
-            if pending:
+                forced = self._pending_force.pop(0) if self._pending_force else None
+            if forced is not None:
+                self.request_force(forced)
+            elif pending:
                 self.request_apply()
+
+    def _after_failure(self, db: Session, run: models.Run, error: str) -> None:
+        """What a failed run leaves behind for the daily check and for a forced removal. The caller commits."""
+        if run.trigger == RunTrigger.DAILY_CHECK.value:
+            daily.finished(db, False, f"The check failed: {error}", self.clock())
+        if run.trigger == RunTrigger.FORCE.value:
+            req = db.scalar(select(models.ForceRequest).where(models.ForceRequest.run_id == run.id))
+            if req is not None:
+                req.status = ForceStatus.FAILED.value
+                req.message = f"The run failed ({error}). Look at Activity to see whether anything was removed."
 
     # ----------------------------------------------------------------------------------- the run
     def _read_sources(
@@ -763,7 +821,7 @@ class RunManager:
             row.last_error = msg
             failures.append(c.SourceFailure(kind, row.id, row.name, msg, code))
 
-        for row in db.scalars(select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))):
+        for row in db.scalars(select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))).all():
             client: ArrClient | None = None
             try:
                 integ.check_target(row.url)
@@ -775,7 +833,8 @@ class RunManager:
             finally:
                 if client is not None:
                     _close(client)
-        for row in db.scalars(select(models.DownloadClient).where(models.DownloadClient.enabled.is_(True))):
+            db.commit()  # nothing stays open while the next source is read: the owner can use the app
+        for row in db.scalars(select(models.DownloadClient).where(models.DownloadClient.enabled.is_(True))).all():
             names[row.id] = row.name
             try:
                 integ.check_target(row.url)
@@ -798,8 +857,9 @@ class RunManager:
                 row.last_sync_at, row.last_error = self.clock(), None
             except Exception as exc:  # noqa: BLE001
                 fail("client", row, exc)
+            db.commit()
         media_snaps: list[c.MediaServerSnapshot] = []
-        for row in db.scalars(select(models.MediaServer).where(models.MediaServer.enabled.is_(True))):
+        for row in db.scalars(select(models.MediaServer).where(models.MediaServer.enabled.is_(True))).all():
             ms: MediaServerClient | None = None
             try:
                 if MEDIA_SERVER_CHECK not in getattr(self.engine, "CAPABILITIES", frozenset()):
@@ -824,6 +884,7 @@ class RunManager:
             finally:
                 if ms is not None:
                     _close(ms)
+            db.commit()
         db.commit()
         snapshot = c.ScanSnapshot(tuple(arr_snaps), tuple(client_snaps), tuple(failures), tuple(media_snaps))
         return snapshot, adapters, names, accepted
@@ -1100,9 +1161,149 @@ class RunManager:
         )
         return snapshot, carried
 
+    def _plan_forced(
+        self,
+        req: models.ForceRequest,
+        decided: list[CandidateDecision],
+        existing: Mapping[TorrentKey, CandidateStatus],
+        blocked: dict[int, str],
+        ordinary: ActionPlan,
+        objections: list[tuple[str, str]],
+    ) -> ActionPlan:
+        """SPEC 6.8 W6. Returns the forced plan, or an empty one with the reasons in ``objections``. ``deferred`` stays
+        the ordinary one: it only explains the other candidates."""
+        objections.clear()
+        names = {force.Facts.from_json(o["facts"]).key: o["facts"]["name"] for o in req.orders}
+        objections += [
+            (names[k], "you skipped or excluded it in the meantime")
+            for k in names
+            if existing.get(k) in (CandidateStatus.SKIPPED, CandidateStatus.EXCLUDED)
+        ]
+        if self._mode_now is c.Mode.REPORT:
+            objections.append(("", force.REPORT_MODE.rstrip(".")))
+        objections += force.changed(req, decided)
+        known = {n for n, _ in objections}
+        out = self.engine.plan_forced(decided, force.orders(req))
+        objections += [
+            (names.get(r.key, r.key[1]), r.reasons[0].message.rstrip("."))
+            for r in out.refused
+            if names.get(r.key) not in known
+        ]
+        objections += [(a.name, blocked[a.key[0]]) for a in out.plan.actions if a.delete_data and a.key[0] in blocked]
+        return ActionPlan(() if objections else out.plan.actions, ordinary.deferred)
+
+    def _finish_force(
+        self,
+        db: Session,
+        run: models.Run,
+        req: models.ForceRequest,
+        results: list[ActionResult],
+        objections: list[tuple[str, str]],
+        failures: tuple[c.SourceFailure, ...],
+        stats: RunStats,
+    ) -> None:
+        """SPEC 6.8 W6, W8: outcome, new preview after a refusal, audit entry. The caller commits."""
+        now = self.clock()
+        by_key = {(o["facts"]["client_id"], o["facts"]["hash"]): o for o in req.orders}
+        if results:
+            req.status = ForceStatus.DONE.value
+            req.results = [
+                {
+                    "candidate_id": by_key[r.planned.key]["candidate_id"],
+                    "name": r.planned.name,
+                    "result": r.status.value,
+                    "error": r.error,
+                    "bytes_freed": r.bytes_freed,
+                }
+                for r in results
+            ]
+            ok = sum(r.status is c.ActionStatus.OK for r in results)
+            stats.forced = ok
+            req.message = f"{ok} of {len(req.orders)} torrent(s) removed."
+            bad = sum(r.status is c.ActionStatus.FAILED for r in results)
+            if bad:
+                req.message += f" {bad} failed; see the results."
+        else:
+            req.status = ForceStatus.REFUSED.value
+            if failures:
+                names = ", ".join(f.name for f in failures)
+                req.message = f"Nothing was removed: {names} could not be read, so nothing is certain. Try again later."
+            else:
+                torrent, why = objections[0] if objections else ("", "there is nothing left to remove")
+                more = f" ({len(objections) - 1} more)" if len(objections) > 1 else ""
+                what = f"{torrent}: {why}" if torrent else why
+                req.message = f"Nothing was removed. {what}{more}."
+                db.flush()
+                items = [ForceItemIn(**i) for i in req.items]
+                mode = c.Mode(get_settings(db)["mode"])
+                req.next_id = force.store(db, force.build(db, items, mode), items, now).id
+        audit(
+            db,
+            actor=req.requested_by or "system",
+            event="force",
+            result="ok" if results else "failed",
+            run_id=run.id,
+            message=f"forced removal of {len(req.orders)} torrent(s): {req.message}",
+            details={
+                "force_id": req.id,
+                "items": [
+                    {"hash": o["facts"]["hash"], "name": o["facts"]["name"], "overridden": o["facts"]["unmet"]}
+                    for o in req.orders
+                ],
+            },
+            commit=False,
+        )
+
+    def _finish_daily(
+        self,
+        db: Session,
+        run: models.Run,
+        results: list[ActionResult],
+        stats: RunStats,
+        failures: tuple[c.SourceFailure, ...],
+        approved: int,
+    ) -> None:
+        """SPEC 6.7 V3: the outcome of the check, for the owner and for the next attempt. The caller commits."""
+        now = self.clock()
+        job = daily.job(db, now)
+        due_at, attempt = job.pending_due_at, job.attempts
+        if failures:
+            names = ", ".join(f.name for f in failures)
+            again = "tries again in 30 minutes" if attempt < daily.MAX_ATTEMPTS else "tries again the next day"
+            text = f"Nothing was removed: {names} could not be read. ArrJanitor {again}."
+        else:
+            left = daily.outstanding(db)
+            text = f"{stats.removed_in_advance} removed, {left} approved in advance are left."
+            if stats.approvals_withdrawn:
+                text = f"{text[:-1]}, {stats.approvals_withdrawn} approval(s) withdrawn."
+            bad = sum(r.status is c.ActionStatus.FAILED for r in results)
+            if bad:
+                text += f" {bad} failed; see Activity."
+        daily.finished(db, not failures, text, now)
+        audit(
+            db,
+            actor="system",
+            event="daily_check",
+            result="failed" if failures else "ok",
+            run_id=run.id,
+            message=f"daily check: {text}",
+            details={
+                "due_at": due_at.isoformat() if due_at else None,
+                "attempt": attempt,
+                "approved": approved,
+                "removed": stats.removed_in_advance,
+                "withdrawn": stats.approvals_withdrawn,
+            },
+            commit=False,
+        )
+
     @staticmethod
     def _still_wanted(
-        db: Session, plan: ActionPlan, seen: Mapping[TorrentKey, CandidateStatus], settings: dict[str, Any]
+        db: Session,
+        plan: ActionPlan,
+        seen: Mapping[TorrentKey, CandidateStatus],
+        settings: dict[str, Any],
+        advanced: set[TorrentKey],
     ) -> ActionPlan:
         """The owner may have decided while the run waited for the clients. Drop every action whose candidate changed
         since the run read it (skipped, excluded, approval taken back), with its data group; drop all of them when a
@@ -1113,8 +1314,16 @@ class RunManager:
         if any(now.get(k) != settings.get(k) for k in _DECIDING_SETTINGS):
             changed = {a.key for a in plan.actions}
         else:
-            status = {(x.client_id, x.hash): x.status for x in db.scalars(select(models.Candidate))}
-            changed = {a.key for a in plan.actions if a.key in seen and status.get(a.key) != seen[a.key].value}
+            rows = {(x.client_id, x.hash): x for x in db.scalars(select(models.Candidate))}
+            status = {k: x.status for k, x in rows.items()}
+            taken_back = {k for k in advanced if k in rows and rows[k].advance_approval is None}
+            if not now["daily_check_enabled"]:
+                taken_back = set(advanced)
+            changed = {
+                a.key
+                for a in plan.actions
+                if (a.key in seen and status.get(a.key) != seen[a.key].value) or a.key in taken_back
+            }
         if not changed:
             return plan
         groups = {a.group for a in plan.actions if a.key in changed and a.group is not None}
@@ -1233,8 +1442,15 @@ class RunManager:
             run = db.get(models.Run, run_id)
             assert run is not None
             settings = get_settings(db)
-            mode = c.Mode(run.mode)
+            mode = self._mode_now = c.Mode(run.mode)
             track = settings.get("clean_unregistered") is True  # SPEC 5.7
+            is_daily = run.trigger == RunTrigger.DAILY_CHECK.value  # SPEC 6.7
+            req = None  # SPEC 6.8
+            if run.trigger == RunTrigger.FORCE.value:
+                req = db.scalar(select(models.ForceRequest).where(models.ForceRequest.run_id == run_id))
+                assert req is not None
+                if FORCED_REMOVAL not in getattr(eng, "CAPABILITIES", frozenset()):
+                    raise EngineCapabilityError("the engine does not implement forced removals")
             if track and UNREGISTERED_CHECK not in getattr(eng, "CAPABILITIES", frozenset()):
                 raise EngineCapabilityError("the engine does not implement the unregistered-torrent check yet")
             audit(
@@ -1268,6 +1484,7 @@ class RunManager:
                 done_as: dict[TorrentKey, str | None] = {}  # action a finished candidate ended with
                 reappeared: dict[TorrentKey, datetime] = {}
                 revived: set[TorrentKey] = set()  # SPEC 6.6: listed again after gone / a confirmed removal
+                advanced: dict[TorrentKey, tuple[dict[str, Any], str]] = {}  # approved in advance: (approval, kind)
                 for x in db.scalars(select(models.Candidate)):
                     key = (x.client_id, x.hash)
                     status = CandidateStatus(x.status)
@@ -1280,11 +1497,17 @@ class RunManager:
                     existing[key] = status
                     if status is CandidateStatus.DONE:
                         done_as[key] = x.planned_action
-                    if status is CandidateStatus.APPROVED:
+                    if x.advance_approval is not None and status in (CandidateStatus.WAITING, CandidateStatus.APPROVED):
+                        advanced[key] = (x.advance_approval, x.kind)
+                        if x.owner_delete_data is not None:
+                            choices[key] = x.owner_delete_data
+                    elif status is CandidateStatus.APPROVED:
                         approved_as[key] = (x.planned_action, bool(x.delete_data), x.kind)
                         if x.owner_delete_data is not None:
                             choices[key] = x.owner_delete_data
                 snapshot = dataclasses.replace(snapshot, reappeared=reappeared)
+                if req is not None:
+                    choices |= force.choices(req)
                 watches: dict[TorrentKey, unregistered.Watch] = {}
                 observations: list[TrackerObservation] = []
                 marks = unregistered.marks(db) if track else ()
@@ -1332,6 +1555,8 @@ class RunManager:
                         snapshot, unregistered=unregistered.engine_input(watches, marks, settings, choices)
                     )
                 revoked: dict[TorrentKey, str | None] = {}  # key -> approved action that no longer covers it
+                ended: set[TorrentKey] = set()  # approvals in advance that end in this run (6.7 V4)
+                objections: list[tuple[str, str]] = []  # why a forced removal is refused: (torrent, reason)
                 plan_mode = c.Mode.AUTO if run.dry_run else mode
 
                 def evaluate_all(snap: c.ScanSnapshot, incomplete: dict[int, tuple[int, int]]):  # noqa: ANN202
@@ -1346,7 +1571,7 @@ class RunManager:
                         )
                     except ValueError as exc:  # Engine: invalid policy (SPEC 6.5 / deviation 7) -> run fails
                         raise PolicyError(f"invalid rules: {str(exc)[:300]}") from exc
-                    approved = {k for k, st in existing.items() if st is CandidateStatus.APPROVED and k[0] in ok}
+                    approved = {k for k in approved_as if k[0] in ok}
                     # an approval covers the action the owner saw, or a less destructive one (SPEC 6.6)
                     revoked.clear()
                     for d in decided:
@@ -1360,6 +1585,13 @@ class RunManager:
                         ):
                             revoked[k] = action
                     approved -= revoked.keys()
+                    ended.clear()
+                    for d in decided:
+                        k = d.assessment.key
+                        if k in advanced and advance.end_cause(*advanced[k], d) is not None:
+                            ended.add(k)
+                    if is_daily:  # nowhere else (6.7 V2)
+                        approved |= {k for k in advanced if k[0] in ok and k not in ended}
                     # skipped / excluded / done / gone are never planned again (until the user resets them)
                     plannable = [
                         d
@@ -1370,7 +1602,10 @@ class RunManager:
                     planned = eng.plan(
                         plannable, mode=plan_mode, approved=approved, max_actions=pol.max_actions_per_run
                     )
-                    return ok, assessed, decided, _defer_blocked(planned, blocked, decided)
+                    planned = _defer_blocked(planned, blocked, decided)
+                    if req is not None:  # SPEC 6.8 W6: the confirmed torrents and nothing else, or nothing at all
+                        planned = self._plan_forced(req, decided, existing, blocked, planned, objections)
+                    return ok, assessed, decided, planned
 
                 ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                 results: list[ActionResult] = []
@@ -1419,7 +1654,11 @@ class RunManager:
                 if plan.actions and run.dry_run:
                     results = list(eng.execute(plan, live, dry_run=True, clock=self.clock))
                 elif plan.actions and not failures:
-                    plan = self._still_wanted(db, plan, existing, settings)
+                    before = plan
+                    plan = self._still_wanted(db, plan, existing, settings, set(advanced))
+                    if req is not None and plan is not before:
+                        plan = ActionPlan((), plan.deferred)
+                        objections.append(("", "you changed a candidate or a setting while the scan was running"))
                     db.commit()  # as above: removals are confirmed with pauses
                     results, confirmed = self._execute(plan, snapshot, live)
                 holds, health = [], []
@@ -1450,6 +1689,8 @@ class RunManager:
                 client_names,
                 partial=bool(failures),
                 revoked=revoked,
+                is_daily=is_daily,
+                forced=req,
                 revived=revived,
                 accepted=accepted,
                 confirmed=confirmed,
@@ -1481,6 +1722,10 @@ class RunManager:
                 bool(failures),
             )
             stats.actions_planned = len(plan.actions)
+            if req is not None:
+                self._finish_force(db, run, req, results, objections, failures, stats)
+            if is_daily:
+                self._finish_daily(db, run, results, stats, failures, len(advanced))
             run.stats = stats.model_dump(mode="json")
             run.failures = [
                 {
@@ -1577,6 +1822,8 @@ class RunManager:
         *,
         partial: bool,
         revoked: Mapping[TorrentKey, str | None],
+        is_daily: bool,
+        forced: models.ForceRequest | None,
         revived: set[TorrentKey],
         accepted: set[int],
         confirmed: Mapping[TorrentKey, bool | None],
@@ -1725,13 +1972,38 @@ class RunManager:
         replacing_titles = _replacing_titles(snapshot, [m for d in dec_by_key.values() for m in d.assessment.media])
         cands = {(x.client_id, x.hash): x for x in db.scalars(select(models.Candidate))}
         action_audits: dict[TorrentKey, dict[str, Any]] = {}  # written below in execution order
+
+        def withdraw(cand: models.Candidate, approval: dict[str, Any], cause: ApprovalCause, to: str | None) -> None:
+            """SPEC 6.7 V4: an approval in advance ends by itself, visibly."""
+            cand.approval_revoked = advance.withdrawn(cause, now, approval.get("action"), to)
+            cand.advance_approval = cand.owner_delete_data = cand.decided_by = cand.decided_at = None
+            stats.approvals_withdrawn += 1
+            audit(
+                db,
+                actor="system",
+                event="approval_withdrawn",
+                result="ok",
+                run_id=run.id,
+                client_id=cand.client_id,
+                client_name=client_names.get(cand.client_id),
+                hash=cand.hash,
+                torrent_name=cand.name,
+                size_bytes=cand.size_bytes,
+                message=f"{cand.name}: {cand.approval_revoked['message']}",
+                details={"cause": cause.value, "approved_by": approval.get("by"), "approved_at": approval.get("at")},
+                commit=False,
+            )
+
         self._settle_removals(db, run, cands, present, ok_clients, client_names, now)
         came_back: dict[TorrentKey, str] = {}  # key -> status before it disappeared
         for key in revived:
             cand = cands.get(key)
             if cand is not None:
                 came_back[key] = cand.status
+                approval = cand.advance_approval
                 lifecycle.revive(cand, now)
+                if approval is not None:
+                    withdraw(cand, approval, ApprovalCause.RETURNED, None)
         approved_action: dict[TorrentKey, str | None] = {}  # what the candidate showed before this run
         gone_torrents = {(v.torrent.client_id, v.torrent.hash): v for v in snapshot.vanished}
         unread = {
@@ -1761,14 +2033,26 @@ class RunManager:
             prev = CandidateStatus(cand.status) if cand and key not in came_back else None
             if real is not None and prev in lifecycle.STICKY:
                 prev = None  # decided while the action was already running: what happened counts
+            approval = cand.advance_approval if cand is not None and key not in came_back else None  # SPEC 6.7
+            if approval is not None and real is None:
+                cause = advance.end_cause(approval, cand.kind, d)
+                if cause is not None:
+                    withdraw(cand, approval, cause, d.action.value if d.action else None)
+                    approval = None
+                    prev = CandidateStatus.PENDING_APPROVAL if prev is CandidateStatus.APPROVED else prev
+            ordinary = prev is CandidateStatus.APPROVED and approval is None  # an approval for now, as before rc.6
             if cand is not None and lifecycle.reopens(prev, cand.planned_action, d.kind):
                 came_back[key] = cand.status
                 cand.decided_by = cand.decided_at = cand.executed_at = cand.result_message = None
                 prev = None
             new = lifecycle.next_status(
-                prev, d.status, mode, real.status if real else None, needs_approval=d.requires_approval
+                CandidateStatus.APPROVED if approval is not None else prev,
+                d.status,
+                mode,
+                real.status if real else None,
+                needs_approval=d.requires_approval,
             )
-            escalated = key in revoked and prev is CandidateStatus.APPROVED and new is CandidateStatus.APPROVED
+            escalated = key in revoked and ordinary and new is CandidateStatus.APPROVED
             if escalated:  # approval no longer covers the action: ask again
                 new = CandidateStatus.PENDING_APPROVAL
             if cand is None:
@@ -1777,7 +2061,17 @@ class RunManager:
                 cands[key] = cand
             reasons = _reason_dicts(d.reasons)
             if key in deferred and new not in lifecycle.STICKY:
-                reasons.append({"code": str(deferred[key].code), "message": deferred[key].message})
+                why = deferred[key]
+                if approval is not None and why.code is c.ReasonCode.NOT_APPROVED:
+                    text = "Approved in advance and ready: the daily check removes it"
+                    why = Reason(c.ReasonCode.AWAITS_DAILY_CHECK, text)
+                elif approval is not None and is_daily and why.code is c.ReasonCode.CAP_REACHED:
+                    text = "The limit per run was reached; the daily check takes it on one of the next days"
+                    why = Reason(c.ReasonCode.CAP_REACHED, text)
+                reasons.append({"code": str(why.code), "message": why.message})
+            if approval is not None and (real is not None or new not in _KEEPS_ADVANCE):
+                stats.removed_in_advance += is_daily and real is not None and real.status is c.ActionStatus.OK
+                cand.advance_approval = None  # carried out, or automatic mode needs no approval for it any more
             cand.name, cand.size_bytes, cand.reclaimable_bytes = a.name, a.size_bytes, d.reclaimable_bytes
             cand.decision = d.status.value
             cand.superseded_at = since or now
@@ -1787,6 +2081,17 @@ class RunManager:
             cand.kind = d.kind.value
             cand.requires_approval = d.requires_approval
             cand.unaccounted_files = a.unaccounted_files
+            cand.unmet = [
+                {
+                    "code": u.code.value,
+                    "unit": u.unit.value if u.unit else None,
+                    "have": u.have,
+                    "need": u.need,
+                    "until": u.until.isoformat() if u.until else None,
+                }
+                for u in d.unmet
+            ]
+            cand.force_blockers = _reason_dicts(d.force_blockers)
             cand.unregistered = _unregistered_json(d, snapshot.unregistered)
             cand.shares_data_with_vanished = [
                 {
@@ -1837,14 +2142,15 @@ class RunManager:
                     withdrawn = "vanished_sharer"
                 elif unreg and {r.code for r in d.reasons} & _TRACKER_HOLD_CODES:
                     withdrawn = "tracker_hold"
-            if withdrawn and prev is CandidateStatus.APPROVED:
+            if withdrawn and ordinary:
                 cand.approval_revoked = {
                     "at": now.isoformat(),
                     "from_action": approved_action.get(key),
                     "to_action": None,
                     "cause": withdrawn,
                 }
-            if withdrawn and (cand.approval_revoked or {}).get("cause") == withdrawn:
+            revoked_now = cand.approval_revoked or {}
+            if withdrawn and revoked_now.get("cause") == withdrawn and not revoked_now.get("in_advance"):
                 for r in reasons:
                     if r["code"] == c.ReasonCode.VANISHED_SHARER.value or r["code"] in _TRACKER_HOLD_CODES:
                         r["message"] = (
@@ -1898,6 +2204,18 @@ class RunManager:
                         "tag": p.tag,
                         "group": p.group,
                         "kind": d.kind.value,
+                        **(
+                            {
+                                "forced": {
+                                    "force_id": forced.id,
+                                    "by": forced.requested_by,
+                                    "overridden": [[u.code.value, u.have, u.need] for u in d.unmet],
+                                }
+                            }
+                            if forced is not None
+                            else {}
+                        ),
+                        **({"approved_in_advance": approval} if approval is not None else {}),
                         # counted when a later scan confirms the removal (event removal_confirmed)
                         **(
                             {"unconfirmed_bytes": p.reclaimable_bytes}
@@ -1912,7 +2230,7 @@ class RunManager:
             if prev is not new:
                 cand.status = new.value
                 note = " (evaluated afresh)" if key in came_back else ""
-                if prev is CandidateStatus.APPROVED and new in (CandidateStatus.WAITING, CandidateStatus.KEPT):
+                if ordinary and new in (CandidateStatus.WAITING, CandidateStatus.KEPT):
                     note = " (approval revoked: no longer eligible)"
                     cand.decided_by = cand.decided_at = None
                 elif escalated:
@@ -1957,6 +2275,9 @@ class RunManager:
             new = lifecycle.status_when_not_superseded(prev, key in present)
             if key not in present and cand.absent_since is None and new in (CandidateStatus.DONE, CandidateStatus.GONE):
                 cand.absent_since = now
+            if cand.advance_approval is not None and new is CandidateStatus.NOT_SUPERSEDED:
+                withdraw(cand, cand.advance_approval, ApprovalCause.NO_LONGER_CANDIDATE, None)
+            cand.unmet = cand.force_blockers = []
             if new is not prev or key in came_back:
                 cand.status = new.value
                 cand.last_run_id = run.id

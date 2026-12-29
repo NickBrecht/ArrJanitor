@@ -203,6 +203,7 @@ class FakeWorld:
     blocked_targets: set[str] = field(default_factory=set)
     arr_events: dict[int, list[c.ArrHistoryEvent]] = field(default_factory=dict)
     arr_library: dict[int, dict[c.MediaRef, c.LibraryItem]] = field(default_factory=dict)
+    arr_queue: dict[int, list[str]] = field(default_factory=dict)
     media_files: dict[int, list[c.MediaServerFile]] = field(default_factory=dict)
     media_fail: dict[int, IntegrationError] = field(default_factory=dict)
     seen_media_configs: list[c.MediaServerConfig] = field(default_factory=list)
@@ -214,6 +215,7 @@ class FakeWorld:
             cfg,
             events=self.arr_events.get(cfg.id, []),
             library=self.arr_library.get(cfg.id, {}),
+            queue=self.arr_queue.get(cfg.id, ()),
             fail_with=self.arr_fail.get(cfg.id),
         )
 

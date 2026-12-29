@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from arrjanitor import DISPLAY_VERSION
+from arrjanitor.services import daily
 
 from ..deps import Principal, admin_exists, get_db, require_auth
 from ..schemas import HealthOut, SystemStatusOut
@@ -34,4 +35,5 @@ def system_status(
         db_revision=request.app.state.db_revision,
         python_version=platform.python_version(),
         setup_required=not admin_exists(db),
+        timezone=daily.timezone_name(),
     )
