@@ -127,8 +127,8 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
   Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the
   tests and a container smoke test on GitHub.
 - **Container:** CI builds the image for amd64 and arm64 and publishes it to ghcr.io when a release is tagged. An amd64
-  image of the previous candidate, 2.0.0-rc.4, also passed the end-to-end suite inside the image, and upgrade and
-  recovery tests from earlier release candidates. The **arm64 image is built but has not been run** on arm64 hardware.
+  image of 2.0.0-rc.6 also passed the end-to-end suite inside the image, and upgrade and recovery tests from
+  2.0.0-rc.1, rc.4 and rc.5. The **arm64 image is built but has not been run** on arm64 hardware.
 - **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2 and Plex. It ran 2.0.0-rc.4 in
   manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand. What is new since
   then (unregistered torrents, approving in advance, forced removal) is tested against mock servers only.
