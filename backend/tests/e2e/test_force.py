@@ -8,6 +8,8 @@ preview and before the removal; the owner confirmed something else then.
 from __future__ import annotations
 
 import contextlib
+import os
+import random
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -26,6 +28,7 @@ from .safety import (
     TRACKER_B,
     TRACKER_C,
     UNREGISTERED,
+    Watch,
     age,
     announce,
     base,
@@ -1021,3 +1024,141 @@ def test_decision_codes_do_not_change_through_a_preview(ready, mocks_mod):
         preview(s, r["original"], **item)
     s.scan()
     assert {h: (c["status"], codes(c), c["delete_data"]) for h, c in s.candidates().items()} == before
+
+
+# ----------------------------------------------------------------------------------- the hit-and-run warning, W4
+
+UNTIL = {"unregistered_min_scans": 3, "unregistered_min_hours": 48}
+
+
+@pytest.mark.parametrize("seeded", [False, True], ids=["owes seed time", "seeded enough"])
+@pytest.mark.parametrize("state", ["healthy", "outage", "small tracker", "client restarted"])
+@pytest.mark.parametrize("said", ["nothing", "once", "for days"])
+@pytest.mark.parametrize("grabbed", [True, False], ids=["replaced", "not from an arr"])
+def test_hit_and_run_matrix(ready, mocks_mod, grabbed, said, state, seeded):
+    """The warning is only left out when nothing is owed, or when a healthy tracker has said for the whole waiting time
+    that it deleted the torrent."""
+    w = base(mocks_mod, protector=False)
+    h = unseeded(w, "Birch Harbor") if grabbed else lone(w, "stranger", status="Announce OK", company_size=0)
+    t = w.torrent("deluge", h)
+    t.trackers = announce(LONE)
+    t.ratio, t.seeding_time_s = 0.1, int((30 if seeded else 5) * 86400)
+    company(w, LONE, n=4 if state == "small tracker" else 60)
+    s, r = ready(w)
+    turn_on(s, {}, **UNTIL)
+    s.scan()
+    if said != "nothing":
+        tracker(s, h, "Error: Torrent not found")
+        for _ in range(3 if said == "for days" else 1):
+            s.scan()
+        if said == "for days":
+            age(s, 50 * HOUR)
+            s.scan()
+    if state == "outage":
+        for n in range(20):
+            tracker(s, r[f"company-{LONE}-{n}"], "Error: Connection timed out")
+    elif state == "client restarted":
+        for x in list(s.mocks.world.clients["deluge"].torrents):
+            tracker(s, x.hash, "")
+    s.scan()
+    c = s.candidates().get(h)
+    if c is None or c["status"] == "not_superseded":
+        assert not grabbed or said != "nothing"
+        return
+    (item,) = preview(s, h)["items"]
+    certain = said == "for days" and state == "healthy"
+    assert item["hit_and_run"] is (not seeded and not certain), (item, c["reasons"])
+    if certain and not (grabbed and seeded):  # a replaced one that is ready anyway goes as such (SPEC 5.7 U9)
+        assert item["kind"] == "unregistered", item
+
+
+def test_a_warning_that_appears_after_the_preview_refuses(ready, mocks_mod):
+    """Shown without the warning, because the tracker had deleted it for days. Then the tracker lists it again."""
+    w = base(mocks_mod, protector=False)
+    h = unseeded(w, "Birch Harbor")
+    w.torrent("deluge", h).trackers = announce(LONE)
+    company(w, LONE, n=60)
+    s, _ = ready(w)
+    turn_on(s, {}, **UNTIL)
+    s.scan()
+    tracker(s, h, UNREGISTERED)
+    for _ in range(3):
+        s.scan()
+    age(s, 50 * HOUR)
+    s.scan()
+    p = preview(s, h)
+    assert p["items"][0]["hit_and_run"] is False, p
+    tracker(s, h, "Announce OK")
+    out = confirm(s, p["token"])
+    assert out["status"] == "refused" and removes(s) == [], out
+
+
+# ----------------------------------------------------------------------- random changes between preview and removal
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("AJ_FORCE_SEEDS", "8"))))
+def test_random_changes_never_lead_to_a_wrong_deletion(ready, mocks_mod, seed):
+    """Two clients, several torrents, any of the changes above before or during the run. ``Watch`` judges the rest."""
+    rnd = random.Random(seed)  # noqa: S311 - a repeatable order
+    w = waiting(mocks_mod, protector=rnd.random() < 0.3)
+    others = [unseeded(w, f"Film {k}") for k in range(3)]
+    far = unseeded(w, "Far Film", client="qbittorrent")
+    w.add_torrent("qbittorrent", "Open.Dataset.90.tar", trackers=announce(TRACKER_C))
+    w.plex_sync_from_arr("radarr")
+    s, r = ready(w, cross_seeds_use_hardlinks=False)
+    watch = Watch(s)
+    hashes = [r["original"], *rnd.sample([*others, far], rnd.randint(0, 3))]
+    p = preview(s, *hashes, **rnd.choice([{}, {}, {"delete_data": False}]))
+    assert p["token"], p
+    watch.granted = {i["hash"]: i["delete_data"] for i in p["items"]}
+
+    def cross_seed() -> None:
+        with world(s) as live:
+            h = rnd.choice([x for x in hashes if x != far])
+            if live.clients["deluge"].torrent(h):
+                where, path = rnd.choice([("deluge", None), ("deluge", "/downloads/links"), ("qbittorrent", "/data/x")])
+                live.add_cross_seed(where, h, source_client="deluge", tracker_host=TRACKER_B, save_path=path)
+
+    def change() -> None:
+        for f in rnd.sample([cross_seed, cross_seed, *CHANGES], rnd.randint(1, 2)):
+            f() if f is cross_seed else f(s, r)
+
+    if rnd.random() < 0.5:
+        change()
+        got = s.api.post("/candidates/force", {"token": p["token"]}, expect={202, 409})
+        ends(s, got)
+    else:
+        with contextlib.suppress(AssertionError), after_listing(s, change):
+            ends(s, s.api.post("/candidates/force", {"token": p["token"]}, expect={202, 409}))
+    assert watch.wrong == [], watch.wrong
+    assert {h for h, _, _ in watch.removed} <= set(hashes)
+    watch.granted = {}  # nothing is left of the confirmation
+    s.settings(mode="manual")
+    s.scan(expect_status={"succeeded", "partial"})
+    s.scan(expect_status={"succeeded", "partial"})
+    assert watch.wrong == [], watch.wrong
+
+
+CHANGES = [used_again, queued_again, plex_lists_it, less_seeding, no_tracker, other_tracker, gone, excluded]
+
+
+def ends(s: Stack, got: dict[str, Any]) -> None:
+    while got.get("status") in ("queued", "running"):
+        got = s.api.get(f"/candidates/force/{got['id']}")
+
+
+def test_confirmed_while_the_daily_check_is_due(ready, mocks_mod):
+    """Approved in advance AND forced: whichever comes first, it goes once."""
+    w = waiting(mocks_mod)
+    s, r = ready(w)
+    in_advance(s, r["original"])
+    make_ready(s, r["original"])
+    s.scan()
+    watch = Watch(s)
+    watch.granted[r["original"]] = True
+    p = preview(s, r["original"])
+    s.wait_apply(s.api.post(f"/candidates/{cand(s, r['original'])['id']}/approve")["apply_run_id"])
+    if p["token"]:
+        ends(s, s.api.post("/candidates/force", {"token": p["token"]}, expect={202, 409}))
+    s.scan()
+    assert watch.wrong == [] and [h for h, _, _ in watch.removed] == [r["original"]]

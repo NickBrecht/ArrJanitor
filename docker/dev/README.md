@@ -42,6 +42,8 @@ python docker/dev/identity_test.py OLD_SRC     # (in backend/, with uv run) ever
                                                # same decisions, same calls and requests
 docker/dev/scale-compare.sh OLD NEW            # 3,700 torrents: scan time and Deluge calls per run, old against new
 AJ_E2E_REQUIRE_ALL=1 pytest -m e2e             # in backend/, release runs: no test may skip or be expected to fail
+                                               # with AJ_LONG_DAYS=42 AJ_LONG_SEEDS=1,2,3 (weeks of use) and
+                                               # AJ_FORCE_SEEDS=60 (random changes under a forced removal)
 AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/dev/scale_measure.py TOKEN [--clean-cross-seeds]
 docker/dev/rootless-docker.sh stop             # stop the daemon (containers stop with it)
 ```

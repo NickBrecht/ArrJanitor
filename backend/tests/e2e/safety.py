@@ -7,15 +7,12 @@ Every test asserts on ``removes(s)``: what the client was told to do, hash and d
 from __future__ import annotations
 
 import importlib
-import os
 import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any
-
-import pytest
 
 from .harness import Stack, remove_calls
 
@@ -254,12 +251,6 @@ def approve(s: Stack, h: str, body: dict[str, Any] | None = None, **kw: Any) -> 
 # ------------------------------------------------------------------- rc.6: approving in advance, forced removal
 
 
-def open_defect(reason: str) -> pytest.MarkDecorator:
-    """A test that describes a defect found and not fixed yet. It must fail (strict), so that the mark goes with the
-    fix. AJ_E2E_REQUIRE_ALL=1 (release runs) ignores the mark."""
-    return pytest.mark.xfail(os.environ.get("AJ_E2E_REQUIRE_ALL") != "1", reason=reason, strict=True)
-
-
 def set_torrent(s: Stack, h: str, client: str = "deluge", **fields: Any) -> None:
     """Change what the client reports about one torrent (``seeding_time_s``, ``ratio``, ``files``, ...)."""
     with world(s) as w:
@@ -317,3 +308,48 @@ def force(s: Stack, *hashes: str, **item: Any) -> dict[str, Any]:
     p = preview(s, *hashes, **item)
     assert p["token"] and p["refused"] is None and not any(i["blockers"] for i in p["items"]), p
     return confirm(s, p["token"])
+
+
+class Watch:
+    """Judges every removal at the moment the client is asked for it, from the mocks' own state and independent of what
+    the server says. ``wrong`` collects violations; ``granted`` is what the owner allows now: hash -> may delete it."""
+
+    def __init__(self, s: Stack):
+        self.s, self.wrong, self.granted, self.removed = s, [], {}, []
+        self._record = s.mocks.hub.record_call
+        s.mocks.hub.record_call = self._call
+
+    def _call(self, name: str, method: str, params: Any) -> None:
+        before = len(self.s.calls(name))
+        self._record(name, method, params)
+        if len(self.s.calls(name)) > before and name in self.s.world.clients:
+            calls = remove_calls(self.s, name)
+            done = [h for h, _, n in self.removed if n == name]
+            for h, data in calls[len(done) :]:
+                self.removed.append((h, data, name))
+                self._judge(name, h, data)
+
+    def _judge(self, client: str, h: str, data: bool) -> None:
+        live = self.s.mocks.world
+        allowed = self.granted.pop(h, None)
+        if allowed is None:
+            self.wrong.append(f"{h}: removed without a valid approval")
+        elif data and not allowed:
+            self.wrong.append(f"{h}: data deleted, only the torrent was approved")
+        if live.clients[client].torrent(h) is None:
+            self.wrong.append(f"{h}: removed twice")
+            return
+        for arr in live.instances.values():
+            if any((q.download_id or "").lower() == h for q in arr.queue):
+                self.wrong.append(f"{h}: it is in the queue of an arr")
+            for m in arr.movies:
+                last = [x for x in arr.history if x.movie_id == m.id and x.event_type == "downloadFolderImported"]
+                if last and (max(last, key=lambda x: x.date).download_id or "").lower() == h:
+                    self.wrong.append(f"{h}: the library uses it ({m.title})")
+        if data:
+            mine = live.clients[client].torrent(h)
+            files = {(f.path.rsplit("/", 1)[-1], f.size) for f in mine.files}
+            for c in live.clients.values():
+                for t in c.torrents:
+                    if t.hash != h and files & {(f.path.rsplit("/", 1)[-1], f.size) for f in t.files}:
+                        self.wrong.append(f"{h}: data deleted that {t.name} ({t.hash}) uses")
