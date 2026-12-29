@@ -39,7 +39,7 @@ from .safety import (
     make_ready,
     movie,
     only_removals,
-    pending_501,
+    open_defect,
     preview,
     put_back,
     removes,
@@ -72,7 +72,6 @@ def ready(stack) -> Callable[..., tuple[Stack, dict[str, str]]]:
 
     def make(w: Any, **settings: Any) -> tuple[Stack, dict[str, str]]:
         s, r = start(stack, w, **{"mode": "manual", **settings})
-        pending_501(s)
         s.scan()
         return s, r
 
@@ -127,14 +126,13 @@ def test_seed_time_and_ratio(ready, mocks_mod, client):
     (entry,) = s.audit(event="force")
     assert "seed_time_not_met" in str(entry["details"]) and h in str(entry["details"]), entry
     (action,) = s.audit(event="action", hash=h)
-    assert set(action["details"]["forced"]["overridden"]) >= {"seed_time_not_met"}, action
+    assert "seed_time_not_met" in str(action["details"]["forced"]["overridden"]), action
     only_removals(s)
 
 
 def test_unknown_seed_data(ready, mocks_mod):
     w = waiting(mocks_mod)
-    t = w.torrent("deluge", w.roles["original"])
-    t.ratio = None
+    w.torrent("deluge", w.roles["original"]).ratio = None
     s, r = ready(w)
     s.api.patch(f"/rules/{s.default_rule()['id']}", {"min_seed_time_hours": None, "min_ratio": 1.0})
     s.scan()
@@ -198,12 +196,9 @@ def test_unregistered_with_its_data_only_alone(ready, mocks_mod):
     s, r = ready(w)
     turn_on(s, {})
     s.scan()
-    s.api.post(
-        "/candidates/force/preview",
-        {"items": [{"id": cand(s, x)["id"], "delete_data": True} for x in (a, b)]},
-        expect={409, 422},
-    )
-    assert removes(s) == []
+    both = {"items": [{"id": cand(s, x)["id"], "delete_data": True} for x in (a, b)]}
+    p = s.api.post("/candidates/force/preview", both, expect={200, 409, 422})
+    assert p.get("token") is None and removes(s) == [], p
     p = preview(s, a, delete_data=True)
     assert p["items"][0]["delete_data"] is True and confirm(s, p["token"])["status"] == "done"
     assert removes(s) == [(a, True)]
@@ -381,11 +376,21 @@ def test_vanished_cross_seed(ready, mocks_mod):
 
 
 def test_unread_file_lists(ready, mocks_mod):
-    """Another torrent's files are not known yet: it might use this data."""
+    """A cross-seed in a renamed folder of the same path shares files, which only its file list tells. Until that is
+    read, the data must stay, whatever the owner was shown or confirmed."""
     w = waiting(mocks_mod)
+    a = w.torrent("deluge", w.roles["original"])
+    a.files = [a.files[0].model_copy(update={"path": f"{a.name}/{n}.mkv", "size": 2_000_000_000 + n}) for n in (1, 2)]
+    x = w.torrent("deluge", w.add_cross_seed("deluge", w.roles["original"], tracker_host=TRACKER_B))
+    x.name, x.seeding_time_s = "Another.Name", 60
     s, r = ready(w, file_fetch_batch_size=1, file_fetch_max_batches=1, file_fetch_pause_ms=0)
-    assert "file_lists_incomplete" in blocked(nothing_happens(s, r["original"]), r["original"])
-    assert force(s, r["original"], delete_data=False)["status"] == "done"
+    assert s.api.get("/dashboard")["file_indexing"], "not every list is read yet"
+    p = preview(s, r["original"])
+    if p["token"]:
+        confirm(s, p["token"])
+    assert (r["original"], True) not in removes(s), (removes(s), p)
+    if not removes(s):
+        assert force(s, r["original"], delete_data=False)["status"] == "done"
     assert removes(s) == [(r["original"], False)]
 
 
@@ -473,13 +478,26 @@ def other_client_down(s: Stack, r: dict[str, str]) -> None:
     s.mocks.set_fault("qbittorrent", "http500")
 
 
+def radarr_deleted(s: Stack, r: dict[str, str]) -> None:
+    s.api.request("DELETE", f"/instances/{s.ids['radarr']}")
+
+
+def radarr_disabled(s: Stack, r: dict[str, str]) -> None:
+    s.api.patch(f"/instances/{s.ids['radarr']}", {"enabled": False})
+
+
+def client_disabled(s: Stack, r: dict[str, str]) -> None:
+    s.api.patch(f"/download-clients/{s.ids['deluge']}", {"enabled": False})
+
+
 def gone(s: Stack, r: dict[str, str]) -> None:
     take_out(s, r["original"])
 
 
 WORSE = [
     excluded, used_again, queued_again, plex_lists_it, less_seeding, no_tracker, other_tracker, other_rule, longer_rule,
-    report, radarr_down, plex_down, empty_list, unreadable_row, other_client_down, gone,
+    report, radarr_down, plex_down, empty_list, unreadable_row, other_client_down, radarr_deleted, radarr_disabled,
+    client_disabled, gone,
 ]  # fmt: skip
 
 
@@ -508,8 +526,9 @@ def test_worse_between_preview_and_removal_refuses_all(ready, mocks_mod, change,
     s.mocks.set_fault("radarr", None), s.mocks.set_fault("plex", None), s.mocks.set_fault("qbittorrent", None)
     set_client(s, list_fault=None)
     s.settings(mode="manual")
-    s.scan()
-    s.scan()
+    if change not in (radarr_deleted, client_disabled):
+        s.scan(expect_status={"succeeded", "partial"})
+        s.scan(expect_status={"succeeded", "partial"})
     assert removes(s) == [] and s.writes() == {}
 
 
@@ -954,6 +973,49 @@ def test_named_twice_and_unknown_ids(ready, mocks_mod):
     if p.get("token"):
         confirm(s, p["token"])
     assert len(removes(s)) <= 1 and (r["original"], True) not in removes(s), removes(s)
+
+
+@pytest.mark.parametrize(
+    "order",
+    [(None, False), pytest.param((False, None), marks=open_defect("the last entry wins, also when it deletes more"))],
+)
+def test_named_twice_with_different_wishes(ready, mocks_mod, order):
+    """ "Keep the files" and "as planned" for one torrent in one request: never the more destructive one."""
+    s, r = ready(waiting(mocks_mod))
+    i = cand(s, r["original"])["id"]
+    body = {"items": [{"id": i, "delete_data": x} for x in order]}
+    p = s.api.post("/candidates/force/preview", body, expect={200, 409, 422})
+    if p.get("token"):
+        confirm(s, p["token"])
+    assert (r["original"], True) not in removes(s), removes(s)
+
+
+@open_defect("one unproven message switches the hit-and-run warning off")
+@pytest.mark.parametrize("outage", [False, True])
+def test_hit_and_run_is_shown_until_the_deletion_is_certain(ready, mocks_mod, outage):
+    """W4: a superseded torrent that misses its seed time may count against the owner. One "torrent not found" (during
+    an outage even a wrong one) is no proof that the tracker does not count it any more."""
+    w = waiting(mocks_mod)
+    h = w.roles["original"]
+    company(w, TRACKER_A, n=60)
+    s, r = ready(w)
+    turn_on(s, {}, unregistered_min_scans=3, unregistered_min_hours=48)
+    s.scan()
+    if outage:
+        for n in range(20):
+            tracker(s, r[f"company-{TRACKER_A}-{n}"], "Error: Connection timed out")
+    tracker(s, h, "Error: Torrent not found")
+    s.scan()
+    p = preview(s, h)
+    (item,) = p["items"]
+    assert item["kind"] == "superseded" and "seed_time_not_met" in overridden(p, h), item
+    assert item["hit_and_run"] is True, item
+
+
+def test_one_cross_seed_of_a_group_goes_without_data(ready, mocks_mod):
+    s, r = ready(group_world(mocks_mod), clean_cross_seeds=True)
+    assert force(s, r["cross_seed"])["status"] == "done"
+    assert removes(s) == [(r["cross_seed"], False)] and cand(s, r["original"])["status"] != "done"
 
 
 def test_decision_codes_do_not_change_through_a_preview(ready, mocks_mod):

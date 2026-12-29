@@ -104,11 +104,11 @@ for (t,) in c.execute("select name from sqlite_master where type=\"table\" and n
     rows = sorted(repr(r) for r in c.execute(f"select * from \"{t}\""))
     h.update(t.encode()); h.update("\n".join(rows).encode())
 print(c.execute("select version_num from alembic_version").fetchone()[0], h.hexdigest()[:16])'; }
-# Per-table digests for comparing two upgrades of the same seed (updated_at holds the migration time: left out).
+# Per-table digests for comparing two upgrades of the same seed (updated_at and job_state.last_due_at hold the time of the start: left out).
 digest_tables() { py "$1" "import hashlib, sqlite3
 c = sqlite3.connect('file:/config/arrjanitor.db?mode=ro', uri=True)
 for (t,) in c.execute(\"select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name\"):
-    cols = [r[1] for r in c.execute(f'pragma table_info(\"{t}\")') if r[1] != 'updated_at']
+    cols = [r[1] for r in c.execute(f'pragma table_info(\"{t}\")') if r[1] not in ('updated_at', 'last_due_at')]
     rows = sorted(repr(r) for r in c.execute('select ' + ','.join(f'\"{k}\"' for k in cols) + f' from \"{t}\"'))
     print(t, len(rows), hashlib.sha256('\n'.join(rows).encode()).hexdigest()[:12])"; }
 files() { docker run --rm --entrypoint sh -v "$1:/config" "$NEW" -c 'cd /config && find . -type f ! -path "./logs/*" | sort | tr "\n" " "'; }

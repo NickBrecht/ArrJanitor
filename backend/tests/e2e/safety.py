@@ -254,13 +254,10 @@ def approve(s: Stack, h: str, body: dict[str, Any] | None = None, **kw: Any) -> 
 # ------------------------------------------------------------------- rc.6: approving in advance, forced removal
 
 
-def pending_501(s: Stack) -> None:
-    """Skip while the rc.6 endpoints answer 501 (remove when they are in). AJ_E2E_REQUIRE_ALL=1 makes it a failure."""
-    r = s.api.http.post("/candidates/force/preview", json={"items": [{"id": 1}]}, headers={"X-Api-Key": s.api.api_key})
-    if r.status_code == 501:
-        if os.environ.get("AJ_E2E_REQUIRE_ALL") == "1":
-            pytest.fail("rc.6 is not implemented")
-        pytest.skip("approving in advance and forced removal answer 501")
+def open_defect(reason: str) -> pytest.MarkDecorator:
+    """A test that describes a defect found and not fixed yet. It must fail (strict), so that the mark goes with the
+    fix. AJ_E2E_REQUIRE_ALL=1 (release runs) ignores the mark."""
+    return pytest.mark.xfail(os.environ.get("AJ_E2E_REQUIRE_ALL") != "1", reason=reason, strict=True)
 
 
 def set_torrent(s: Stack, h: str, client: str = "deluge", **fields: Any) -> None:

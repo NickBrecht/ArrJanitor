@@ -6,7 +6,7 @@ from __future__ import annotations
 import contextlib
 import os
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +90,9 @@ def clock(tmp_path: Path) -> Clock:
 
 @pytest.fixture
 def clocked_env(clock: Clock) -> dict[str, str]:
-    """``backend_env`` for a server whose clock the test moves; the scheduler task (daily check) runs."""
+    """``backend_env`` for a server whose clock the test moves; the scheduler task (daily check) runs. It starts at noon
+    of the next day (UTC), whatever time it is here: the next daily check is 16 hours away."""
+    clock.set((datetime.now(UTC) + timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0))
     return {**clock.env(), "ARRJANITOR_SCHEDULER": "true", "TZ": "UTC"}
 
 

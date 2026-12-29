@@ -33,7 +33,6 @@ from .safety import (
     make_ready,
     movie,
     offline_db,
-    pending_501,
     put_back,
     removes,
     scenario,
@@ -60,7 +59,10 @@ def adv(stack) -> Callable[..., tuple[Stack, dict[str, str]]]:
 
     def make(w: Any, **settings: Any) -> tuple[Stack, dict[str, str]]:
         s, r = start(stack, w, **{"mode": "manual", "scan_interval_minutes": 10080, **settings})
-        pending_501(s)
+        # an installation in use: times of the check that are over already count as handled from now on (V3), without
+        # waiting for the scheduler's first look a minute after the start
+        s.settings(daily_check_time="23:59")
+        s.settings(daily_check_time=settings.get("daily_check_time", "04:00"))
         s.scan()
         return s, r
 
@@ -113,19 +115,18 @@ def to_next(s: Stack, clock: Clock) -> datetime:
 @clocked
 def test_only_what_was_approved_and_is_ready(adv, mocks_mod, clock):
     w, (a, b, c) = films(mocks_mod, 3)
-    s, r = adv(w)
+    s, r = adv(w, scan_interval_minutes=60)
     in_advance(s, a, b)
     x = cand(s, a)
     assert x["status"] == "waiting" and x["advance_approval"]["delete_data"] is True, x
     make_ready(s, a, c)
-    s.scan()
     s.scan(dry_run=True)
+    s.scan()
     assert cand(s, a)["status"] == "approved" and "awaits_daily_check" in codes(cand(s, a)), cand(s, a)
     assert datetime.fromisoformat(cand(s, a)["advance_approval"]["expected_removal_at"]) == next_at(s)
     assert (daily(s)["approved_ready"], daily(s)["approved_waiting"]) == (1, 1)
-    s.settings(scan_interval_minutes=5)
-    clock.forward(2 * HOUR if next_at(s) - clock.now() > 3 * HOUR else 5 * MIN)
-    no_check(s)  # includes the scheduled scan after the start
+    clock.forward(2 * HOUR)
+    no_check(s)
     assert "scheduled" in {x["trigger"] for x in s.api.page("/runs")} and removes(s) == []
 
     to_next(s, clock)
@@ -308,6 +309,24 @@ def test_missed_days_run_once_after_the_start(adv, mocks_mod, clock):
     assert removes(s) == [(a, True)] and run["status"] == "succeeded"
     no_check(s, 1)
     assert next_at(s) == due + 4 * DAY
+
+
+@clocked
+def test_approved_in_the_first_minute_after_the_first_start(stack, mocks_mod, clock):
+    """V3: the FIRST START stores the current time. Then the app is off for the night: the check of that night was
+    missed and is made up for."""
+    w, (a,) = films(mocks_mod)
+    s, _ = start(stack, w, mode="manual", scan_interval_minutes=10080)
+    s.scan()
+    in_advance(s, a)
+    make_ready(s, a)
+    due = next_at(s)
+    s.backend.stop()
+    clock.set(due + 5 * HOUR)
+    s.backend.start()
+    clock.forward(2 * MIN)
+    wait_check(s, 1)
+    assert removes(s) == [(a, True)]
 
 
 @clocked
@@ -576,9 +595,9 @@ def test_withdrawn_more_destructive(withdraw, mocks_mod, clock, how):
     else:
         s, _ = withdraw(w, h)
         assert cand(s, h)["advance_approval"]["delete_data"] is False
-        take_out(s, x)
+        take_out(s, x)  # approved without data; the plan is to delete it once the day of waiting is over
         s.scan()
-        assert cand(s, h)["advance_approval"] is not None, "a vanished sharer only makes it wait"
+        assert cand(s, h)["advance_approval"] is not None, "the sharer may come back"
         shift_back(s, "vanished_torrent", "vanished_at", 25 * HOUR)
         s.scan()
     withdrawn(s, h, "more_destructive")
@@ -706,9 +725,14 @@ def test_a_later_date_does_not_end_it(withdraw, mocks_mod, clock, how, was_ready
     """Also for one that was ready already (status approved): it waits again and keeps its approval."""
     w = base(mocks_mod, protector=False)
     h = unseeded(w, "Birch Harbor")
-    x = w.add_cross_seed("deluge", h, tracker_host=TRACKER_B) if how == "sharer vanished" else None
     s, _ = withdraw(w, h)
     before = approval(s, h)
+    assert before["delete_data"] is True
+    if how == "sharer vanished":  # it came and went after the approval
+        with world(s) as live:
+            x = live.add_cross_seed("deluge", h, tracker_host=TRACKER_B)
+        s.scan()
+        approval(s, h)
     if was_ready:
         make_ready(s, h)
         s.scan()
@@ -734,7 +758,14 @@ def test_a_later_date_does_not_end_it(withdraw, mocks_mod, clock, how, was_ready
 
 
 @clocked
-@pytest.mark.parametrize("how", ["client restart", "share hold", "announce running"])
+@pytest.mark.parametrize(
+    "how",
+    [
+        "client restart",
+        "share hold",
+        "announce running",
+    ],
+)
 def test_a_later_date_does_not_end_it_unregistered(withdraw, mocks_mod, clock, how):
     w = base(mocks_mod, protector=False)
     h = lone(w, "dead", company_size=60)
@@ -767,11 +798,10 @@ def test_automatic_mode_for_what_needs_an_approval(adv, mocks_mod, clock):
     s.scan()
     assert removes(s) == [(r["original"], True)]
     in_advance(s, h)
-    clock.forward(2 * HOUR if next_at(s) - clock.now() > 3 * HOUR else 61 * MIN)
+    clock.forward(2 * HOUR)
     s.scan()
-    if not checks(s):
-        assert cand(s, h)["status"] == "approved" and len(removes(s)) == 1
-        to_next(s, clock)
+    assert cand(s, h)["status"] == "approved" and len(removes(s)) == 1 and checks(s) == []
+    to_next(s, clock)
     wait_check(s, 1)
     assert removes(s) == [(r["original"], True), (h, False)] and cand(s, other)["status"] == "pending_approval"
 
@@ -827,8 +857,9 @@ def test_restart_keeps_approvals_and_removes_nothing(adv, mocks_mod, clock):
     make_ready(s, a)
     s.scan()
 
-    def approvals() -> list[dict[str, Any]]:  # the date moves with the clock, because these torrents do not seed on
-        return [{**cand(s, h)["advance_approval"], "ready_at": 0, "expected_removal_at": 0} for h in (a, b)]
+    def approvals() -> dict[str, Any]:
+        keep = ("approved_by", "approved_at", "action", "delete_data", "ready_at_when_approved", "expected_removal_at")
+        return {h: {k: cand(s, h)["advance_approval"][k] for k in keep} for h in (a, b)}
 
     before = approvals()
     s.backend.stop()

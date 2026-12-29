@@ -1,5 +1,5 @@
 # CI for ArrJanitor v2 (GitHub Actions). Every job's steps were run locally before the first push.
-# - every push / PR: backend lint + tests, e2e tests in 6 shards, OpenAPI drift check, frontend lint + tests + build,
+# - every push / PR: backend lint + tests, e2e tests in 12 shards, OpenAPI drift check, frontend lint + tests + build,
 #   packaging lint (shellcheck, hadolint, Unraid template + ca_profile.xml check, version files agree), multi-arch image build
 #   WITHOUT push.
 # - tags v*: the same, the tag must equal the version in the files (docker/dev/release-check.sh), the amd64+arm64
@@ -57,15 +57,15 @@ jobs:
         run: uv run pytest -q -m "not e2e"
 
   # Real server process against mock services. A run that removes something waits as long as it does for a user (lists
-  # the clients again after 5 or 30 s, confirms removals), so the suite takes about 40 minutes in one go. The shards
-  # split it; tests/e2e/test_shards.py checks that every test is in exactly one of them.
+  # the clients again after 5 or 30 s, confirms removals), and the daily check is really waited for, so the suite takes
+  # about 100 minutes in one go. The shards split it; tests/e2e/test_shards.py checks that every test is in exactly one.
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     defaults:
       run:
         working-directory: backend
