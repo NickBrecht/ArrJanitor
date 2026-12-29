@@ -32,7 +32,7 @@ from arrjanitor.services.configs import ordered_rules
 from arrjanitor.services.runner import RunInProgressError, RunManager
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found
+from ..errors import ApiError, conflict, not_found, not_implemented
 from ..schemas import (
     AuditEvent,
     AuditOut,
@@ -53,6 +53,10 @@ from ..schemas import (
     ExclusionIn,
     ExclusionOut,
     FileIndexingOut,
+    ForceIn,
+    ForceOut,
+    ForcePreviewIn,
+    ForcePreviewOut,
     MessageMarkIn,
     MessageMarkOut,
     Page,
@@ -378,6 +382,8 @@ def _get_candidate(db: Session, candidate_id: int) -> models.Candidate:
 
 def _check_verb(cand: models.Candidate, verb: CandidateVerb, mode: Mode, delete_data: bool | None = None) -> None:
     """Raises ApiError 409 when the verb is not allowed. Changes nothing."""
+    if verb is CandidateVerb.CANCEL:
+        raise not_implemented("cancelling an approval")
     current = CandidateStatus(cand.status)
     unreg = cand.kind == CandidateKind.UNREGISTERED.value
     if verb is CandidateVerb.APPROVE and mode is not Mode.MANUAL and not (cand.requires_approval and mode is Mode.AUTO):
@@ -456,6 +462,8 @@ def _verb_endpoint(verb: CandidateVerb):  # noqa: ANN202
     def approve(
         candidate_id: int, request: Request, p: Auth, db: Db, body: CandidateApproveIn | None = None
     ) -> CandidateActionOut:
+        if body is not None and body.in_advance:
+            raise not_implemented("approving in advance")
         return act(candidate_id, request, p, db, body.delete_data if body is not None else None)
 
     def handler(candidate_id: int, request: Request, p: Auth, db: Db) -> CandidateActionOut:
@@ -507,6 +515,9 @@ def list_candidates(
     ] = None,
     sort: CandidateSort = CandidateSort.SUPERSEDED_AT,
     order: SortOrder = SortOrder.ASC,
+    advance: Annotated[
+        bool | None, Query(description="true: only candidates approved in advance (SPEC 6.7); false: only others")
+    ] = None,
     cross_seed: Annotated[
         bool | None, Query(description="true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed")
     ] = None,
@@ -525,6 +536,8 @@ def list_candidates(
         stmt = stmt.where(models.Candidate.rule_id == rule_id)
     if kind is not None:
         stmt = stmt.where(models.Candidate.kind == kind.value)
+    if advance:  # none exist before SPEC 6.7 is implemented
+        stmt = stmt.where(models.Candidate.id < 0)
     if cross_seed is not None:
         n_parents = func.json_array_length(models.Candidate.cross_seed_parents)
         stmt = stmt.where(n_parents > 0 if cross_seed else n_parents == 0)
@@ -556,6 +569,26 @@ def list_candidates(
     )
 
 
+@candidates.post("/force/preview", response_model=ForcePreviewOut, summary="What forcing the named candidates would do")
+def preview_force(body: ForcePreviewIn, _: Auth) -> ForcePreviewOut:
+    """SPEC 6.8. Changes nothing. Lists per torrent the rules that would be overridden, with real numbers, what happens
+    to the files, and who else is affected. 404 for an unknown id."""
+    raise not_implemented("forced removal")
+
+
+@candidates.post("/force", response_model=ForceOut, status_code=202, summary="Force exactly what a preview showed")
+def force_candidates(body: ForceIn, _: Auth) -> ForceOut:
+    """Starts a fresh scan and then removes the previewed torrents, and nothing else. 409 when the token is unknown,
+    used or expired, or in report mode; also when the situation is worse than previewed (``details.preview`` holds the
+    new preview). What only the fresh scan finds is reported by GET /candidates/force/{id} as "refused"."""
+    raise not_implemented("forced removal")
+
+
+@candidates.get("/force/{force_id}", response_model=ForceOut, summary="Poll until done, refused or failed")
+def get_force(force_id: int, _: Auth) -> ForceOut:
+    raise not_implemented("forced removal")
+
+
 @candidates.get("/{candidate_id}", response_model=CandidateOut)
 def get_candidate(candidate_id: int, _: Auth, db: Db) -> CandidateOut:
     return candidate_out(_get_candidate(db, candidate_id), client_names(db))
@@ -563,6 +596,8 @@ def get_candidate(candidate_id: int, _: Auth, db: Db) -> CandidateOut:
 
 @candidates.post("/bulk", response_model=CandidateBulkOut)
 def bulk_candidates(body: CandidateBulkIn, request: Request, p: Auth, db: Db) -> CandidateBulkOut:
+    if body.in_advance:
+        raise not_implemented("approving in advance")
     mode = Mode(get_settings(db)["mode"])
     updated: list[int] = []
     errors: list[BulkError] = []
@@ -608,6 +643,7 @@ for _verb in CandidateVerb:
             CandidateVerb.APPROVE: "Manual mode only (409 otherwise); starts an apply run",
             CandidateVerb.SKIP: "Do not act on this candidate until reset",
             CandidateVerb.EXCLUDE: "Creates a hash exclusion",
+            CandidateVerb.CANCEL: "Takes an approval back",
             CandidateVerb.RESET: "From skipped/approved/excluded back to waiting (removes a hash exclusion)",
         }[_verb],
     )

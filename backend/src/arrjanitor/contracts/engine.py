@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
 from .download_client import DownloadClientAdapter
@@ -80,6 +81,8 @@ MEDIA_SERVER_CHECK = "media_server_check"
 # SPEC 5.7: classify_message, classify_trackers and tracker_holds exist, and detect/evaluate/plan handle
 # ScanSnapshot.unregistered. The runner fails any run with ``clean_unregistered`` on while it is missing.
 UNREGISTERED_CHECK = "unregistered_check"
+# SPEC 6.8: plan_forced exists and evaluate() fills ``unmet`` and ``force_blockers``. Without it nothing can be forced.
+FORCED_REMOVAL = "forced_removal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +174,26 @@ class TorrentAssessment:
     unaccounted_files: int = 0  # SPEC 5.8: video files in the torrent that no recorded import accounts for
 
 
+class UnmetUnit(StrEnum):
+    SECONDS = "seconds"
+    RATIO = "ratio"
+    SCANS = "scans"
+
+
+@dataclass(frozen=True, slots=True)
+class UnmetRule:
+    """One waiting rule that is not met, with its real numbers (SPEC 6.8). Exactly the rules that a forced removal
+    overrides are listed; everything else that stops a torrent is in ``CandidateDecision.force_blockers``."""
+
+    # SEED_TIME_NOT_MET | RATIO_NOT_MET | SEED_DATA_UNKNOWN | GRACE_NOT_ELAPSED | UNREGISTERED_NOT_PERSISTENT |
+    # UNREGISTERED_TRACKER_HOLD
+    code: ReasonCode
+    unit: UnmetUnit | None  # None for a tracker hold
+    have: float | None  # None = unknown (SEED_DATA_UNKNOWN), or a tracker hold
+    need: float | None
+    until: datetime | None = None  # when time alone meets it, if that is known
+
+
 @dataclass(frozen=True, slots=True)
 class CandidateDecision:
     """Output of evaluate(): one per torrent that is superseded or unregistered (all others are KEEP in detect())."""
@@ -212,6 +235,9 @@ class CandidateDecision:
     # with unaccounted files whose action removes the torrent (SPEC 5.8)
     requires_approval: bool = False
     data_choice: DataChoice | None = None  # U7; None for kind SUPERSEDED
+    # SPEC 6.8, description only: they never change status, action or reasons. Filled for WAITING and KEEP.
+    unmet: tuple[UnmetRule, ...] = ()
+    force_blockers: tuple[Reason, ...] = ()  # why a forced removal is not possible; () = it is
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,6 +266,31 @@ class DeferredAction:
 class ActionPlan:
     actions: tuple[PlannedAction, ...]  # ordered: superseded_at asc, then key
     deferred: tuple[DeferredAction, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ForceOrder:
+    """One torrent the owner wants removed now (SPEC 6.8)."""
+
+    key: TorrentKey
+    # True: the torrent only, its data stays (also how a single member of a data group is removed alone).
+    # False: as the decision says; a decision that deletes data and has a ``data_group`` then needs an order for
+    # every member of the group
+    keep_data: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ForceRefusal:
+    key: TorrentKey
+    reasons: tuple[Reason, ...]  # non-empty
+
+
+@dataclass(frozen=True, slots=True)
+class ForcePlan:
+    """Output of plan_forced(). ``refused`` non-empty means that the request as a whole must not be executed."""
+
+    plan: ActionPlan  # only ordered torrents, never others; ``deferred`` is ()
+    refused: tuple[ForceRefusal, ...]  # sorted by key
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +328,17 @@ class EngineProtocol(Protocol):
         """REPORT: no actions, every ELIGIBLE deferred REPORT_MODE. MANUAL: only ELIGIBLE keys in
         ``approved``; the rest NOT_APPROVED. AUTO: every ELIGIBLE, except that a decision with
         ``requires_approval`` needs its key in ``approved`` as in MANUAL. Then cap at max_actions (CAP_REACHED)."""
+        ...
+
+    # SPEC 6.8 (capability FORCED_REMOVAL)
+    def plan_forced(
+        self, decisions: Sequence[CandidateDecision], orders: Sequence[ForceOrder], *, max_actions: int
+    ) -> ForcePlan:
+        """Plan exactly the ordered torrents from ordinary decisions. An order is refused when there is no decision
+        for its key, when the decision has ``force_blockers`` that apply to it (one that only protects data does not
+        apply with ``keep_data``), when the action is not a removal, or when it would delete data that a member of
+        its data group without an order still uses. All orders together count against ``max_actions``: too many are
+        all refused with CAP_REACHED. Data groups run as in plan() (same group id, cross-seeds first)."""
         ...
 
     def execute(
@@ -327,6 +389,10 @@ __all__ = [
     "DecisionStatus",
     "DeferredAction",
     "EngineProtocol",
+    "FORCED_REMOVAL",
+    "ForceOrder",
+    "ForcePlan",
+    "ForceRefusal",
     "MEDIA_SERVER_CHECK",
     "MediaAssessment",
     "MediaServerCheck",
@@ -339,5 +405,7 @@ __all__ = [
     "TrackerHold",
     "TrackerObservation",
     "UNREGISTERED_CHECK",
+    "UnmetRule",
+    "UnmetUnit",
     "UnregisteredAssessment",
 ]

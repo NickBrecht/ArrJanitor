@@ -12,6 +12,88 @@
         "title": "ActionStatus",
         "type": "string"
       },
+      "AdvanceApprovalOut": {
+        "additionalProperties": false,
+        "description": "SPEC 6.7: approved before it was ready. Only the daily check removes it.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RuleAction"
+          },
+          "approved_at": {
+            "format": "date-time",
+            "title": "Approved At",
+            "type": "string"
+          },
+          "approved_by": {
+            "title": "Approved By",
+            "type": "string"
+          },
+          "delete_data": {
+            "title": "Delete Data",
+            "type": "boolean"
+          },
+          "expected_removal_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Removal At"
+          },
+          "ready_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready At"
+          },
+          "ready_at_when_approved": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready At When Approved"
+          },
+          "unaccounted_files": {
+            "title": "Unaccounted Files",
+            "type": "integer"
+          },
+          "waits_for": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SharedMemberOut"
+            },
+            "title": "Waits For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "approved_by",
+          "approved_at",
+          "action",
+          "delete_data",
+          "unaccounted_files",
+          "ready_at_when_approved",
+          "ready_at",
+          "expected_removal_at"
+        ],
+        "title": "AdvanceApprovalOut",
+        "type": "object"
+      },
       "ApiKeyOut": {
         "additionalProperties": false,
         "properties": {
@@ -24,6 +106,49 @@
           "api_key"
         ],
         "title": "ApiKeyOut",
+        "type": "object"
+      },
+      "ApprovalInfoOut": {
+        "additionalProperties": false,
+        "description": "What the owner can do now, and why not (SPEC 6.7). For every candidate, whatever its status.",
+        "properties": {
+          "can_approve_in_advance": {
+            "title": "Can Approve In Advance",
+            "type": "boolean"
+          },
+          "can_approve_now": {
+            "title": "Can Approve Now",
+            "type": "boolean"
+          },
+          "can_force": {
+            "title": "Can Force",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ready_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready At"
+          }
+        },
+        "required": [
+          "can_approve_now",
+          "can_approve_in_advance",
+          "ready_at",
+          "message",
+          "can_force"
+        ],
+        "title": "ApprovalInfoOut",
         "type": "object"
       },
       "ApprovalRevokedOut": {
@@ -48,6 +173,16 @@
                 "type": "null"
               }
             ]
+          },
+          "in_advance": {
+            "default": false,
+            "title": "In Advance",
+            "type": "boolean"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
           },
           "to_action": {
             "anyOf": [
@@ -87,6 +222,9 @@
           "group_aborted",
           "tracker_hold_started",
           "tracker_hold_ended",
+          "approval_withdrawn",
+          "daily_check",
+          "force",
           "removal_confirmed",
           "client_list_held",
           "client_list_accepted",
@@ -346,6 +484,13 @@
         "additionalProperties": false,
         "description": "For approve: how the updated ids would be handled now. Every item uses its default; the choice to delete the\ndata of one unregistered torrent is never part of a bulk request (SPEC 5.7 U8).",
         "properties": {
+          "in_advance": {
+            "$ref": "#/components/schemas/BulkBytes",
+            "default": {
+              "bytes": 0,
+              "count": 0
+            }
+          },
           "torrent_only": {
             "$ref": "#/components/schemas/BulkBytes"
           },
@@ -441,6 +586,11 @@
               }
             ],
             "title": "Delete Data"
+          },
+          "in_advance": {
+            "default": false,
+            "title": "In Advance",
+            "type": "boolean"
           }
         },
         "title": "CandidateApproveIn",
@@ -457,6 +607,11 @@
             "minItems": 1,
             "title": "Ids",
             "type": "array"
+          },
+          "in_advance": {
+            "default": false,
+            "title": "In Advance",
+            "type": "boolean"
           },
           "preview": {
             "default": false,
@@ -567,6 +722,26 @@
               }
             ],
             "title": "Action Tag"
+          },
+          "advance_approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceApprovalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalInfoOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approval_revoked": {
             "anyOf": [
@@ -903,6 +1078,14 @@
             "title": "Unaccounted Files",
             "type": "integer"
           },
+          "unmet": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UnmetRuleOut"
+            },
+            "title": "Unmet",
+            "type": "array"
+          },
           "unregistered": {
             "anyOf": [
               {
@@ -989,6 +1172,7 @@
           "approve",
           "skip",
           "exclude",
+          "cancel",
           "reset"
         ],
         "title": "CandidateVerb",
@@ -1496,6 +1680,91 @@
         "title": "CrossSeedPolicy",
         "type": "string"
       },
+      "DailyCheckOut": {
+        "additionalProperties": false,
+        "description": "SPEC 6.7.",
+        "properties": {
+          "approved_ready": {
+            "title": "Approved Ready",
+            "type": "integer"
+          },
+          "approved_waiting": {
+            "title": "Approved Waiting",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Result"
+          },
+          "last_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Id"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next At"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "time",
+          "timezone",
+          "next_at",
+          "approved_waiting",
+          "approved_ready",
+          "last_at",
+          "last_run_id",
+          "last_result"
+        ],
+        "title": "DailyCheckOut",
+        "type": "object"
+      },
       "DashboardListHoldOut": {
         "additionalProperties": false,
         "properties": {
@@ -1539,6 +1808,16 @@
             },
             "title": "Client List Holds",
             "type": "array"
+          },
+          "daily_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "evaluated_at": {
             "anyOf": [
@@ -1957,6 +2236,406 @@
         ],
         "title": "FileIndexingOut",
         "type": "object"
+      },
+      "ForceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ForceIn",
+        "type": "object"
+      },
+      "ForceItemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "delete_data": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Data"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "whole_group": {
+            "default": false,
+            "title": "Whole Group",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ForceItemIn",
+        "type": "object"
+      },
+      "ForceItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RuleAction"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonOut"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "bytes_freed": {
+            "title": "Bytes Freed",
+            "type": "integer"
+          },
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "integer"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "data_message": {
+            "title": "Data Message",
+            "type": "string"
+          },
+          "delete_data": {
+            "title": "Delete Data",
+            "type": "boolean"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "hit_and_run": {
+            "title": "Hit And Run",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CandidateKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_included": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SharedMemberOut"
+            },
+            "title": "Not Included",
+            "type": "array"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/UnmetRuleOut"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "boolean"
+          },
+          "rule_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Name"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "tracker_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Host"
+          },
+          "unaccounted_files": {
+            "title": "Unaccounted Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "client_id",
+          "client_name",
+          "hash",
+          "name",
+          "kind",
+          "tracker_host",
+          "rule_name",
+          "requested",
+          "group",
+          "action",
+          "delete_data",
+          "size_bytes",
+          "bytes_freed",
+          "data_message",
+          "overrides",
+          "blockers",
+          "hit_and_run",
+          "unaccounted_files"
+        ],
+        "title": "ForceItemOut",
+        "type": "object"
+      },
+      "ForceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForcePreviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "results": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ForceResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ForceStatus"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "requested_by",
+          "requested_at",
+          "run_id",
+          "message"
+        ],
+        "title": "ForceOut",
+        "type": "object"
+      },
+      "ForcePreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ForceItemIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ForcePreviewIn",
+        "type": "object"
+      },
+      "ForcePreviewOut": {
+        "additionalProperties": false,
+        "description": "What forcing would do, from the last evaluated scan. Nothing is changed by asking.",
+        "properties": {
+          "evaluated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ForceItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "torrent_only": {
+            "$ref": "#/components/schemas/BulkBytes"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "with_data": {
+            "$ref": "#/components/schemas/BulkBytes"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "evaluated_at",
+          "items",
+          "torrent_only",
+          "with_data",
+          "warnings"
+        ],
+        "title": "ForcePreviewOut",
+        "type": "object"
+      },
+      "ForceResultOut": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes_freed": {
+            "title": "Bytes Freed",
+            "type": "integer"
+          },
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ActionStatus"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "name",
+          "result",
+          "error",
+          "bytes_freed"
+        ],
+        "title": "ForceResultOut",
+        "type": "object"
+      },
+      "ForceStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "refused",
+          "failed"
+        ],
+        "title": "ForceStatus",
+        "type": "string"
       },
       "HealthOut": {
         "additionalProperties": false,
@@ -3119,6 +3798,7 @@
           "not_approved",
           "report_mode",
           "group_incomplete",
+          "awaits_daily_check",
           "file_lists_incomplete"
         ],
         "title": "ReasonCode",
@@ -3677,6 +4357,11 @@
             "title": "Actions Planned",
             "type": "integer"
           },
+          "approvals_withdrawn": {
+            "default": 0,
+            "title": "Approvals Withdrawn",
+            "type": "integer"
+          },
           "arr_grabbed": {
             "default": 0,
             "title": "Arr Grabbed",
@@ -3707,6 +4392,11 @@
             "title": "Evaluated",
             "type": "boolean"
           },
+          "forced": {
+            "default": 0,
+            "title": "Forced",
+            "type": "integer"
+          },
           "groups": {
             "default": [],
             "items": {
@@ -3728,6 +4418,11 @@
           "removals_unconfirmed": {
             "default": 0,
             "title": "Removals Unconfirmed",
+            "type": "integer"
+          },
+          "removed_in_advance": {
+            "default": 0,
+            "title": "Removed In Advance",
             "type": "integer"
           },
           "superseded": {
@@ -3781,7 +4476,9 @@
         "enum": [
           "scheduled",
           "manual",
-          "apply"
+          "apply",
+          "daily_check",
+          "force"
         ],
         "title": "RunTrigger",
         "type": "string"
@@ -3841,6 +4538,16 @@
           "cross_seeds_use_hardlinks": {
             "title": "Cross Seeds Use Hardlinks",
             "type": "boolean"
+          },
+          "daily_check_enabled": {
+            "default": true,
+            "title": "Daily Check Enabled",
+            "type": "boolean"
+          },
+          "daily_check_time": {
+            "default": "04:00",
+            "title": "Daily Check Time",
+            "type": "string"
           },
           "file_fetch_batch_size": {
             "title": "File Fetch Batch Size",
@@ -3946,6 +4653,29 @@
               }
             ],
             "title": "Cross Seeds Use Hardlinks"
+          },
+          "daily_check_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Check Enabled"
+          },
+          "daily_check_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Check Time"
           },
           "file_fetch_batch_size": {
             "anyOf": [
@@ -4106,6 +4836,58 @@
         "title": "SetupIn",
         "type": "object"
       },
+      "SharedMemberOut": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "candidate_id",
+          "client_id",
+          "client_name",
+          "hash",
+          "name",
+          "status"
+        ],
+        "title": "SharedMemberOut",
+        "type": "object"
+      },
       "SharedTorrentRef": {
         "additionalProperties": false,
         "properties": {
@@ -4257,6 +5039,11 @@
           "started_at": {
             "format": "date-time",
             "title": "Started At",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "UTC",
+            "title": "Timezone",
             "type": "string"
           },
           "version": {
@@ -4877,6 +5664,82 @@
         ],
         "title": "TrackerStatusOut",
         "type": "object"
+      },
+      "UnmetRuleOut": {
+        "additionalProperties": false,
+        "description": "A waiting rule that is not met, with real numbers (SPEC 6.8).",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ReasonCode"
+          },
+          "have": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Have"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnmetUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "code",
+          "unit",
+          "have",
+          "need",
+          "until",
+          "message"
+        ],
+        "title": "UnmetRuleOut",
+        "type": "object"
+      },
+      "UnmetUnit": {
+        "enum": [
+          "seconds",
+          "ratio",
+          "scans"
+        ],
+        "title": "UnmetUnit",
+        "type": "string"
       },
       "UnreadSharerOut": {
         "additionalProperties": false,
@@ -5828,6 +6691,24 @@
             }
           },
           {
+            "description": "true: only candidates approved in advance (SPEC 6.7); false: only others",
+            "in": "query",
+            "name": "advance",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: only candidates approved in advance (SPEC 6.7); false: only others",
+              "title": "Advance"
+            }
+          },
+          {
             "description": "true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed",
             "in": "query",
             "name": "cross_seed",
@@ -6033,6 +6914,282 @@
         ]
       }
     },
+    "/api/v1/candidates/force": {
+      "post": {
+        "description": "Starts a fresh scan and then removes the previewed torrents, and nothing else. 409 when the token is unknown,\nused or expired, or in report mode; also when the situation is worse than previewed (``details.preview`` holds the\nnew preview). What only the fresh scan finds is reported by GET /candidates/force/{id} as \"refused\".",
+        "operationId": "force_candidates_api_v1_candidates_force_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Force exactly what a preview showed",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
+    "/api/v1/candidates/force/preview": {
+      "post": {
+        "description": "SPEC 6.8. Changes nothing. Lists per torrent the rules that would be overridden, with real numbers, what happens\nto the files, and who else is affected. 404 for an unknown id.",
+        "operationId": "preview_force_api_v1_candidates_force_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForcePreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForcePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "What forcing the named candidates would do",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
+    "/api/v1/candidates/force/{force_id}": {
+      "get": {
+        "operationId": "get_force_api_v1_candidates_force__force_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "force_id",
+            "required": true,
+            "schema": {
+              "title": "Force Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Poll until done, refused or failed",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
     "/api/v1/candidates/{candidate_id}": {
       "get": {
         "operationId": "get_candidate_api_v1_candidates__candidate_id__get",
@@ -6229,6 +7386,98 @@
           }
         },
         "summary": "Manual mode only (409 otherwise); starts an apply run",
+        "tags": [
+          "candidates"
+        ]
+      }
+    },
+    "/api/v1/candidates/{candidate_id}/cancel": {
+      "post": {
+        "operationId": "cancel_candidate_api_v1_candidates__candidate_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "Takes an approval back",
         "tags": [
           "candidates"
         ]

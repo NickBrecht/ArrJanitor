@@ -195,6 +195,7 @@ def test_bulk_approve_with_preview(un) -> None:  # noqa: ANN001
     assert r["approve_totals"] == {
         "torrent_only": {"count": 2, "bytes": 1001 + 1002},
         "with_data": {"count": 0, "bytes": 0},
+        "in_advance": {"count": 0, "bytes": 0},
     }
     assert r["apply_run_id"] is None and {x["status"] for x in h.candidates()} == {"pending_approval"}
     r2 = h.post("/api/v1/candidates/bulk", body).json()

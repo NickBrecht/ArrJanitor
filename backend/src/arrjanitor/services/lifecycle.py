@@ -17,9 +17,16 @@ VERB_FROM: dict[V, frozenset[S]] = {
     V.APPROVE: frozenset({S.PENDING_APPROVAL, S.FAILED}),
     V.SKIP: frozenset({S.WAITING, S.ELIGIBLE, S.PENDING_APPROVAL, S.APPROVED, S.FAILED}),
     V.EXCLUDE: frozenset(set(S) - {S.DONE, S.GONE, S.EXCLUDED}),
+    V.CANCEL: frozenset({S.WAITING, S.APPROVED}),
     V.RESET: frozenset({S.SKIPPED, S.APPROVED, S.EXCLUDED}),
 }
-VERB_TO: dict[V, S] = {V.APPROVE: S.APPROVED, V.SKIP: S.SKIPPED, V.EXCLUDE: S.EXCLUDED, V.RESET: S.WAITING}
+VERB_TO: dict[V, S] = {
+    V.APPROVE: S.APPROVED,
+    V.SKIP: S.SKIPPED,
+    V.EXCLUDE: S.EXCLUDED,
+    V.CANCEL: S.WAITING,
+    V.RESET: S.WAITING,
+}
 
 
 def next_status(

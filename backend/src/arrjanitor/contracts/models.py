@@ -243,6 +243,8 @@ class ReasonCode(StrEnum):
     NOT_APPROVED = "not_approved"
     REPORT_MODE = "report_mode"
     GROUP_INCOMPLETE = "group_incomplete"  # SPEC 5.6 X10: a data group can only be planned as a whole
+    # SPEC 6.7: approved in advance and ready; only the daily check removes it
+    AWAITS_DAILY_CHECK = "awaits_daily_check"
     # runner (SPEC 4.4): a data-deleting action waits until every torrent's file list is known
     FILE_LISTS_INCOMPLETE = "file_lists_incomplete"
 

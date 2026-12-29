@@ -145,7 +145,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `clean_cross_seeds` (5.6), `clean_unregistered` / `unregistered_min_scans` / `unregistered_min_hours` (5.7), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
+| `settings` | key/value JSON runtime settings | keys: `mode`, `scheduler_enabled`, `scan_interval_minutes`, `max_actions_per_run`, `cross_seed_policy`, `session_ttl_hours`, `file_fetch_batch_size`, `file_fetch_pause_ms`, `file_fetch_max_batches` (4.4), `cross_seeds_use_hardlinks` (6.4), `clean_cross_seeds` (5.6), `clean_unregistered` / `unregistered_min_scans` / `unregistered_min_hours` (5.7), `daily_check_enabled` / `daily_check_time` (6.7), `api_key` (secret). Defaults in `api/schemas.py::SETTINGS_DEFAULTS` |
 | `admin_user` | the single admin | `username`, `password_hash` (`scrypt$n$r$p$salt$hash`) |
 | `auth_session` | UI sessions | `token_hash` (sha256 of cookie), `csrf_token`, `expires_at` |
 | `arr_instance` | Sonarr/Radarr instances | `name` unique, `kind`, `url`, `api_key` (secret), `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error` |
@@ -159,6 +159,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
+| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `attempts`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token_hash` unique, `requested_by`, `created_at`, `expires_at`, `status`, `orders` / `preview` / `results` JSON, `run_id`, `message`; 6.8). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -1045,14 +1046,15 @@ Candidate rows exist for every torrent that has ever been superseded. Each run m
 | approved | `kept` (approval revoked, audited) | `waiting` (revoked) | executed -> `done`/`failed`/`gone` (cap: stays `approved`) |
 | skipped, excluded, done | unchanged (sticky) | unchanged | unchanged |
 | gone, or done by a removal, and the torrent is listed again (rc.5) | as (new), see "Reappeared" | as (new) | as (new) |
-Additionally: no longer superseded -> `not_superseded` (except sticky); torrent absent from a client that was read
-successfully -> `gone` (except `done`). `failed` in manual mode needs a new approval. `pause`/`tag` actions run once:
-the candidate becomes `done` and is not acted on again unless `reset`. Approval scope (2.0.0-rc.1): an approval covers
-the action the candidate showed when approved, or a less destructive one (rank tag < pause < remove keep data < remove
-with data; `delete_data` false -> true always counts as more destructive). If a later evaluation makes the action more
-destructive (e.g. `cross_seeds_use_hardlinks` turned on, a sharer disappeared, the rule changed), the key is not passed
-to `plan` as approved, the candidate moves `approved -> pending_approval` (decided_by/at cleared, audited "approval
-revoked: the action is now ..."), and nothing runs until it is approved again
+Approved in advance (rc.6, 6.7): `waiting` stays `waiting` and keeps the approval; ELIGIBLE gives `approved`, removed by
+the daily check only. Additionally: no longer superseded -> `not_superseded` (except sticky); torrent absent from a
+client that was read successfully -> `gone` (except `done`). `failed` in manual mode needs a new approval. `pause`/`tag`
+actions run once: the candidate becomes `done` and is not acted on again unless `reset`. Approval scope (2.0.0-rc.1): an
+approval covers the action the candidate showed when approved, or a less destructive one (rank tag < pause < remove keep
+data < remove with data; `delete_data` false -> true always counts as more destructive). If a later evaluation makes the
+action more destructive (e.g. `cross_seeds_use_hardlinks` turned on, a sharer disappeared, the rule changed), the key is
+not passed to `plan` as approved, the candidate moves `approved -> pending_approval` (decided_by/at cleared, audited
+"approval revoked: the action is now ..."), and nothing runs until it is approved again
 (`services/lifecycle.py::approval_covers`). The candidate then carries `approval_revoked = {at, from_action, to_action}`
 (DB JSON, migration 0006; `CandidateOut.approval_revoked`, null otherwise), kept across runs until the next owner verb
 (approve/skip/exclude/reset) clears it. User verbs (API 8.3): approve (`pending_approval`, `failed`; in manual mode, and
@@ -1104,6 +1106,125 @@ evaluated run (`superseded`, `headline_reason`, reasons), with this run's outage
 at their last evaluated values during e.g. a Plex outage. Only torrents new to the snapshot take the partial run's
 view. `DashboardOut.evaluated_at` is the start of the last `succeeded` run ("as of" for these values).
 
+### 6.7 Approving in advance and the daily check (rc.6)
+Owner request: approve a candidate that is still waiting, and let a daily check remove it once it is ready.
+
+**V1 Approving.** `approve` with `in_advance: true` is allowed for a `waiting` candidate of either kind. The status
+stays `waiting`; `candidate.advance_approval` stores who, when, the action and `delete_data` shown (for kind
+`unregistered` including the owner's data choice), the number of unaccounted files (5.8) shown, and `ready_at` as shown.
+Without the flag approving a waiting candidate stays a 409, so an existing script cannot approve in advance by accident.
+For a candidate that is ready the flag changes nothing: approving acts at once, as before. Refused (409) with the
+reason:
+- in report mode (it never acts), and while the daily check is switched off (nothing would ever carry it out);
+- in automatic mode for a candidate that does not need approval: automatic mode removes it by itself when it is ready.
+  For one with `requires_approval` it works as in manual mode, because automatic mode would ask for that approval;
+- when waiting does not end by itself: `NO_TRACKER_HOST`, `UNREGISTERED_OTHER_TRACKERS`;
+- for kind `unregistered` while its tracker is unhealthy (5.7 U5b): the approval would be withdrawn at once.
+
+**V2 Only the daily check carries it out.** When the candidate becomes ELIGIBLE, any scan moves it to `approved` with
+the reason `AWAITS_DAILY_CHECK`, and it keeps `advance_approval`. Scheduled, manual and apply runs never pass it to
+`plan` as approved. The owner was promised a check at a known time, and a removal at any other time would surprise him;
+a scan adds nothing that the daily check does not do. To have it removed sooner he approves it again: it is ready then,
+so that is an ordinary approval, which clears `advance_approval` and acts at once.
+
+**V3 The daily check** is a run with trigger `daily_check` in the mode that is set: the full pipeline of section 7,
+fresh reads and "before acting" included, with the ordinary **and** the advance approvals passed to `plan`. It starts at
+`daily_check_time` (default 04:00: outside the hours skipped or repeated by daylight saving time in most zones, and
+after the usual nightly jobs) in the time zone of the `TZ` variable (UTC if unknown), if `daily_check_enabled` (default
+on) and at least one advance approval is outstanding. Without one, no run is started and nothing is read, so the default
+is safe.
+- *Once per day.* `job_state.last_due_at` holds the last due time that was handled. A check is due when the latest due
+  time at or before now is later than that. So a check missed because the app was off runs once, 60 s after the start at
+  the earliest, however many days were missed. The first start of rc.6 stores the current time and runs nothing.
+- *Daylight saving time.* Due times are computed per local date. A time that does not exist on that date moves by the
+  length of the gap (02:30 becomes 03:30); one that exists twice means the first. Never two checks for one date.
+- *Another run is going on:* it starts right after that one.
+- *Failed or partial* (a source could not be read): again after 30 minutes, at most 3 attempts per due time, then the
+  next day.
+- *Limit per run.* `max_actions_per_run` applies. **The rest is taken the next day, not in further runs of the same
+  night:** the limit is the owner's brake, and a chain of runs would remove it. `expected_removal_at` counts it:
+  approvals are taken in the order of `plan`, so with a limit of 10 the 11th ready one shows the day after.
+
+Audit: one `daily_check` entry per check that ran, `approval_withdrawn` per V4. `DashboardOut.daily_check` shows the
+next check, what is approved, and the last result.
+
+**V4 What the approval covers, and when it ends.** Every rule and check must pass in the daily check itself, on fresh
+data. The approval covers what the owner saw or less (6.6 `approval_covers`). Any evaluated run withdraws it as soon as
+it sees one of these, so that the owner learns it early; `approval_revoked` gets the cause, `in_advance: true` and a
+sentence, the summary says it, and the audit log has an `approval_withdrawn` entry:
+
+| Cause | When |
+|---|---|
+| `more_destructive` | the planned action is more destructive than approved |
+| `other_kind` | superseded became unregistered, or the other way round |
+| `no_longer_candidate` | the library uses it again (the replacing file changed), or its tracker lists it again |
+| `kept` | it is KEEP now: excluded by label, or the cross-seed policy `skip` |
+| `more_unaccounted_files` | more never-imported videos than were shown |
+| `tracker_unhealthy` | kind `unregistered`: a tracker of it is unhealthy (5.7 U5b) |
+| `returned` | it was gone from the client and came back (6.6) |
+
+It is **not** withdrawn when only the date moves: a rule was edited, the seeding clock or the unregistered streak
+started again, a share or burst hold (5.7 U5) or a vanished sharer (6.4c) makes it wait longer. `ready_at` next to
+`ready_at_when_approved` shows the change. This differs from an ordinary approval, which those two end: an ordinary one
+is for now, an approval in advance is for "when everything is fine".
+
+**V5 Taking it back.** The verb `cancel`, single and bulk, ends an approval in advance (the candidate stays `waiting`,
+or becomes `pending_approval` if it is ready) and an ordinary one that has not run yet (`pending_approval`). skip,
+exclude and reset end it, too. A change to report mode ends all of them, a change to automatic mode those of candidates
+that need no approval (6.6 mode change).
+
+**V6 Data groups** (5.6 X10). A group is removed as a whole, so every member must be ELIGIBLE and approved, in advance
+or not, or need no approval in automatic mode. `advance_approval.waits_for` lists the members that still need an
+approval. A group with at least one advance approval is removed by the daily check only.
+
+### 6.8 Forced removal (rc.6)
+Owner request: remove a candidate ahead of time. Only on the owner's explicit request for named torrents: there is no
+filter form, no setting and no schedule for it.
+
+**W1 What it overrides.** Exactly the rules in `CandidateDecision.unmet`: `SEED_TIME_NOT_MET`, `RATIO_NOT_MET`,
+`SEED_DATA_UNKNOWN`, `GRACE_NOT_ELAPSED`, `UNREGISTERED_NOT_PERSISTENT`, and `UNREGISTERED_TRACKER_HOLD` (share and
+burst: the holds the owner may release anyway). A forced removal is the approval at the same time.
+
+**W2 What it never overrides** (`force_blockers`): KEEP for any reason (excluded, cross-seed policy `skip`; reset
+first); a torrent that is not a candidate any more (the arrs use a file of it, it is in an arr queue, never imported,
+Plex lists it); `skipped` (reset first); `NO_TRACKER_HOST` (which rule would be broken is not known);
+`UNREGISTERED_TRACKER_UNHEALTHY` (what the tracker says cannot be believed, 5.7 U5b), `UNREGISTERED_OTHER_TRACKERS`,
+`UNREGISTERED_NOT_CONFIRMED`; a torrent that came back in this very scan (6.6); any failed or untrusted source; a rule
+action that is not a removal; the limit per run. Blockers that protect only data, `VANISHED_SHARER` and
+`FILE_LISTS_INCOMPLETE`, do not apply when the data is kept. Shared data is kept as in an ordinary removal (6.4, 6.4b).
+
+**W3 Evaluation does not change.** `evaluate` returns the same decisions as without this feature and only describes
+them: `unmet` with real numbers, `force_blockers`. `plan_forced` makes the plan from ordinary decisions, so the feature
+cannot influence what is removed when it is not used (frozen comparison with rc.5).
+
+**W4 Preview.** `POST /candidates/force/preview` answers from the last evaluated scan: per torrent the overridden rules
+with numbers, tracker and rule, what happens to the files and why, bytes, `hit_and_run` (superseded and seed time or
+ratio not met: the tracker still has the torrent and may count this against the owner), unaccounted files, and the
+group. It stores a `force_request` with a random token, valid 10 minutes, once. The token is null if anything blocks:
+one blocked torrent stops the whole request, and `refused` names it.
+
+**W5 Groups.** Forcing one member never forces the others silently. With `whole_group` every member is part of the
+preview, each with its own overrides, and a blocked member blocks the request. Without it only the named torrent is
+removed and, if others share its data, the data is kept; `not_included` lists them.
+
+**W6 Confirming.** `POST /candidates/force {token}` starts a run with trigger `force` (or queues it behind the current
+one). It does the full pipeline of section 7 with fresh reads and "before acting", but plans with `plan_forced` and acts
+on nothing else, not even on approved candidates. Before it executes, the fresh decisions are compared with the preview.
+The request is **refused as a whole** and nothing is removed if any torrent is worse than shown:
+- it is not a candidate any more, has a blocker, or its kind, tracker or rule changed;
+- the action is more destructive (6.6), or more bytes would be deleted;
+- a rule is overridden that was not shown, or more is missing from one that was;
+- its data group has other members, or there are more unaccounted files.
+
+Better is fine (it seeded on). A partial run refuses, too. The request then has status `refused` with a new preview and
+a new token, so the owner can confirm what is true now. `GET /candidates/force/{id}` is polled for the outcome.
+
+**W7 Modes.** Manual and automatic. In report mode preview and request are refused ("Report only never removes anything;
+change the mode first"): that promise is the reason the mode exists.
+
+**W8 Audit.** A `force` entry with who asked and, per torrent, what was overridden with the numbers of the fresh scan; a
+refusal gets one with the reason. The `action` entries carry `details.forced`.
+
 ## 7. Runs and scheduler
 
 A run (`services/runner.py`), executed in a single worker thread, at most one at a time (`409` otherwise; the run's
@@ -1138,11 +1259,12 @@ final commit and the release of the run slot happen together, so a run that read
    `RunStats.removals_unconfirmed` counts it, and the next successful scan settles it: absent -> confirmed, listed ->
    `failed`. Inside a data group each removal is confirmed before the next member runs; "still listed" or "not readable"
    fails the member and stops the group (5.6 X10), so data is never deleted under a cross-seed whose removal did not
-   work. The runner does this by wrapping the adapters; `execute` is unchanged. Scheduler: asyncio task started in the
-   app lifespan; when `scheduler_enabled`, a `scheduled` run starts every `scan_interval_minutes` measured from the
-   previous run's start; first run 60 s after startup. No scheduled run (and `next_run_at` null) until first-run setup
-   is done and at least one enabled instance and one enabled client exist. Settings changes take effect immediately
-   (`next_run_at` recomputed; null when `scheduler_enabled` is false or the process runs with
+   work. The runner does this by wrapping the adapters; `execute` is unchanged. The daily check (rc.6, 6.7 V3) and a
+   forced removal (6.8 W6) are runs like any other, with triggers `daily_check` and `force`. Scheduler: asyncio task
+   started in the app lifespan; when `scheduler_enabled`, a `scheduled` run starts every `scan_interval_minutes`
+   measured from the previous run's start; first run 60 s after startup. No scheduled run (and `next_run_at` null) until
+   first-run setup is done and at least one enabled instance and one enabled client exist. Settings changes take effect
+   immediately (`next_run_at` recomputed; null when `scheduler_enabled` is false or the process runs with
    `ARRJANITOR_SCHEDULER=false`). `POST /runs` = "scan now" (`manual`). Approvals start an `apply` run: the same
    pipeline in the mode that is set, so in automatic mode it also acts on what needs no approval.
 
@@ -1245,6 +1367,10 @@ and for scripts using the API key.
 | GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order&cross_seed&kind` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
 | GET `/candidates/{id}` | | `CandidateOut` | |
 | POST `/candidates/{id}/approve\|skip\|exclude\|reset` | | `CandidateActionOut` | 409 if verb not allowed from current status (6.6) or approve outside manual mode (with `requires_approval`: outside manual and automatic). approve: optional `CandidateApproveIn {delete_data}`, only for that kind |
+| POST `/candidates/{id}/cancel` | | `CandidateActionOut` | rc.6, 6.7 V5 |
+| POST `/candidates/force/preview` | `ForcePreviewIn {items}` | `ForcePreviewOut` | rc.6, 6.8 W4; changes nothing |
+| POST `/candidates/force` | `ForceIn {token}` | 202 `ForceOut` | rc.6, 6.8 W6; 409 for a token that is unknown, used or expired, in report mode, or if the situation is worse (`details.preview`) |
+| GET `/candidates/force/{id}` | | `ForceOut` | rc.6; poll until `done`, `refused` or `failed` |
 | POST `/candidates/bulk` | `CandidateBulkIn {ids, verb}` | `CandidateBulkOut` | per-id errors, one apply run |
 | GET `/audit?page&page_size&event(repeatable)&run_id&hash&since&until&include_dry_run` | | `Page[AuditOut]` | newest first |
 | GET `/dashboard` | | `DashboardOut` | reclaimable/ready/freed bytes, counts per status, last/next run, 10 recent actions, source health |
@@ -1369,6 +1495,10 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   "Before acting"), empty / dropped / growing list (4.6), a removal the client ignores, alone and inside a data group
   (7 step 6), a reappeared torrent with an old approval (6.6), a whole tracker turning unregistered (5.7 U5), every
   wording of 5.7 U2 with invented hosts, and an upgrade from rc.4 that makes nothing newly eligible.
+- rc.6: decisions identical to rc.5 while nothing is approved in advance or forced (frozen engine copy); every
+  withdrawal cause of 6.7 V4 and every case that only moves the date; the daily check across both DST changes, after
+  days off, with the limit reached and with a failed source; every blocker of 6.8 W2 and every "worse" of W6; report
+  mode never acts.
 - API: tests per endpoint (auth, CSRF, masking, validation, status codes), runner tests with fakes.
 - e2e: start mocks + backend (TestClient or uvicorn on 127.0.0.1), configure through the public API only,
   `POST /runs`, assert `/candidates`, approve, check mock `calls`.
@@ -1383,7 +1513,7 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   (`8484`), `ARRJANITOR_LOG_LEVEL` (`info`), `ARRJANITOR_STATIC_DIR` (default `<package>/web/static`),
   `ARRJANITOR_SECURE_COOKIES` (`false`), `ARRJANITOR_SCHEDULER` (`true`; `false` turns the background scheduler off,
   used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals + `localhost`; 8.6). Container entrypoint: `PUID` (99),
-  `PGID` (100), `UMASK` (022), `TZ` (affects log timestamps only).
+  `PGID` (100), `UMASK` (022), `TZ` (log timestamps and, from rc.6, the time of the daily check; 6.7 V3).
 - `/config` layout: `arrjanitor.db` (+ `-wal`, `-shm`), `backups/` (pre-migration copies), `logs/arrjanitor.log`
   (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup), `arrjanitor.db.lock` (server lock),
   `arrjanitor.db.migrating` (only while a migration runs or after one stopped), `arrjanitor.db.stale-marker-<UTC>`
@@ -1434,3 +1564,8 @@ Decided 2026-12-27; each is the protective choice unless noted.
 - **Q11** (rc.5) Upgrading makes nothing eligible that was not: the new setting is off, and the other changes only add
   reasons to wait. The one exception is intended: a `gone` torrent that is listed again gets a new evaluation, after a
   new grace period.
+- **Q12** (rc.6) Advance approvals are carried out by the daily check only, and what exceeds the limit per run waits for
+  the next day (6.7 V2, V3): predictable times and an unbroken brake over speed.
+- **Q13** (rc.6) A forced removal does not override an unhealthy tracker or a missing tracker (6.8 W2). In the first
+  case the message that makes the torrent a candidate cannot be believed, in the second the owner cannot be told which
+  rule he breaks.

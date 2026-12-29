@@ -13,6 +13,7 @@ from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
+from arrjanitor.contracts.engine import UnmetUnit
 from arrjanitor.contracts.models import (
     ActionStatus,
     ArrKind,
@@ -108,6 +109,7 @@ class SystemStatusOut(Model):
     db_revision: str | None
     python_version: str
     setup_required: bool
+    timezone: str = "UTC"  # IANA name from the TZ variable; the daily check runs by this clock
 
 
 class AuthStateOut(Model):
@@ -161,6 +163,9 @@ class SettingsOut(Model):
     clean_unregistered: bool = False
     unregistered_min_scans: int = 3  # consecutive successful scans that must all see it
     unregistered_min_hours: int = 48  # and the time since the first of them
+    # SPEC 6.7: once a day, remove what was approved in advance and is ready by then; idle without such approvals
+    daily_check_enabled: bool = True
+    daily_check_time: str = "04:00"  # HH:MM in the time zone of the app (SystemStatusOut.timezone)
     session_ttl_hours: int
     file_fetch_batch_size: int  # torrents per fetch_files call (1-100)
     file_fetch_pause_ms: int  # pause between calls
@@ -179,6 +184,8 @@ class SettingsPatch(Model):
     clean_unregistered: bool | None = None
     unregistered_min_scans: Annotated[int, Field(ge=2, le=100)] | None = None
     unregistered_min_hours: Annotated[int, Field(ge=1, le=720)] | None = None
+    daily_check_enabled: bool | None = None
+    daily_check_time: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")] | None = None
     session_ttl_hours: Annotated[int, Field(ge=1, le=8760)] | None = None
     file_fetch_batch_size: Annotated[int, Field(ge=1, le=100)] | None = None
     file_fetch_pause_ms: Annotated[int, Field(ge=0, le=10000)] | None = None
@@ -196,6 +203,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "clean_unregistered": False,  # SPEC 5.7 torrents the tracker removed, opt-in
     "unregistered_min_scans": 3,
     "unregistered_min_hours": 48,
+    "daily_check_enabled": True,
+    "daily_check_time": "04:00",
     "session_ttl_hours": 720,
     # file-list indexing (SPEC 4.4): sequential batches with a pause, budget per client per run
     "file_fetch_batch_size": 100,
@@ -478,6 +487,8 @@ class RunTrigger(StrEnum):
     SCHEDULED = "scheduled"
     MANUAL = "manual"
     APPLY = "apply"  # started by approving candidates in manual mode
+    DAILY_CHECK = "daily_check"  # SPEC 6.7: removes what was approved in advance
+    FORCE = "force"  # SPEC 6.8: the owner forced named torrents; acts on nothing else
 
 
 class RunStatus(StrEnum):
@@ -549,6 +560,9 @@ class RunStats(Model):
     groups: list[RunGroupOut] = []  # data groups this run executed or dry-ran (SPEC 5.6), in plan order
     groups_aborted: int = 0
     removals_unconfirmed: int = 0  # removed, but the client could not be read again to confirm it (SPEC 7 step 6)
+    removed_in_advance: int = 0  # actions_ok of candidates approved in advance (SPEC 6.7)
+    approvals_withdrawn: int = 0  # advance approvals this run withdrew
+    forced: int = 0  # actions_ok of a forced removal (SPEC 6.8)
     unregistered: int = 0  # candidates of kind "unregistered" in this run (SPEC 5.7; not part of ``superseded``)
     tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5
 
@@ -674,6 +688,21 @@ class MediaServerCheckOut(Model):
     matches: list[MediaServerMatchOut]
 
 
+class ApprovalCause(StrEnum):
+    """Why an approval was withdrawn (values of ApprovalRevokedOut.cause; tolerate unknown ones)."""
+
+    MORE_DESTRUCTIVE = "more_destructive"
+    OTHER_KIND = "other_kind"
+    VANISHED_SHARER = "vanished_sharer"
+    TRACKER_HOLD = "tracker_hold"
+    # only for approvals in advance (SPEC 6.7):
+    TRACKER_UNHEALTHY = "tracker_unhealthy"
+    NO_LONGER_CANDIDATE = "no_longer_candidate"  # not superseded any more, or its tracker lists it again
+    KEPT = "kept"  # an exclusion or the cross-seed policy keeps it now
+    MORE_UNACCOUNTED_FILES = "more_unaccounted_files"  # never-imported videos that were not shown before
+    RETURNED = "returned"  # it left the client and came back
+
+
 class ApprovalRevokedOut(Model):
     at: datetime  # when the run returned the approval to pending_approval
     from_action: RuleAction | None  # action the owner had approved
@@ -682,6 +711,8 @@ class ApprovalRevokedOut(Model):
     # "other_kind" (it was approved as superseded and is now unregistered, or the other way round) |
     # "tracker_hold" (its tracker has problems or reported too many torrents at once, SPEC 5.7 U5b)
     cause: str = "more_destructive"
+    in_advance: bool = False  # it was an approval in advance (SPEC 6.7)
+    message: str = ""  # one plain sentence, ready to show
 
 
 class DataGroupMemberOut(Model):
@@ -715,6 +746,15 @@ class SharedTorrentRef(Model):
     hash: str
 
 
+class SharedMemberOut(Model):
+    candidate_id: int | None
+    client_id: int
+    client_name: str
+    hash: str
+    name: str
+    status: CandidateStatus | None
+
+
 class UnregisteredOut(Model):
     """SPEC 5.7: what the tracker says about this candidate, and what may happen to its data."""
 
@@ -742,6 +782,42 @@ class VanishedSharerOut(Model):
 
 class NoteCode(StrEnum):
     SEEDING_CLOCK_RESET = "seeding_clock_reset"  # the client's seeding time looks restarted (SPEC 8.9)
+
+
+class AdvanceApprovalOut(Model):
+    """SPEC 6.7: approved before it was ready. Only the daily check removes it."""
+
+    approved_by: str
+    approved_at: datetime
+    action: RuleAction  # what was approved; the approval covers this or less
+    delete_data: bool
+    unaccounted_files: int  # as shown when it was approved
+    ready_at_when_approved: datetime | None  # compare with ``ready_at``: a rule edited since then moves the date
+    ready_at: datetime | None  # when every rule is met, as far as that is known; null: depends on ratio or a scan
+    # the daily check that will remove it, counting the limit per run; null when unknown or the check is off
+    expected_removal_at: datetime | None
+    waits_for: list[SharedMemberOut] = []  # members of its data group that still need an approval
+
+
+class ApprovalInfoOut(Model):
+    """What the owner can do now, and why not (SPEC 6.7). For every candidate, whatever its status."""
+
+    can_approve_now: bool  # approve acts at once
+    can_approve_in_advance: bool  # approve with ``in_advance: true``
+    ready_at: datetime | None  # when it can be approved the normal way, as far as that is known
+    message: str  # one plain sentence: why it cannot be approved now and what the owner can do; "" when it can
+    can_force: bool  # a forced removal is possible, at least without the data (SPEC 6.8)
+
+
+class UnmetRuleOut(Model):
+    """A waiting rule that is not met, with real numbers (SPEC 6.8)."""
+
+    code: ReasonCode
+    unit: UnmetUnit | None
+    have: float | None  # seconds, ratio or scans; null = unknown
+    need: float | None
+    until: datetime | None
+    message: str  # e.g. "seeded 5.7 of 7 days"
 
 
 class CandidateNoteOut(Model):
@@ -814,6 +890,11 @@ class CandidateOut(Model):
     # after an executed removal: true = the client no longer lists it, false = not confirmed yet, null = not removed
     # by ArrJanitor or removed before 2.0.0-rc.5
     removal_confirmed: bool | None = None
+    # SPEC 6.7. Set while status is "waiting" (approved, not ready yet) or "approved" (ready, removed by the next daily
+    # check); null otherwise
+    advance_approval: AdvanceApprovalOut | None = None
+    approval: ApprovalInfoOut | None = None  # null only for done and gone
+    unmet: list[UnmetRuleOut] = []  # SPEC 6.8: the rules it waits for
 
 
 class CandidateSort(StrEnum):
@@ -833,6 +914,8 @@ class CandidateVerb(StrEnum):
     APPROVE = "approve"  # allowed from pending_approval, failed
     SKIP = "skip"  # allowed from waiting, eligible, pending_approval, approved, failed
     EXCLUDE = "exclude"  # allowed from any non-terminal status; creates a hash exclusion
+    # takes an approval back: in advance -> stays waiting (or pending_approval when ready); approved -> pending_approval
+    CANCEL = "cancel"
     RESET = "reset"  # allowed from skipped, approved, excluded (deletes the hash exclusion) -> waiting until next run
 
 
@@ -841,6 +924,9 @@ class CandidateApproveIn(Model):
     Omitted = the default shown. ``delete_data: true`` is refused (409) when ``data_choice`` is keep_required."""
 
     delete_data: bool | None = None
+    # SPEC 6.7: required to approve a waiting candidate; without it that is refused (409) as before. Ignored for a
+    # candidate that is ready: approving that acts at once
+    in_advance: bool = False
 
 
 class CandidateActionOut(Model):
@@ -852,6 +938,7 @@ class CandidateBulkIn(Model):
     ids: Annotated[list[int], Field(min_length=1, max_length=500)]  # explicit ids only; there is no filter form
     verb: CandidateVerb
     preview: bool = False  # true: change nothing, only report what the verb would do
+    in_advance: bool = False  # approve only: as CandidateApproveIn; without it waiting ids are reported as errors
 
 
 class BulkError(Model):
@@ -871,6 +958,8 @@ class BulkApproveTotals(Model):
 
     torrent_only: BulkBytes  # removed, data stays on disk (also pause/tag); bytes = size of that data
     with_data: BulkBytes  # removed with data; bytes = reclaimable bytes (an upper bound)
+    # the part of both that is approved in advance and removed later by the daily check (SPEC 6.7)
+    in_advance: BulkBytes = BulkBytes(count=0, bytes=0)
 
 
 class CandidateBulkOut(Model):
@@ -882,6 +971,91 @@ class CandidateBulkOut(Model):
 
 
 # ------------------------------------------------------------------------------------------- audit
+
+
+# --------------------------------------------------------------------------- forced removal (SPEC 6.8)
+
+
+class ForceItemIn(Model):
+    id: int  # candidate id
+    # null: as planned. false: remove the torrent, keep its data. true: only for a single unregistered candidate whose
+    # data is kept by default (SPEC 5.7 U7), never together with other items
+    delete_data: bool | None = None
+    # true: remove the whole data group; every member is then listed in the preview. false: only this torrent, and if
+    # others share its data, the data is kept
+    whole_group: bool = False
+
+
+class ForcePreviewIn(Model):
+    items: Annotated[list[ForceItemIn], Field(min_length=1, max_length=100)]  # named torrents only, no filter form
+
+
+class ForceItemOut(Model):
+    candidate_id: int
+    client_id: int
+    client_name: str
+    hash: str
+    name: str
+    kind: CandidateKind
+    tracker_host: str | None
+    rule_name: str | None
+    requested: bool  # false: part of the group of a requested torrent (whole_group)
+    group: str | None  # torrents with the same value share data and are removed together
+    action: RuleAction
+    delete_data: bool
+    size_bytes: int
+    bytes_freed: int  # upper bound; 0 when the data is kept
+    data_message: str  # what happens to the files and why, one plain sentence
+    overrides: list[UnmetRuleOut]  # rules that are not met and are overridden; [] = it is ready anyway
+    blockers: list[ReasonOut]  # why it cannot be forced; any entry stops the whole request
+    hit_and_run: bool  # seed time or ratio is not met on a tracker that still has the torrent
+    unaccounted_files: int
+    # members of its data group that are not part of this request; with one or more, the data is kept
+    not_included: list[SharedMemberOut] = []
+
+
+class ForcePreviewOut(Model):
+    """What forcing would do, from the last evaluated scan. Nothing is changed by asking."""
+
+    token: str | None  # confirms exactly this preview, once, until ``expires_at``; null when it cannot be done
+    expires_at: datetime | None
+    evaluated_at: datetime | None  # start of the scan these numbers come from
+    items: list[ForceItemOut]
+    torrent_only: BulkBytes
+    with_data: BulkBytes
+    warnings: list[str]  # plain sentences to show above the confirm button (hit-and-run, permanent, group)
+    refused: str | None = None  # why the request as a whole cannot be done (report mode, over the limit, a blocker)
+
+
+class ForceIn(Model):
+    token: Annotated[str, StringConstraints(min_length=16, max_length=128)]
+
+
+class ForceStatus(StrEnum):
+    QUEUED = "queued"  # another run is still going on
+    RUNNING = "running"  # fresh scan, then the removal
+    DONE = "done"  # executed; see ``results``
+    REFUSED = "refused"  # nothing was removed; ``message`` says why and ``preview`` is the new situation
+    FAILED = "failed"  # the run failed; nothing was removed
+
+
+class ForceResultOut(Model):
+    candidate_id: int
+    name: str
+    result: ActionStatus
+    error: str | None
+    bytes_freed: int
+
+
+class ForceOut(Model):
+    id: int
+    status: ForceStatus
+    requested_by: str
+    requested_at: datetime
+    run_id: int | None
+    message: str  # plain sentence
+    results: list[ForceResultOut] = []
+    preview: ForcePreviewOut | None = None  # only for "refused": confirm this one instead
 
 
 # ------------------------------------------------------------------------- unregistered (SPEC 5.7)
@@ -952,6 +1126,11 @@ class AuditEvent(StrEnum):
     GROUP_ABORTED = "group_aborted"  # a data group stopped after a member failed; details {group, cause, members}
     TRACKER_HOLD_STARTED = "tracker_hold_started"  # SPEC 5.7 U5b; details {tracker_host, kind, held, counts}
     TRACKER_HOLD_ENDED = "tracker_hold_ended"  # same details, as of the scan that ended it
+    APPROVAL_WITHDRAWN = "approval_withdrawn"  # an approval in advance ended by itself; details {cause, ...}
+    DAILY_CHECK = "daily_check"  # SPEC 6.7: details {due_at, attempt, ready, removed, left}
+    # SPEC 6.8: details {force_id, items: [{hash, overridden}]}; result ok | failed (refused). The removal itself is an
+    # "action" entry with details.forced = {force_id, by, overridden}
+    FORCE = "force"
     REMOVAL_CONFIRMED = "removal_confirmed"  # a later scan settled an unconfirmed removal; result ok | failed
     CLIENT_LIST_HELD = "client_list_held"  # SPEC 4.6: a list was not trusted; details {reason, known, listed, missing}
     CLIENT_LIST_ACCEPTED = "client_list_accepted"  # the owner accepted the new count; same details
@@ -1005,6 +1184,20 @@ class FileIndexingOut(Model):
     total: int
 
 
+class DailyCheckOut(Model):
+    """SPEC 6.7."""
+
+    enabled: bool
+    time: str  # HH:MM
+    timezone: str
+    next_at: datetime | None  # null when switched off or the scheduler does not run
+    approved_waiting: int  # approved in advance, not ready yet
+    approved_ready: int  # approved in advance and ready: removed by the next check, up to the limit per run
+    last_at: datetime | None  # last check that had something to do
+    last_run_id: int | None
+    last_result: str | None  # one plain sentence
+
+
 class DashboardListHoldOut(Model):
     client_id: int
     client_name: str
@@ -1032,6 +1225,7 @@ class DashboardOut(Model):
     recent_actions: list[AuditOut]  # last 10 ACTION entries, newest first
     sources: SourceHealth
     file_indexing: list[FileIndexingOut] = []  # enabled clients not fully indexed; [] when all are
+    daily_check: DailyCheckOut | None = None  # SPEC 6.7
     client_list_holds: list[DashboardListHoldOut] = []  # SPEC 4.6: clients whose list is not trusted
     # the part of candidate_counts that is of kind "unregistered"; every status present
     unregistered_counts: dict[CandidateStatus, int] = {}
