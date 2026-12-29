@@ -223,7 +223,7 @@ function unmetOf(c: Candidate): UnmetRule[] {
   }
   const from = Date.parse(c.reappeared_at ?? c.superseded_at)
   const waited = (Date.now() - from) / 1000
-  if (waited < rule.grace_hours * 3600) out.push({ code: 'grace_not_elapsed', unit: 'seconds', have: waited, need: rule.grace_hours * 3600, until: new Date(from + rule.grace_hours * HOUR).toISOString(), message: `waited ${days(waited)} of ${days(rule.grace_hours * 3600)} days since it was replaced` })
+  if (waited < rule.grace_hours * 3600) out.push({ code: 'grace_not_elapsed', unit: 'seconds', have: waited, need: rule.grace_hours * 3600, until: new Date(from + rule.grace_hours * HOUR).toISOString(), message: `waited ${days(waited)} of ${days(rule.grace_hours * 3600)} days since it ${c.reappeared_at ? 'came back' : 'was replaced'}` })
   return out
 }
 const NEVER_ENDS: [string, string][] = [
@@ -282,11 +282,12 @@ function forcePreview(items: { id: number; delete_data?: boolean | null; whole_g
     })
     if (whole) for (const m of others) if (m.candidate_id !== null) add(m.candidate_id, false, keep, true)
   }
+  if (new Set(items.map((i) => i.id)).size !== items.length) throw invalid('items', 'every torrent may be named only once')
   for (const i of items) add(i.id, true, i.delete_data === false, !!i.whole_group)
   const xs = [...list.values()]
   const blocked = xs.filter((x) => x.blockers.length)
   const sum = (ys: ForceItem[], k: 'size_bytes' | 'bytes_freed') => ({ count: ys.length, bytes: ys.reduce((n, x) => n + x[k], 0) })
-  const refused = fx.settings.mode === 'report' ? 'Report only never removes anything; change the mode first.' : blocked.length ? `${blocked[0].name}${blocked.length > 1 ? ` and ${blocked.length - 1} more` : ''} cannot be removed ahead of time.` : null
+  const refused = xs.length > 50 ? `This is ${xs.length} torrents; at most 50 can be forced at once. Choose fewer.` : fx.settings.mode === 'report' ? 'Report only never removes anything; change the mode first.' : blocked.length ? `${blocked[0].name}${blocked.length > 1 ? ` and ${blocked.length - 1} more` : ''} cannot be removed ahead of time.` : null
   const hr = xs.filter((x) => x.hit_and_run)
   const p: ForcePreview = {
     max_items: 50, token: refused ? null : `mock-token-${nextId++}-${Date.now()}`, expires_at: refused ? null : new Date(Date.now() + (FORCE_DEMO === 'expire' ? 4000 : 600_000)).toISOString(), evaluated_at: fx.runs.find((x) => x.status === 'succeeded')?.started_at ?? null,

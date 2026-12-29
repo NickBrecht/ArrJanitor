@@ -409,7 +409,7 @@ export const HARDLINKS_WARNING = "Turn this on only if your cross-seed tool link
 export function humanizeMessage(msg: string): string {
   return msg
     .replace(/\baction: (pause|tag)\b/g, (_m, a: RuleAction) => `action: ${ACTION_LABEL[a]}`)
-    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (w) => (w in ACTION_LABEL ? ACTION_LABEL[w as RuleAction] : w in REASON_LABEL ? REASON_LABEL[w as ReasonCode].toLowerCase() : w))
+    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (w) => (w in ACTION_LABEL ? ACTION_LABEL[w as RuleAction] : w in REASON_LABEL ? REASON_LABEL[w as ReasonCode].toLowerCase() : w in STATUS_LABEL ? STATUS_LABEL[w as CandidateStatus].toLowerCase() : w in TRIGGER_LABEL ? TRIGGER_LABEL[w as RunTrigger] : w))
 }
 
 export const CLEAN_CROSS_SEEDS_LABEL = 'Clean up cross-seeds'

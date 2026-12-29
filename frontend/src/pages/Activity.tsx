@@ -183,7 +183,7 @@ function AuditView() {
                               </span>
                             </td>
                             <td className="primary-cell">
-                              <span style={{ overflowWrap: 'anywhere' }}>{a.message || '-'}</span>
+                              <span style={{ overflowWrap: 'anywhere' }}>{a.message ? humanizeMessage(a.message) : '-'}</span>
                               {(a.torrent_name || a.action) && (
                                 <span className="secondary small muted" style={{ display: 'block', overflowWrap: 'anywhere' }}>
                                   {a.action ? `${ACTION_LABEL[a.action]} · ` : ''}

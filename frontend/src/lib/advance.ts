@@ -1,13 +1,11 @@
 // Approving in advance, the daily check and forced removal (SPEC 6.7, 6.8): what the owner can do with a candidate
 // now, and the words for what happens later. The server decides (`approval`); the UI never derives it from the status.
-import type { Candidate, CandidateVerb, DailyCheck, ForceItem, ForcePreview, Mode } from '../api/types'
+import type { Candidate, CandidateVerb, DailyCheck, ForceItem, ForceItemIn, ForcePreview, Mode } from '../api/types'
 import { formatBytes, formatDayTime, plural } from './format'
 import { allowedVerbs } from './labels'
 
 export const APPROVE_LATER = 'Approve for later'
 export const CANCEL_APPROVAL = 'Cancel approval'
-/** SPEC 6.8: at most this many torrents in one forced removal. */
-export const FORCE_MAX = 50
 
 export interface Offers {
   /** approving removes it right away */
@@ -65,12 +63,32 @@ export function dueLines(d: DailyCheck): string[] {
   if (open > 0) out.push(`${open} approved in advance ${open === 1 ? 'is' : 'are'} not ready yet.`)
   return out
 }
+/** True when the browser shows another clock time than the server means by the time in the settings. */
+export function otherZone(at: string, zone: string, own?: string): boolean {
+  const clock = (timeZone?: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(at))
+  try {
+    return clock(zone) !== clock(own)
+  } catch {
+    return false // a zone the browser does not know
+  }
+}
+
 export function dailyCheckOff(d: DailyCheck): string | null {
   if (!d.enabled) return 'The daily check is off, so nothing can be approved in advance and nothing approved before is removed.'
   return null
 }
 
 // ---------- forced removal ----------
+/** The request without what blocks it. A blocked torrent the owner did not pick came with its group, so that group is
+ * no longer asked for as a whole (its files then stay). */
+export function withoutBlocked(items: ForceItemIn[], pv: ForcePreview): ForceItemIn[] {
+  const blocked = pv.items.filter((x) => x.blockers.length > 0)
+  const groups = new Set(blocked.filter((x) => !x.requested && x.group).map((x) => x.group))
+  return items
+    .filter((i) => !blocked.some((b) => b.candidate_id === i.id))
+    .map((i) => (groups.has(pv.items.find((x) => x.candidate_id === i.id)?.group ?? null) ? { ...i, whole_group: false } : i))
+}
+
 export const whatIsKept = (x: Pick<ForceItem, 'delete_data' | 'bytes_freed'>) => (x.delete_data ? `Files deleted, up to ${formatBytes(x.bytes_freed)}` : 'Files stay')
 
 /** What is worse in a new preview than in the one the owner confirmed; one line each, torrent first. */

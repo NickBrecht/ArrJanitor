@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Candidate, DailyCheck, ForceItem, ForcePreview, UnmetRule } from '../api/types'
-import { approvedText, dailyCheckOff, dueLines, offers, offersVerb, readyText, waitsFor, worseThan } from './advance'
+import { approvedText, dailyCheckOff, dueLines, offers, offersVerb, otherZone, readyText, waitsFor, withoutBlocked, worseThan } from './advance'
 import { pendingRevocation, revocationText } from './approvalScope'
 import { formatDayTime } from './format'
 import { EVENT_LABEL, REASON_LABEL, runSummary, TRIGGER_LABEL } from './labels'
@@ -64,6 +64,11 @@ describe('daily check', () => {
     expect(dueLines(d())).toEqual(['3 torrents will be removed then, if everything is still fine.', `1 more is ready and follows on the next days, the last about ${formatDayTime(at(40))}: one check removes at most 3.`, '2 approved in advance are not ready yet.'])
     expect(dueLines(d({ approved_ready: 0, due_next: 0, runs_next: 0 }))).toEqual(['Nothing is ready to be removed then.', '2 approved in advance are not ready yet.'])
   })
+  it('notices when browser and server have different clocks', () => {
+    expect(otherZone('2026-12-29T04:30:00Z', 'Europe/Berlin', 'America/Los_Angeles')).toBe(true)
+    expect(otherZone('2026-12-29T04:30:00Z', 'Europe/Berlin', 'Europe/Paris')).toBe(false)
+    expect(otherZone('2026-12-29T04:30:00Z', 'Not/AZone', 'UTC')).toBe(false)
+  })
   it('warns when it is off', () => {
     expect(dailyCheckOff(d({ enabled: false }))).toMatch(/nothing approved before is removed/)
     expect(dailyCheckOff(d())).toBeNull()
@@ -96,6 +101,18 @@ describe('what became worse since the owner confirmed', () => {
   it('keeps quiet about what got better', () => {
     expect(diff({ overrides: [rule('seed_time_not_met', 'seeded 6 of 7 days', { have: 6, need: 7 })] })).toEqual([])
     expect(diff({ overrides: [] })).toEqual([])
+  })
+})
+
+describe('going on without the blocked ones', () => {
+  const x = (id: number, over: Partial<ForceItem> = {}) => ({ candidate_id: id, requested: true, group: null, blockers: [], ...over }) as unknown as ForceItem
+  const b = [{ code: 'no_tracker_host' as const, message: '' }]
+  const pv = (...items: ForceItem[]) => ({ items }) as unknown as ForcePreview
+  it('drops the picked ones that are blocked', () => {
+    expect(withoutBlocked([{ id: 1, whole_group: false }, { id: 2, whole_group: false }], pv(x(1, { blockers: b }), x(2)))).toEqual([{ id: 2, whole_group: false }])
+  })
+  it('asks for one torrent only when a member of its group is blocked', () => {
+    expect(withoutBlocked([{ id: 1, whole_group: true }, { id: 3, whole_group: true }], pv(x(1, { group: 'g' }), x(9, { group: 'g', requested: false, blockers: b }), x(3, { group: 'h' })))).toEqual([{ id: 1, whole_group: false }, { id: 3, whole_group: true }])
   })
 })
 

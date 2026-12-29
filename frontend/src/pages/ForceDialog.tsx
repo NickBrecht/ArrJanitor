@@ -6,7 +6,7 @@ import { api } from '../api/endpoints'
 import type { Force, ForceItem, ForceItemIn, ForcePreview } from '../api/types'
 import { Modal } from '../components/Modal'
 import { Badge, Callout, ErrorState, Loading, Spinner } from '../components/ui'
-import { FORCE_MAX, whatIsKept, worseThan } from '../lib/advance'
+import { whatIsKept, withoutBlocked, worseThan } from '../lib/advance'
 import { formatBytes, formatDate, plural } from '../lib/format'
 import { resultLabel, resultTone } from '../lib/labels'
 import { useLatest } from '../lib/useApi'
@@ -15,8 +15,8 @@ type Target = { id: number; name: string }
 const POLL_MS = 1500
 
 export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; onClose: () => void; onDone: () => void }) {
-  const tooMany = targets.length > FORCE_MAX
-  const [items, setItems] = useState<ForceItemIn[]>(() => targets.map((t) => ({ id: t.id, whole_group: false })))
+  // The server refuses a torrent that is named twice.
+  const [items, setItems] = useState<ForceItemIn[]>(() => [...new Set(targets.map((t) => t.id))].map((id) => ({ id, whole_group: false })))
   const [pv, setPv] = useState<ForcePreview | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   /** set when the server came back with a worse situation than the owner confirmed */
@@ -46,10 +46,10 @@ export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; o
   const first = useRef(false)
   const loadRef = useLatest(load)
   useEffect(() => {
-    if (first.current || tooMany) return
+    if (first.current) return
     first.current = true
     loadRef.current(items)
-  }, [items, loadRef, tooMany])
+  }, [items, loadRef])
 
   const expiresAt = pv?.token ? pv.expires_at : null
   useEffect(() => {
@@ -60,7 +60,8 @@ export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; o
 
   const refuse = (message: string, next: ForcePreview | null) => {
     setForce(null)
-    setWorse({ message, lines: next && confirmed.current ? worseThan(confirmed.current, next) : [] })
+    const text = message.replace(/^Nothing was removed\. /, '')
+    setWorse({ message: text.charAt(0).toUpperCase() + text.slice(1), lines: next && confirmed.current ? worseThan(confirmed.current, next) : [] })
     if (next) show(next)
     else setExpired(true)
   }
@@ -102,8 +103,16 @@ export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; o
 
   const n = pv?.items.length ?? targets.length
   const blocked = pv?.items.filter((x) => x.blockers.length > 0) ?? []
-  const free = items.filter((i) => !blocked.some((b) => b.candidate_id === i.id))
+  const free = pv ? withoutBlocked(items, pv) : []
+  const tooMany = pv !== null && pv.items.length > pv.max_items
   const finished = force !== null && !running
+  const again = (
+    <p className="m0 mt">
+      <button type="button" className="btn sm" onClick={() => load(items)}>
+        Check again
+      </button>
+    </p>
+  )
   return (
     <Modal
       title={finished ? 'Removal finished' : running ? 'Removing…' : `Remove ${n === 1 ? 'this torrent' : `${n} torrents`} now?`}
@@ -130,16 +139,16 @@ export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; o
         )
       }
     >
-      {tooMany ? (
-        <Callout tone="warn" title={`At most ${FORCE_MAX} at once.`}>
-          You selected {targets.length}. Select fewer torrents, so that you can check each one.
-        </Callout>
-      ) : force ? (
+      {force ? (
         <ForceProgress f={force} running={running} />
       ) : error ? (
         <ErrorState error={error} title="Could not check this" onRetry={() => load(items)} />
       ) : !pv ? (
         <Loading label="Checking what would be skipped…" />
+      ) : tooMany ? (
+        <Callout tone="warn" title={`At most ${pv.max_items} at once.`}>
+          These are {pv.items.length}{pv.items.length > items.length && ', with the torrents that share files'}. Select fewer, so that you can check each one.
+        </Callout>
       ) : (
         <div className="stack force">
           {worse && (
@@ -155,21 +164,20 @@ export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; o
                   </ul>
                 </>
               )}
+              {expired && again}
               {pv.token && !expired && <p className="m0 mt">The list below is the situation now. Check it and confirm again, or cancel.</p>}
             </Callout>
           )}
-          {expired && (
+          {expired && !worse && (
             <Callout tone="warn" title="These numbers are too old.">
-              A check is valid for 10 minutes and for one confirmation.{' '}
-              <button type="button" className="btn sm" onClick={() => load(items)}>
-                Check again
-              </button>
+              A check is valid for 10 minutes and for one confirmation.
+              {again}
             </Callout>
           )}
           {pv.refused && (
             <Callout tone="danger" title="This cannot be done.">
               {pv.refused}
-              {blocked.length > 0 && blocked.length < pv.items.length && free.length > 0 && (
+              {blocked.length > 0 && free.length > 0 && (
                 <p className="m0 mt">
                   <button type="button" className="btn sm" onClick={() => load(free)}>
                     Go on without {blocked.length === 1 ? 'it' : `these ${blocked.length}`}
@@ -208,7 +216,7 @@ export function ForceDialog({ targets, onClose, onDone }: { targets: Target[]; o
                 </div>
               )}
               {pv.warnings.map((w) => (
-                <Callout key={w} tone="danger">
+                <Callout key={w} tone="warn">
                   {w}
                 </Callout>
               ))}
@@ -250,7 +258,7 @@ function Item({ x, onWhole }: { x: ForceItem; onWhole: () => void }) {
           </div>
         </div>
       )}
-      {x.overrides.length > 0 ? (
+      {x.blockers.length > 0 ? null : x.overrides.length > 0 ? (
         <>
           <div className="small">Skipped:</div>
           <ul className="skipped-rules">
@@ -260,11 +268,11 @@ function Item({ x, onWhole }: { x: ForceItem; onWhole: () => void }) {
           </ul>
         </>
       ) : (
-        x.blockers.length === 0 && <div className="small muted">No rule is skipped: it is ready anyway.</div>
+        <div className="small muted">No rule is skipped: it is ready anyway.</div>
       )}
-      {x.hit_and_run && (
+      {x.hit_and_run && x.blockers.length === 0 && (
         <div className="hit-run">
-          <strong>Hit and run:</strong> {x.tracker_host ?? 'the tracker'} still has this torrent and may count the early removal against you.
+          <strong>Hit and run:</strong> the seeding rule for {x.tracker_host ?? 'its tracker'} is not met, so the tracker may count this against you.
         </div>
       )}
       {x.unaccounted_files > 0 && (
@@ -280,7 +288,7 @@ function Item({ x, onWhole }: { x: ForceItem; onWhole: () => void }) {
       )}
       {x.not_included.length > 0 && (
         <div className="small group-choice">
-          {x.not_included.map((m) => m.name).join(', ')} {x.not_included.length === 1 ? 'uses' : 'use'} the same files and {x.not_included.length === 1 ? 'stays' : 'stay'}, so the files stay, too.{' '}
+          {plural(x.not_included.length, 'other torrent')} {x.not_included.length === 1 ? 'uses' : 'use'} the same files and {x.not_included.length === 1 ? 'stays' : 'stay'}, so the files stay, too: {x.not_included.map((m) => `${m.name} (${m.client_name})`).join(', ')}{' '}
           <button type="button" className="btn sm" onClick={onWhole}>
             Remove all {x.not_included.length + 1} together
           </button>

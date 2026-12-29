@@ -134,3 +134,10 @@ describe('fileSizesUnknownText', () => {
     expect(fileSizesUnknownText(0)).toBeNull()
   })
 })
+
+describe('humanizeMessage for the audit log', () => {
+  it('replaces status and trigger codes, and leaves names alone', () => {
+    expect(humanizeMessage('daily_check run started (mode manual)')).toBe('daily check run started (mode manual)')
+    expect(humanizeMessage('Some_Show.S01: pending_approval -> not_superseded')).toBe('Some_Show.S01: pending approval -> not superseded')
+  })
+})

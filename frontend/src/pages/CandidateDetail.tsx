@@ -148,7 +148,7 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
       <NeverImported c={c} />
       {revocation && (
         <Callout tone="warn">
-          <strong>{revocationText(revocation)}</strong> {revocation.cause !== 'more_destructive' ? 'Nothing runs until you approve again' : 'An approval covers only the action shown when you approved it. Nothing runs until you approve again'}
+          <strong>{revocationText(revocation)}</strong> {c.status === 'kept' || c.status === 'not_superseded' ? 'It is not removed' : revocation.cause !== 'more_destructive' ? 'Nothing runs until you approve again' : 'An approval covers only the action shown when you approved it. Nothing runs until you approve again'}
           {' '}(revoked {formatRelative(revocation.at)}).
         </Callout>
       )}

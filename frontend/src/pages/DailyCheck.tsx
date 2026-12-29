@@ -6,7 +6,7 @@ import type { DailyCheck, Settings } from '../api/types'
 import { CheckField, TextField } from '../components/fields'
 import { Callout, Panel, Spinner } from '../components/ui'
 import { useApp, useFeedback } from '../lib/ctx'
-import { dailyCheckOff, dueLines } from '../lib/advance'
+import { dailyCheckOff, dueLines, otherZone } from '../lib/advance'
 import { formatDate, formatRelative } from '../lib/format'
 import { Link } from '../lib/router'
 
@@ -20,6 +20,7 @@ export function DailyCheckStatus({ d, link = true }: { d: DailyCheck; link?: boo
         {d.next_at ? (
           <>
             Next: <strong>{formatDate(d.next_at)}</strong> <span className="muted">({formatRelative(d.next_at)})</span>
+            {otherZone(d.next_at, d.timezone) && <div className="muted small">That is your time. On the server it is {d.time} ({d.timezone}).</div>}
           </>
         ) : (
           'No next check: scheduled work is switched off on this server.'
