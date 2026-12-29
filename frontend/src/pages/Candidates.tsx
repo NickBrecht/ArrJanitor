@@ -7,7 +7,7 @@ import { RunProgress } from '../components/RunProgress'
 import { Badge, Callout, CrossSeedBadge, UnregisteredBadge, Empty, PageHead, Pager, Panel, PlexHelpLinks, QueryView, Spinner } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, statusLabel, STATUS_TONE, VERB_LABEL, allowedVerbs, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP, fileSizesUnknownText } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, ALL_STATUSES, MODE_LABEL, statusHelp, statusLabel, STATUS_TONE, VERB_LABEL, candidateHeadline, runSummary, staleNote, MAY_NOT_FREE_HELP, fileSizesUnknownText } from '../lib/labels'
 import { pendingRevocation, revocationShort, revocationText } from '../lib/approvalScope'
 import { showMayNotFree } from '../lib/dataNotes'
 import { useSearchParam } from '../lib/ctx'
@@ -16,12 +16,18 @@ import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { CandidateDetail } from './CandidateDetail'
 import { filesPlan, NO_SEEDING_RULES, persistence, unaccountedText } from '../lib/unregistered'
+import { APPROVE_LATER, CANCEL_APPROVAL, offers, offersVerb } from '../lib/advance'
+import { MoreMenu } from '../components/MoreMenu'
+import { WaitInfo } from '../components/WaitInfo'
+import { DailyCheckStatus } from './DailyCheck'
+import { ForceDialog } from './ForceDialog'
 import { TrackersView } from './TrackerMessages'
 import { TrackerHolds } from './Unregistered'
 
 const ACTIVE: CandidateStatus[] = ['pending_approval', 'failed', 'approved', 'eligible', 'waiting']
 /** 100 rows on desktop; phones show tall cards, so 25 per page keeps the list scrollable. */
-const PAGE_SIZE = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 760px)').matches ? 25 : 100
+const PHONE = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 760px)').matches
+const PAGE_SIZE = PHONE ? 25 : 100
 type SortKey = 'superseded' | 'size' | 'reclaimable' | 'name' | 'eligible'
 const SORTS: { value: SortKey; label: string; sort: CandidateSort; order: SortOrder }[] = [
   { value: 'superseded', label: 'Superseded (oldest first)', sort: 'superseded_at', order: 'asc' },
@@ -53,6 +59,7 @@ export function CandidatesPage() {
   const [viewParam, setViewParam] = useSearchParam('view')
   const [kindParam, setKindParam] = useSearchParam('kind')
   const [crossParam, setCrossParam] = useSearchParam('cross_seed')
+  const [advanceParam, setAdvanceParam] = useSearchParam('advance')
   const crossSeed = crossParam === 'true' ? true : crossParam === 'false' ? false : undefined
   const settings = useApi(() => api.settings.get(), [])
   const hardlinks = settings.data?.cross_seeds_use_hardlinks ?? null
@@ -60,11 +67,14 @@ export function CandidatesPage() {
   // Two separate lists while the check for unregistered torrents is on; one list without it, as before.
   const split = !!settings.data?.clean_unregistered || kindParam === 'unregistered' || trackersView
   const unreg = kindParam === 'unregistered' && !trackersView
-  const kind: CandidateKind | undefined = unreg ? 'unregistered' : split ? 'superseded' : undefined
-  const mediaKept = viewParam === 'media_kept' && !unreg
+  const listKind: CandidateKind | undefined = unreg ? 'unregistered' : split ? 'superseded' : undefined
+  // Approved in advance: both kinds together, whatever the status.
+  const advance = advanceParam === '1' && !trackersView
+  const mediaKept = viewParam === 'media_kept' && !unreg && !advance
+  const kind = advance ? undefined : listKind
   const listing = !mediaKept && !trackersView
   const [now] = useState(() => Date.now())
-  const filterKey = `${kind}|${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}|${crossParam}`
+  const filterKey = `${kind}|${advanceParam}|${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}|${crossParam}`
   const [pageState, setPageState] = useState({ key: filterKey, page: 1, selected: new Set<number>() })
   const page = pageState.key === filterKey ? pageState.page : 1
   const selected = pageState.key === filterKey ? pageState.selected : new Set<number>()
@@ -91,8 +101,8 @@ export function CandidatesPage() {
   const clients = useApi(() => api.clients.list(), [])
   const rules = useApi(() => api.rules.list(), [])
   const q = useApi(
-    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length ? statuses : undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order, cross_seed: crossSeed, kind }),
-    [kind, page, statusParam, qParam, clientParam, ruleParam, sortParam, crossParam],
+    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length && !advance ? statuses : undefined, advance: advance || undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order, cross_seed: crossSeed, kind }),
+    [kind, advance, page, statusParam, qParam, clientParam, ruleParam, sortParam, crossParam],
     { enabled: listing && (settings.data !== undefined || settings.error !== null) },
   )
   // A search that finds nothing in the queue may match a torrent kept by a media server (no candidate row, SPEC 5.5).
@@ -100,7 +110,10 @@ export function CandidatesPage() {
   const trackers = useApi(() => api.unregistered.trackers(), [unreg], { enabled: unreg })
   const items: Candidate[] = q.data?.items ?? []
   const selItems = items.filter((c) => selected.has(c.id))
-  const counts = kindCounts(dashboard, kind)
+  const counts = kindCounts(dashboard, listKind)
+  const daily = dashboard?.daily_check ?? null
+  const inAdvance = daily ? daily.approved_ready + daily.approved_waiting : 0
+  const [forcing, setForcing] = useState<{ id: number; name: string }[] | null>(null)
 
   const toggleStatus = (s: CandidateStatus) => {
     const set = new Set(statuses)
@@ -122,83 +135,29 @@ export function CandidatesPage() {
   }
 
   const effMode: Mode = mode ?? 'report'
-  const bulkVerbs: CandidateVerb[] = (['approve', 'skip', 'exclude', 'reset'] as CandidateVerb[]).filter((v) => selItems.some((c) => allowedVerbs(c.status, effMode, c.requires_approval).includes(v)))
+  const bulkVerbs: CandidateVerb[] = (['approve', 'cancel', 'skip', 'exclude', 'reset'] as CandidateVerb[]).filter((v) => selItems.some((c) => offersVerb(c, effMode, v)))
+  const bulkOf = (v: CandidateVerb) => selItems.filter((c) => offersVerb(c, effMode, v))
+  const later = selItems.filter((c) => offers(c, effMode).later).length
+  const approveLabel = (n: number) => (later === 0 ? `Approve (${n})` : later === n ? `${APPROVE_LATER} (${n})` : `Approve (${n - later} now, ${later} later)`)
+  // The rest have a reason; say it instead of leaving the owner with Skip and Exclude only.
+  const noApprove = selItems.filter((c) => !offersVerb(c, effMode, 'approve') && !offersVerb(c, effMode, 'cancel'))
   const allOnPage = items.length > 0 && items.every((c) => selected.has(c.id))
 
-  return (
+  const statusChips = (
     <>
-      <PageHead title="Candidates" sub={unreg ? 'Torrents that their tracker has deleted. Nothing here is removed without your approval.' : trackersView ? 'How your trackers answered in the last scan, and what their messages mean.' : 'Torrents that Sonarr/Radarr have fully replaced. Each one is checked against its tracker rule before anything happens to it.'}>
-        <button type="button" className="btn" onClick={() => { q.reload(); refreshDashboard(); if (unreg) trackers.reload() }} disabled={q.loading || !listing}>
-          <Icon name="refresh" size={16} /> Refresh
-        </button>
-      </PageHead>
-
-      {split && (
-        <div className="tabs" role="tablist" aria-label="Kinds of candidates">
-          <button type="button" role="tab" aria-selected={!unreg && !trackersView} onClick={() => { setViewParam(null); setStatusParam(null); setKindParam(null) }}>
-            Superseded
-          </button>
-          <button type="button" role="tab" aria-selected={unreg} onClick={() => { setViewParam(null); setStatusParam(null); setKindParam('unregistered') }}>
-            Unregistered{(dashboard?.unregistered_pending ?? 0) > 0 && <span className="tab-count" aria-label={`${dashboard!.unregistered_pending} waiting for approval`}>{dashboard!.unregistered_pending}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={trackersView} onClick={() => { setStatusParam(null); setKindParam(null); setViewParam('trackers') }}>
-            Trackers
-          </button>
-        </div>
-      )}
-
-      {mode === 'report' && !trackersView && (
-        <Callout tone="info" title="Report-only mode.">
-          Nothing is removed and approval is not available. Switch to {MODE_LABEL.manual} in <Link to="/settings">Settings</Link> to review and approve candidates.
-        </Callout>
-      )}
-      {mode === 'auto' && !unreg && !trackersView && (
-        <Callout tone="warn" title="Automatic mode.">
-          Eligible candidates are acted on in every run without approval. Only torrents with video files that were never imported wait for you. Skip or exclude anything you want to keep.
-        </Callout>
-      )}
-      {applyRun !== null && (
-        <Panel>
-          <RunProgress
-            runId={applyRun}
-            onDone={(r) => {
-              setApplyRun(null)
-              fb.toast(`Apply run #${r.id} ${r.status}: ${runSummary(r)}`, r.status === 'succeeded' ? 'ok' : 'warn')
-              q.reload()
-              refreshDashboard()
-            }}
-          />
-        </Panel>
-      )}
-
-      {trackersView && <TrackersView />}
-      {unreg && (
-        <>
-          <TrackerHolds trackers={trackers.data ?? []} onChanged={() => { trackers.reload(); refreshDashboard(); q.reload() }} />
-          <p className="small muted">{NO_SEEDING_RULES}</p>
-        </>
-      )}
-
-      {!trackersView && <>
-      <div className="chip-group" role="group" aria-label="Filter by status">
-        <button type="button" className="chip" aria-pressed={!mediaKept && statusParam === null} onClick={() => { setViewParam(null); setStatusParam(null) }}>
-          Active
-        </button>
-        <button type="button" className="chip" aria-pressed={!mediaKept && statusParam === 'all'} onClick={() => { setViewParam(null); setStatusParam('all') }}>
-          All
-        </button>
         {ALL_STATUSES.map((s) => (
-          <button key={s} type="button" className={`chip${counts[s] === 0 ? ' zero' : ''}`} aria-pressed={!mediaKept && statusParam !== 'all' && statuses.includes(s)} onClick={() => { setViewParam(null); toggleStatus(s) }} title={statusHelp(s, effMode, kind)}>
+          <button key={s} type="button" className={`chip${counts[s] === 0 ? ' zero' : ''}`} aria-pressed={!mediaKept && !advance && statusParam !== 'all' && statuses.includes(s)} onClick={() => { setAdvanceParam(null); setViewParam(null); toggleStatus(s) }} title={statusHelp(s, effMode, kind)}>
             {statusLabel(s, kind)}
             {counts[s] !== undefined && <span className="n">{counts[s]}</span>}
           </button>
         ))}
-        {!unreg && <button type="button" className="chip" aria-pressed={mediaKept} onClick={() => setViewParam(mediaKept ? null : 'media_kept')} title={`Replaced in Sonarr/Radarr, but a media server still lists their files, so they are kept.${staleNote(dashboard) ? ` Count ${staleNote(dashboard)}.` : ''}`}>
+        {!unreg && <button type="button" className="chip" aria-pressed={mediaKept} onClick={() => { setAdvanceParam(null); setViewParam(mediaKept ? null : 'media_kept') }} title={`Replaced in Sonarr/Radarr, but a media server still lists their files, so they are kept.${staleNote(dashboard) ? ` Count ${staleNote(dashboard)}.` : ''}`}>
           Kept by media server
           {dashboard && <span className="n">{dashboard.kept_by_media_server}</span>}
         </button>}
-      </div>
-
+    </>
+  )
+  const filterFields = (
       <div className="filters">
         <div className="field grow">
           <label htmlFor="cand-q">Search</label>
@@ -245,8 +204,104 @@ export function CandidatesPage() {
           </select>
         </div>
       </div>
+  )
+  const activeFilters = [statusParam !== null && statusParam !== 'all', mediaKept, qParam, clientParam, ruleParam, crossParam].filter(Boolean).length
 
+  return (
+    <>
+      <PageHead title="Candidates" sub={unreg ? 'Torrents that their tracker has deleted. Nothing here is removed without your approval.' : trackersView ? 'How your trackers answered in the last scan, and what their messages mean.' : 'Torrents that Sonarr/Radarr have fully replaced. Each one is checked against its tracker rule before anything happens to it.'}>
+        <button type="button" className="btn" onClick={() => { q.reload(); refreshDashboard(); if (unreg) trackers.reload() }} disabled={q.loading || !listing}>
+          <Icon name="refresh" size={16} /> Refresh
+        </button>
+      </PageHead>
+
+      {split && (
+        <div className="tabs" role="tablist" aria-label="Kinds of candidates">
+          <button type="button" role="tab" aria-selected={!unreg && !trackersView && !advance} onClick={() => { setAdvanceParam(null); setViewParam(null); setStatusParam(null); setKindParam(null) }}>
+            Superseded
+          </button>
+          <button type="button" role="tab" aria-selected={unreg && !advance} onClick={() => { setAdvanceParam(null); setViewParam(null); setStatusParam(null); setKindParam('unregistered') }}>
+            Unregistered{(dashboard?.unregistered_pending ?? 0) > 0 && <span className="tab-count" aria-label={`${dashboard!.unregistered_pending} waiting for approval`}>{dashboard!.unregistered_pending}</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={trackersView} onClick={() => { setAdvanceParam(null); setStatusParam(null); setKindParam(null); setViewParam('trackers') }}>
+            Trackers
+          </button>
+        </div>
+      )}
+
+      {mode === 'report' && !trackersView && (
+        <Callout tone="info" title="Report-only mode.">
+          Nothing is removed and approval is not available. Switch to {MODE_LABEL.manual} in <Link to="/settings">Settings</Link> to review and approve candidates.
+        </Callout>
+      )}
+      {mode === 'auto' && !unreg && !trackersView && (
+        <Callout tone="warn" title="Automatic mode.">
+          Eligible candidates are acted on in every run without approval. Only torrents with video files that were never imported wait for you. Skip or exclude anything you want to keep.
+        </Callout>
+      )}
+      {applyRun !== null && (
+        <Panel>
+          <RunProgress
+            runId={applyRun}
+            onDone={(r) => {
+              setApplyRun(null)
+              fb.toast(`Apply run #${r.id} ${r.status}: ${runSummary(r)}`, r.status === 'succeeded' ? 'ok' : 'warn')
+              q.reload()
+              refreshDashboard()
+            }}
+          />
+        </Panel>
+      )}
+
+      {trackersView && <TrackersView />}
+      {unreg && (
+        <>
+          <TrackerHolds trackers={trackers.data ?? []} onChanged={() => { trackers.reload(); refreshDashboard(); q.reload() }} />
+          <p className="small muted">{NO_SEEDING_RULES}</p>
+        </>
+      )}
+
+      {!trackersView && <>
+      <div className="chip-group" role="group" aria-label="Filter by status">
+        <button type="button" className="chip" aria-pressed={!mediaKept && !advance && statusParam === null} onClick={() => { setAdvanceParam(null); setViewParam(null); setStatusParam(null) }}>
+          Active
+        </button>
+        <button type="button" className="chip" aria-pressed={!mediaKept && !advance && statusParam === 'all'} onClick={() => { setAdvanceParam(null); setViewParam(null); setStatusParam('all') }}>
+          All
+        </button>
+        {daily && (
+          <button type="button" className={`chip${inAdvance === 0 ? ' zero' : ''}`} aria-pressed={advance} onClick={() => { setViewParam(null); setAdvanceParam(advance ? null : '1') }} title="Approved before they were ready. The daily check removes them once they are.">
+            Approved for later
+            <span className="n">{inAdvance}</span>
+          </button>
+        )}
+        {!PHONE && statusChips}
+      </div>
+      {PHONE ? (
+        <details className="phone-filters">
+          <summary className="btn">
+            <Icon name="search" size={16} /> Search and filters
+            {activeFilters > 0 && <span className="tab-count">{activeFilters}</span>}
+          </summary>
+          <div className="chip-group" role="group" aria-label="More status filters">
+            {statusChips}
+          </div>
+          {filterFields}
+        </details>
+      ) : (
+        filterFields
+      )}
       </>}
+      {advance && daily && (
+        <Panel title="Approved in advance">
+          <DailyCheckStatus d={daily} link={false} />
+        </Panel>
+      )}
+      {listing && !advance && items.some((c) => c.status === 'waiting' && offers(c, effMode).later) && (
+        <p className="later-hint">
+          <strong>{APPROVE_LATER}</strong> removes nothing now. The daily check{daily ? ` (${daily.time})` : ''} removes the torrent once all its rules are met. You can cancel until then.
+        </p>
+      )}
       {listing && !unreg && qParam && (keptMatches.data?.total ?? 0) > 0 && (
         <Callout tone="info" title={`${plural(keptMatches.data!.total, 'torrent')} matching "${qParam}" ${keptMatches.data!.total === 1 ? 'is' : 'are'} kept by a media server.`}>
           Sonarr/Radarr replaced {keptMatches.data!.total === 1 ? 'it' : 'them'}, but a media server still lists the files, so {keptMatches.data!.total === 1 ? 'it is' : 'they are'} not in the queue.{' '}
@@ -270,15 +325,23 @@ export function CandidatesPage() {
                 <span className="sel">
                   {plural(selItems.length, 'selected', 'selected')} · {formatBytes(selItems.reduce((s, c) => s + c.size_bytes, 0))}
                 </span>
-                {bulkVerbs.length === 0 && <span className="small muted">No action applies to the selection.</span>}
                 {bulkVerbs.map((v) => (
-                  <button key={v} type="button" className={`btn sm${v === 'approve' ? ' danger' : ''}`} disabled={busyVerb !== null} onClick={() => void act(v, selItems.filter((c) => allowedVerbs(c.status, effMode, c.requires_approval).includes(v)))}>
-                    {busyVerb === v && <Spinner small />} {VERB_LABEL[v]} ({selItems.filter((c) => allowedVerbs(c.status, effMode, c.requires_approval).includes(v)).length})
+                  <button key={v} type="button" className={`btn sm${v !== 'approve' ? '' : later === bulkOf(v).length ? ' primary' : ' danger'}`} disabled={busyVerb !== null} onClick={() => void act(v, bulkOf(v))}>
+                    {busyVerb === v && <Spinner small />} {v === 'approve' ? approveLabel(bulkOf(v).length) : `${VERB_LABEL[v]} (${bulkOf(v).length})`}
                   </button>
                 ))}
+                {effMode !== 'report' && selItems.some((c) => c.approval && (c.status === 'waiting' || c.approval.can_force)) && (
+                  <MoreMenu>
+                    <button type="button" className="btn danger-outline" onClick={() => setForcing(selItems.map((c) => ({ id: c.id, name: c.name })))}>
+                      Remove now… ({selItems.length})
+                    </button>
+                    <p className="small muted m0">Skips rules that are not met yet, such as seed time. You see what is skipped before anything is removed.</p>
+                  </MoreMenu>
+                )}
                 <button type="button" className="btn sm ghost" onClick={() => setSelected(new Set())}>
                   Clear
                 </button>
+                {noApprove.length > 0 && <NotApprovable items={noApprove} all={noApprove.length === selItems.length} mode={effMode} />}
               </div>
             )}
             {pg.items.length === 0 ? (
@@ -306,7 +369,7 @@ export function CandidatesPage() {
                     </thead>
                     <tbody>
                       {items.map((c) => {
-                        const verbs = allowedVerbs(c.status, effMode, c.requires_approval)
+                        const o = offers(c, effMode)
                         const sel = selected.has(c.id)
                         // A superseded candidate can carry this, too; then it only adds a line.
                         const u = c.kind === 'unregistered' ? c.unregistered : null
@@ -353,13 +416,20 @@ export function CandidatesPage() {
                                 </span>
                               )}
                             </td>
-                            <td data-label="Status">
+                            <td data-label="Status" className="status-col">
                               <Badge tone={STATUS_TONE[c.status]} title={statusHelp(c.status, effMode, c.kind, c.requires_approval)}>
                                 {statusLabel(c.status, c.kind)}
                               </Badge>
-                              {c.status === 'waiting' && u && !c.reasons.some((x) => x.code === 'unregistered_tracker_unhealthy') && !persistence(u, now).done && <div className="small muted">{persistence(u, now).text}</div>}
-                              {c.status === 'waiting' && c.eligible_at && !u && <div className="small muted">eligible {formatRelative(c.eligible_at)}</div>}
+                              {c.advance_approval && c.status === 'waiting' && <Badge tone="ok">Approved</Badge>}
                               {candidateHeadline(c) && <div className="small text-warn">{candidateHeadline(c)}</div>}
+                              {c.approval ? (
+                                <WaitInfo c={c} now={now} />
+                              ) : (
+                                <>
+                                  {c.status === 'waiting' && u && !c.reasons.some((x) => x.code === 'unregistered_tracker_unhealthy') && !persistence(u, now).done && <div className="small muted">{persistence(u, now).text}</div>}
+                                  {c.status === 'waiting' && c.eligible_at && !u && <div className="small muted">eligible {formatRelative(c.eligible_at)}</div>}
+                                </>
+                              )}
                             </td>
                             <td data-label={u ? 'Reported since' : 'Superseded'} className="nowrap" title={formatDate(u?.since ?? c.superseded_at)}>
                               {formatRelative(u?.since ?? c.superseded_at)}
@@ -387,12 +457,17 @@ export function CandidatesPage() {
                             </td>
                             <td className="actions">
                               <div className="btn-row">
-                                {verbs.includes('approve') && (
-                                  <button type="button" className="btn sm" disabled={busyVerb !== null} onClick={() => void act('approve', [c])}>
-                                    <Icon name="check" size={14} /> Approve
+                                {(o.now || o.later) && (
+                                  <button type="button" className={`btn sm${o.later ? ' primary' : ''}`} disabled={busyVerb !== null} onClick={() => void act('approve', [c])}>
+                                    <Icon name="check" size={14} /> {o.later ? APPROVE_LATER : c.advance_approval ? 'Remove now' : 'Approve'}
                                   </button>
                                 )}
-                                {verbs.includes('skip') && (
+                                {o.cancel && (
+                                  <button type="button" className="btn sm" disabled={busyVerb !== null} onClick={() => void act('cancel', [c])}>
+                                    {CANCEL_APPROVAL}
+                                  </button>
+                                )}
+                                {o.other.includes('skip') && !o.cancel && (
                                   <button type="button" className="btn sm" disabled={busyVerb !== null} onClick={() => void act('skip', [c])}>
                                     Skip
                                   </button>
@@ -415,6 +490,20 @@ export function CandidatesPage() {
         )}
       </QueryView>}
 
+      {forcing && (
+        <ForceDialog
+          targets={forcing}
+          onClose={() => {
+            setForcing(null)
+            q.reload()
+          }}
+          onDone={() => {
+            setSelected(new Set())
+            q.reload()
+            refreshDashboard()
+          }}
+        />
+      )}
       {idParam && (
         <CandidateDetail
           id={Number(idParam)}
@@ -428,6 +517,18 @@ export function CandidatesPage() {
         />
       )}
     </>
+  )
+}
+
+/** Ticked torrents without an approve action, and why. */
+function NotApprovable({ items, all, mode }: { items: Candidate[]; all: boolean; mode: Mode }) {
+  const why = (c: Candidate) => c.approval?.message || (mode === 'report' ? 'Report-only mode never removes anything.' : statusHelp(c.status, mode, c.kind, c.requires_approval))
+  const reasons = [...new Set(items.map(why))]
+  return (
+    <div className="not-approvable small">
+      {all ? (items.length === 1 ? 'It cannot be approved:' : 'None of them can be approved:') : `${items.length} of them cannot be approved:`} {reasons.slice(0, 2).join(' ')}
+      {reasons.length > 2 && ' Open the others to see why.'}
+    </div>
   )
 }
 

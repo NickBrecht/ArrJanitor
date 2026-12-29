@@ -7,6 +7,7 @@ import { FILE_FETCH, type FileFetchKey, type FileFetchValues, torrentsPerScan, v
 import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
+import { DailyCheckPanel } from './DailyCheck'
 import { Badge, Callout, PageHead, Panel, QueryView, Spinner } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatDate } from '../lib/format'
@@ -25,12 +26,13 @@ export function SettingsPage() {
             <ModePanel s={s} onSaved={q.reload} />
             <div className="grid-2">
               <SchedulePanel s={s} onSaved={q.reload} />
-              <ApiKeyPanel s={s} />
+              <DailyCheckPanel s={s} onSaved={q.reload} />
             </div>
             <div className="grid-2">
+              <ApiKeyPanel s={s} />
               <PasswordPanel />
-              <AboutPanel s={s} onSaved={q.reload} />
             </div>
+            <AboutPanel s={s} onSaved={q.reload} />
             <AdvancedPanel s={s} onSaved={q.reload} />
           </>
         )}

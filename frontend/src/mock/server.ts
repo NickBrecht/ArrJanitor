@@ -1,7 +1,7 @@
 // Dev-only in-memory implementation of the REST contract (docs/api/openapi.json).
 // Loaded only when VITE_API_MOCK is set (see src/api/setup.ts); never part of a production build.
 import type { RawRequest, RawResponse, Transport } from '../api/client'
-import type { Audit, Candidate, CandidateStatus, CandidateVerb, ErrorCode, Exclusion, Run } from '../api/types'
+import type { Audit, Force, ForceItem, ForcePreview, UnmetRule, Candidate, CandidateStatus, CandidateVerb, ErrorCode, Exclusion, Run } from '../api/types'
 import { MASK } from '../api/types'
 import * as fx from './fixtures'
 
@@ -85,7 +85,7 @@ function fakeTest(url: string, kind: string, secret: string | null | undefined) 
 function startRun(trigger: Run['trigger'], dry_run: boolean): Run {
   if (runningRun) throw conflict('a run is already in progress')
   const id = Math.max(...fx.runs.map((r) => r.id)) + 1
-  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0, unregistered: 0, tracker_holds: [], removals_unconfirmed: 0 } }
+  const run: Run = { id, trigger, mode: fx.settings.mode, dry_run, status: 'running', started_at: nowIso(), finished_at: null, error: null, failures: [], stats: { torrents_seen: 0, arr_grabbed: 0, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0, unregistered: 0, tracker_holds: [], removals_unconfirmed: 0, removed_in_advance: 0, forced: 0, approvals_withdrawn: 0 } }
   fx.runs.unshift(run)
   runningRun = run
   audit({ event: 'run_started', run_id: id, actor: trigger === 'scheduled' ? 'scheduler' : `user:${auth.username}`, result: null, message: `${trigger} run started (${run.mode}${dry_run ? ', dry run' : ''})` })
@@ -111,7 +111,7 @@ function applyLinkedCopies(run: Run) {
     if (hard && c.status === 'approved') {
       c.status = 'pending_approval'
       c.decided_at = c.decided_by = null
-      c.approval_revoked = { at: nowIso(), cause: 'more_destructive', from_action: 'remove_keep_data', to_action: 'remove_with_data' }
+      c.approval_revoked = { at: nowIso(), cause: 'more_destructive', in_advance: false, message: '', from_action: 'remove_keep_data', to_action: 'remove_with_data' }
       audit({ event: 'candidate_status', run_id: run.id, actor: 'system', client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, size_bytes: c.size_bytes, message: `${c.name}: approved -> pending_approval (approval revoked: the action is now remove with data, more destructive than approved)` })
     }
   }
@@ -138,7 +138,7 @@ function finishRun(run: Run) {
   if (run.trigger === 'apply' || fx.settings.mode === 'auto') {
     for (const c of fx.candidates) {
       const held = c.reasons.some((r) => r.code === 'file_lists_incomplete')
-      const go = !held && (c.status === 'approved' || (fx.settings.mode === 'auto' && c.status === 'eligible' && !c.requires_approval))
+      const go = !held && !c.advance_approval && (c.status === 'approved' || (fx.settings.mode === 'auto' && c.status === 'eligible' && !c.requires_approval))
       if (!go || run.dry_run) continue
       c.status = 'done'
       c.executed_at = nowIso()
@@ -167,6 +167,7 @@ const keptByMedia = () => fx.torrents.filter((t) => t.headline_reason === 'still
 const STICKY: CandidateStatus[] = ['skipped', 'excluded', 'done', 'gone']
 function checkVerb(c: Candidate, verb: CandidateVerb): void {
   const from = c.status
+  if (verb === 'approve' && from === 'approved' && c.advance_approval) return // ready: approving again removes it at once
   if (verb === 'approve') {
     if (fx.settings.mode !== 'manual' && !(fx.settings.mode === 'auto' && c.requires_approval)) throw conflict('approve is only allowed in manual approval mode')
     if (from !== 'pending_approval' && from !== 'failed') throw conflict(`cannot approve a candidate in status ${from}`)
@@ -182,7 +183,144 @@ function chooseData(c: Candidate, deleteData: boolean | null) {
   c.planned_action = del ? 'remove_with_data' : 'remove_keep_data'
   c.reclaimable_bytes = del ? c.size_bytes : 0
 }
-const out = (c: Candidate): Candidate => ({ ...c, summary: fx.summarize(c) })
+const HOUR = 3_600_000
+const has = (c: Candidate, code: string) => c.reasons.some((x) => x.code === code)
+/** The next daily check at or after `from`, in the browser's zone. */
+function dailyAt(from: number): string {
+  const [h, m] = fx.settings.daily_check_time.split(':').map(Number)
+  const d = new Date(Math.max(from, Date.now()))
+  d.setHours(h, m, 0, 0)
+  if (d.getTime() < Math.max(from, Date.now())) d.setDate(d.getDate() + 1)
+  return d.toISOString()
+}
+function dueNow() {
+  const next = dailyAt(Date.now())
+  const due = fx.candidates.filter((c) => c.advance_approval && (c.status === 'approved' || (c.eligible_at !== null && c.eligible_at <= next))).length
+  const limit = fx.settings.max_actions_per_run
+  const runs_next = Math.min(due, limit)
+  return { limit_per_run: limit, due_next: due, runs_next, last_removal_at: due ? new Date(Date.parse(next) + (limit ? Math.ceil(due / limit) - 1 : 0) * 24 * HOUR).toISOString() : null, message: due ? `${due} torrent(s) are due at the next check and ${runs_next} of them are removed then.` : '' }
+}
+function unmetOf(c: Candidate): UnmetRule[] {
+  if (c.status !== 'waiting') return []
+  const days = (s: number) => (s / 86400).toFixed(1).replace(/\.0$/, '')
+  if (c.unregistered && c.kind === 'unregistered') {
+    const u = c.unregistered
+    const out: UnmetRule[] = []
+    if (has(c, 'unregistered_not_persistent')) out.push({ code: 'unregistered_not_persistent', unit: 'scans', have: u.scans, need: u.required_scans, until: u.confirmed_from, message: `reported as deleted in ${u.scans} of ${u.required_scans} scans, for ${Math.round((Date.now() - Date.parse(u.since)) / HOUR)} of ${fx.settings.unregistered_min_hours} hours` })
+    if (has(c, 'unregistered_tracker_hold')) out.push({ code: 'unregistered_tracker_hold', unit: null, have: null, need: null, until: fx.trackers.find((t) => t.tracker_host === c.tracker_host)?.until ?? null, message: `the hold on ${c.tracker_host}: too few torrents there to tell a deleted one from a tracker problem` })
+    return out
+  }
+  const rule = fx.rules.find((x) => x.id === c.rule_id)
+  if (!rule || has(c, 'no_tracker_host')) return []
+  const out: UnmetRule[] = []
+  const seed = c.seeding_time_s
+  const seedOk = rule.min_seed_time_hours === null || (seed !== null && seed >= rule.min_seed_time_hours * 3600)
+  const ratioOk = rule.min_ratio === null || (c.ratio !== null && c.ratio >= rule.min_ratio)
+  const either = rule.seed_requirement === 'any' && rule.min_seed_time_hours !== null && rule.min_ratio !== null
+  if (!(either && (seedOk || ratioOk))) {
+    if (!seedOk) out.push({ code: 'seed_time_not_met', unit: 'seconds', have: seed, need: rule.min_seed_time_hours! * 3600, until: null, message: seed === null ? 'the client does not say how long it has seeded' : `seeded ${days(seed)} of ${days(rule.min_seed_time_hours! * 3600)} days` })
+    if (!ratioOk) out.push({ code: 'ratio_not_met', unit: 'ratio', have: c.ratio, need: rule.min_ratio, until: null, message: c.ratio === null ? 'the client gives no ratio' : `ratio ${c.ratio.toFixed(2)} of ${rule.min_ratio!.toFixed(2)}` })
+  }
+  const from = Date.parse(c.reappeared_at ?? c.superseded_at)
+  const waited = (Date.now() - from) / 1000
+  if (waited < rule.grace_hours * 3600) out.push({ code: 'grace_not_elapsed', unit: 'seconds', have: waited, need: rule.grace_hours * 3600, until: new Date(from + rule.grace_hours * HOUR).toISOString(), message: `waited ${days(waited)} of ${days(rule.grace_hours * 3600)} days since it was replaced` })
+  return out
+}
+const NEVER_ENDS: [string, string][] = [
+  ['no_tracker_host', 'The client reports no tracker, so no rule can be chosen. Remove it by hand in the client, or exclude it.'],
+  ['unregistered_other_trackers', 'Another tracker may still have it, and waiting does not change that. Remove it by hand in the client if you are sure.'],
+  ['unregistered_tracker_unhealthy', 'Its tracker has problems, so its answer cannot be trusted. You can approve it when the tracker works again.'],
+]
+function approvalOf(c: Candidate): Candidate['approval'] {
+  const mode = fx.settings.mode
+  const waiting = c.status === 'waiting'
+  let now = c.status === 'approved' && !!c.advance_approval
+  try { checkVerb(c, 'approve'); now = true } catch { /* not now */ }
+  const never = NEVER_ENDS.find(([code]) => has(c, code))
+  const autoDoesIt = mode === 'auto' && !c.requires_approval
+  const later = waiting && mode !== 'report' && fx.settings.daily_check_enabled && !autoDoesIt && !never
+  const message = now ? '' : mode === 'report' ? 'Report-only mode never removes anything. Change the mode in Settings to approve.' : !waiting ? (c.status === 'skipped' || c.status === 'excluded' ? `You ${c.status} it. Reset it first.` : '') : never ? never[1] : autoDoesIt ? 'Automatic mode removes it by itself when it is ready.' : !fx.settings.daily_check_enabled ? 'It is not ready, and the daily check that would remove it later is switched off in Settings.' : 'It is not ready yet. Approve it for later, and the daily check removes it when it is.'
+  return { can_approve_now: now, can_approve_in_advance: later, ready_at: c.eligible_at, message, can_force: waiting && mode !== 'report' && !never && !has(c, 'unregistered_not_confirmed') }
+}
+function out(c: Candidate): Candidate {
+  const a = c.advance_approval
+  const ready_at = c.status === 'approved' ? nowIso() : c.eligible_at
+  return { ...c, unmet: unmetOf(c), approval: approvalOf(c), advance_approval: a ? { ...a, ready_at: c.status === 'approved' ? a.ready_at : ready_at, expected_removal_at: ready_at && fx.settings.daily_check_enabled ? dailyAt(Date.parse(ready_at)) : null } : null, summary: fx.summarize(c) }
+}
+function approveInAdvance(c: Candidate) {
+  c.advance_approval = { approved_by: `user:${auth.username}`, approved_at: nowIso(), action: c.planned_action ?? 'remove_keep_data', delete_data: c.delete_data, unaccounted_files: c.unaccounted_files, ready_at: c.eligible_at, ready_at_when_approved: c.eligible_at, expected_removal_at: null, waits_for: c.data_group.filter((m) => !fx.candidates.find((x) => x.id === m.candidate_id)?.advance_approval).map((m) => ({ candidate_id: m.candidate_id, client_id: m.client_id, client_name: m.client_name, hash: m.hash, name: m.name, status: m.status })) }
+  c.approval_revoked = null
+  for (const x of fx.candidates) if (x.advance_approval) x.advance_approval.waits_for = x.advance_approval.waits_for.filter((m) => m.candidate_id !== c.id)
+  audit({ event: 'user_decision', hash: c.hash, torrent_name: c.name, client_id: c.client_id, client_name: c.client_name, size_bytes: c.size_bytes, action: c.planned_action, message: `approved in advance: ${c.name}` })
+}
+
+// ---------- forced removal (SPEC 6.8) ----------
+const FORCE_DEMO = new URLSearchParams(window.location.search).get('mock_force') // refused | expire
+const tokens = new Map<string, ForcePreview>()
+const forces = new Map<number, Force>()
+function forcePreview(items: { id: number; delete_data?: boolean | null; whole_group?: boolean }[], worse = false): ForcePreview {
+  const list = new Map<number, ForceItem>()
+  const add = (id: number, requested: boolean, keep: boolean, whole: boolean) => {
+    const c = fx.candidates.find((x) => x.id === id)
+    if (!c) throw notFound('candidate')
+    if (list.has(id)) return
+    const others = c.data_group.filter((m) => m.present)
+    const alone = others.length > 0 && !whole
+    const del = c.delete_data && !keep && !alone
+    const blockers = [
+      ...c.reasons.filter((x) => ['no_tracker_host', 'unregistered_tracker_unhealthy', 'unregistered_other_trackers', 'unregistered_not_confirmed'].includes(x.code) || (x.code === 'vanished_sharer' && del)),
+      ...(['skipped', 'excluded', 'kept', 'done', 'gone', 'not_superseded'].includes(c.status) ? [{ code: 'excluded_hash' as const, message: c.status === 'skipped' || c.status === 'excluded' ? `you ${c.status} it; reset it first` : 'it is not a candidate any more' }] : []),
+    ]
+    const overrides = unmetOf(c).map((o) => (worse && o.code === 'seed_time_not_met' && o.have !== null ? { ...o, have: o.have * 0.5, message: `seeded ${((o.have * 0.5) / 86400).toFixed(1)} of ${(o.need! / 86400).toFixed(0)} days` } : o))
+    const videos = c.unaccounted_files + (worse ? 1 : 0)
+    list.set(id, {
+      candidate_id: id, client_id: c.client_id, client_name: c.client_name, hash: c.hash, name: c.name, kind: c.kind, tracker_host: c.tracker_host, rule_name: c.rule_name, requested, group: others.length ? `g-${Math.min(id, ...others.map((m) => m.candidate_id ?? id))}` : null,
+      action: del ? 'remove_with_data' : 'remove_keep_data', delete_data: del, size_bytes: c.size_bytes, bytes_freed: del ? c.size_bytes : 0,
+      data_message: del ? 'Nothing else uses them.' : alone ? 'Another torrent uses the same files.' : keep ? 'You chose to keep them.' : (c.reasons.find((x) => x.code === 'unregistered_data_kept')?.message ?? 'Something else may use them.'),
+      overrides, blockers, hit_and_run: c.kind === 'superseded' && overrides.some((o) => ['seed_time_not_met', 'ratio_not_met', 'seed_data_unknown'].includes(o.code)), unaccounted_files: videos,
+      not_included: alone ? others.map((m) => ({ candidate_id: m.candidate_id, client_id: m.client_id, client_name: m.client_name, hash: m.hash, name: m.name, status: m.status })) : [],
+    })
+    if (whole) for (const m of others) if (m.candidate_id !== null) add(m.candidate_id, false, keep, true)
+  }
+  for (const i of items) add(i.id, true, i.delete_data === false, !!i.whole_group)
+  const xs = [...list.values()]
+  const blocked = xs.filter((x) => x.blockers.length)
+  const sum = (ys: ForceItem[], k: 'size_bytes' | 'bytes_freed') => ({ count: ys.length, bytes: ys.reduce((n, x) => n + x[k], 0) })
+  const refused = fx.settings.mode === 'report' ? 'Report only never removes anything; change the mode first.' : blocked.length ? `${blocked[0].name}${blocked.length > 1 ? ` and ${blocked.length - 1} more` : ''} cannot be removed ahead of time.` : null
+  const hr = xs.filter((x) => x.hit_and_run)
+  const p: ForcePreview = {
+    token: refused ? null : `mock-token-${nextId++}-${Date.now()}`, expires_at: refused ? null : new Date(Date.now() + (FORCE_DEMO === 'expire' ? 4000 : 600_000)).toISOString(), evaluated_at: fx.runs.find((x) => x.status === 'succeeded')?.started_at ?? null,
+    items: xs, torrent_only: sum(xs.filter((x) => !x.delete_data), 'size_bytes'), with_data: sum(xs.filter((x) => x.delete_data), 'bytes_freed'), refused,
+    warnings: hr.length ? [`${hr.length === 1 ? 'One torrent has' : `${hr.length} torrents have`} not met the seeding rules. ${hr.length === 1 ? 'Its tracker' : 'Their trackers'} may count this as hit and run, which can cost you your account.`] : [],
+  }
+  if (p.token) tokens.set(p.token, p)
+  return p
+}
+function confirmForce(token: string): Force {
+  const p = tokens.get(token)
+  tokens.delete(token)
+  if (!p) throw conflict('this check was used already or is not known; check again')
+  if (Date.parse(p.expires_at!) < Date.now()) throw conflict('this check is older than 10 minutes; check again')
+  const f: Force = { id: nextId++, status: 'running', requested_by: `user:${auth.username}`, requested_at: nowIso(), run_id: null, message: 'Checking everything once more.', results: [], preview: null }
+  forces.set(f.id, f)
+  const refuse = FORCE_DEMO === 'refused' && !confirmForce.refusedOnce
+  window.setTimeout(() => {
+    if (refuse) {
+      confirmForce.refusedOnce = true
+      Object.assign(f, { status: 'refused', message: 'The fresh scan found a worse situation than you confirmed, so nothing was removed.', preview: forcePreview(p.items.filter((x) => x.requested).map((x) => ({ id: x.candidate_id, whole_group: x.group !== null && x.not_included.length === 0 })), true) })
+      return
+    }
+    for (const x of p.items) {
+      const c = fx.candidates.find((y) => y.id === x.candidate_id)!
+      Object.assign(c, { status: 'done', executed_at: nowIso(), result_message: x.delete_data ? 'Removed torrent and data ahead of time' : 'Removed ahead of time, data kept', advance_approval: null })
+      audit({ event: 'action', actor: `user:${auth.username}`, action: x.action, hash: c.hash, torrent_name: c.name, client_id: c.client_id, client_name: c.client_name, size_bytes: c.size_bytes, bytes_freed: x.bytes_freed, message: c.result_message! })
+    }
+    audit({ event: 'force', message: `${p.items.length} torrent(s) removed ahead of time` })
+    Object.assign(f, { status: 'done', message: `${p.items.length} torrent${p.items.length === 1 ? '' : 's'} removed.`, results: p.items.map((x) => ({ candidate_id: x.candidate_id, name: x.name, result: 'ok', error: null, bytes_freed: x.bytes_freed })) })
+  }, 2500)
+  return f
+}
+confirmForce.refusedOnce = false
 
 function applyVerb(c: Candidate, verb: CandidateVerb): void {
   const from = c.status
@@ -190,6 +328,11 @@ function applyVerb(c: Candidate, verb: CandidateVerb): void {
     case 'approve':
       checkVerb(c, verb)
       c.status = 'approved'
+      break
+    case 'cancel':
+      if (!c.advance_approval && from !== 'approved') throw conflict('there is no approval to cancel')
+      if (from === 'approved') c.status = 'pending_approval'
+      c.advance_approval = null
       break
     case 'skip':
       if (STICKY.includes(from)) throw conflict(`cannot skip a candidate in status ${from}`)
@@ -209,6 +352,7 @@ function applyVerb(c: Candidate, verb: CandidateVerb): void {
   }
   c.decided_at = nowIso()
   c.decided_by = `user:${auth.username}`
+  if (verb !== 'cancel') c.advance_approval = null // SPEC 6.7 V5: every verb ends it
   c.approval_revoked = null // SPEC 6.6: cleared by every owner verb
   c.updated_at = nowIso()
   audit({ event: 'user_decision', hash: c.hash, torrent_name: c.name, client_id: c.client_id, client_name: c.client_name, size_bytes: c.size_bytes, action: c.planned_action, message: `${verb}: ${c.name} (${from} -> ${c.status})`, details: { verb, from, to: c.status } })
@@ -233,6 +377,11 @@ function dashboard() {
     freed_bytes_30d: freed,
     freed_bytes_total: freed + 212 * 1024 ** 3,
     candidate_counts: counts,
+    daily_check: {
+      enabled: fx.settings.daily_check_enabled, time: fx.settings.daily_check_time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, next_at: fx.settings.daily_check_enabled ? dailyAt(Date.now()) : null,
+      approved_waiting: fx.candidates.filter((c) => c.advance_approval && c.status === 'waiting').length, approved_ready: fx.candidates.filter((c) => c.advance_approval && c.status === 'approved').length,
+      last_at: new Date(Date.parse(dailyAt(Date.now())) - 24 * HOUR).toISOString(), last_run_id: 117, last_result: '2 torrents removed, 1 approval withdrawn.', ...dueNow(),
+    },
     unregistered_pending: fx.candidates.filter((c) => c.kind === 'unregistered' && c.status === 'pending_approval').length,
     tracker_holds: fx.settings.clean_unregistered ? fx.trackerHolds() : [],
     unregistered_counts: fx.candidates.filter((c) => c.kind === 'unregistered').reduce<Record<string, number>>((n, c) => ({ ...n, [c.status]: (n[c.status] ?? 0) + 1 }), {}),
@@ -338,8 +487,8 @@ function crud<T extends { id: number; name: string; updated_at: string }>(
 }
 
 const routes: Route[] = [
-  { method: 'GET', re: /^\/health$/, public: true, fn: () => ({ status: 'ok', version: '2.0.0-rc.5 (mock)' }) },
-  { method: 'GET', re: /^\/system\/status$/, fn: () => ({ version: '2.0.0-rc.5 (mock)', python_version: '3.13.5', db_revision: '0001', setup_required: !auth.setup, started_at: fx.iso(50 * 3600_000) }) },
+  { method: 'GET', re: /^\/health$/, public: true, fn: () => ({ status: 'ok', version: '2.0.0-rc.6 (mock)' }) },
+  { method: 'GET', re: /^\/system\/status$/, fn: () => ({ version: '2.0.0-rc.6 (mock)', python_version: '3.13.5', db_revision: '0001', setup_required: !auth.setup, started_at: fx.iso(50 * 3600_000) }) },
   {
     method: 'GET', re: /^\/auth\/state$/, public: true, fn: () => ({
       setup_required: !auth.setup,
@@ -402,6 +551,7 @@ const routes: Route[] = [
         const moved: Record<string, number> = {}
         for (const c of fx.candidates) {
           const prev = c.status
+          if (fx.settings.mode === 'report' || (fx.settings.mode === 'auto' && !c.requires_approval)) c.advance_approval = null
           if ((fx.settings.mode === 'manual' || c.requires_approval) && fx.settings.mode !== 'report' && c.status === 'eligible') c.status = 'pending_approval'
           if (fx.settings.mode !== 'manual' && !(fx.settings.mode === 'auto' && c.requires_approval) && (c.status === 'pending_approval' || c.status === 'approved')) c.status = 'eligible'
           if (c.status !== prev) moved[`${prev} -> ${c.status}`] = (moved[`${prev} -> ${c.status}`] ?? 0) + 1
@@ -565,6 +715,7 @@ const routes: Route[] = [
       const items = fx.candidates
         .filter((c) =>
           (!st.length || st.includes(c.status)) &&
+          (q.get('advance') === null || !!c.advance_approval === (q.get('advance') === 'true')) &&
           (!q.get('kind') || c.kind === q.get('kind')) &&
           (!q.get('client_id') || c.client_id === Number(q.get('client_id'))) &&
           (!q.get('rule_id') || c.rule_id === Number(q.get('rule_id'))) &&
@@ -581,18 +732,24 @@ const routes: Route[] = [
     },
   },
   { method: 'GET', re: /^\/candidates\/(\d+)$/, fn: (m) => out(fx.candidates.find((c) => c.id === Number(m[1])) ?? (() => { throw notFound('candidate') })()) },
+  { method: 'POST', re: /^\/candidates\/force\/preview$/, fn: (_m, _q, b) => forcePreview(b.items as { id: number }[]) },
+  { method: 'POST', re: /^\/candidates\/force$/, status: 202, fn: (_m, _q, b) => confirmForce(String(b.token)) },
+  { method: 'GET', re: /^\/candidates\/force\/(\d+)$/, fn: (m) => forces.get(Number(m[1])) ?? (() => { throw notFound('request') })() },
   {
     method: 'POST', re: /^\/candidates\/bulk$/, fn: (_m, _q, b) => {
       const ids = (b.ids as number[]) ?? []
       if (ids.length > 500) throw invalid('ids', 'List should have at most 500 items')
       const verb = b.verb as CandidateVerb
       const updated: number[] = []
+      const later: number[] = []
       const errors: { id: number; code: ErrorCode; message: string }[] = []
       for (const id of ids) {
         const c = fx.candidates.find((x) => x.id === id)
         if (!c) { errors.push({ id, code: 'not_found', message: 'candidate not found' }); continue }
         try {
-          if (verb === 'approve') { checkVerb(c, verb); if (c.unregistered && b.preview !== true) chooseData(c, null) }
+          const a = approvalOf(c)!
+          if (verb === 'approve' && b.in_advance === true && !a.can_approve_now && a.can_approve_in_advance) { later.push(id); if (b.preview !== true) approveInAdvance(c); updated.push(id); continue }
+          if (verb === 'approve') { if (!a.can_approve_now) throw conflict(a.message); if (c.unregistered && c.kind === 'unregistered' && b.preview !== true) chooseData(c, null) }
           if (b.preview !== true) applyVerb(c, verb)
           updated.push(id)
         } catch (e) { const he = e as HttpErr; errors.push({ id, code: he.code, message: he.message }) }
@@ -602,15 +759,21 @@ const routes: Route[] = [
         const xs = fx.candidates.filter((c) => updated.includes(c.id) && (c.unregistered ? c.unregistered.data_choice === 'delete' : c.delete_data) === del)
         return { count: xs.length, bytes: xs.reduce((n, c) => n + c.size_bytes, 0) }
       }
-      const approve_totals = verb === 'approve' ? { torrent_only: total(false), with_data: total(true) } : null
-      const run = verb === 'approve' && b.preview !== true && updated.length && !runningRun ? startRun('apply', false) : null
+      const approve_totals = verb === 'approve' ? { torrent_only: total(false), with_data: total(true), in_advance: { count: later.length, bytes: fx.candidates.filter((c) => later.includes(c.id)).reduce((n, c) => n + c.size_bytes, 0) } } : null
+      const run = verb === 'approve' && b.preview !== true && updated.length > later.length && !runningRun ? startRun('apply', false) : null
       return { updated, errors, apply_run_id: run?.id ?? null, preview: b.preview === true, approve_totals }
     },
   },
   {
-    method: 'POST', re: /^\/candidates\/(\d+)\/(approve|skip|exclude|reset)$/, fn: (m, _q, b) => {
+    method: 'POST', re: /^\/candidates\/(\d+)\/(approve|cancel|skip|exclude|reset)$/, fn: (m, _q, b) => {
       const c = fx.candidates.find((x) => x.id === Number(m[1]))
       if (!c) throw notFound('candidate')
+      if (m[2] === 'approve' && b.in_advance === true && !approvalOf(c)!.can_approve_now) {
+        if (!approvalOf(c)!.can_approve_in_advance) throw conflict(approvalOf(c)!.message)
+        if (typeof b.delete_data === 'boolean') chooseData(c, b.delete_data)
+        approveInAdvance(c)
+        return { candidate: out(c), apply_run_id: null }
+      }
       if (m[2] === 'approve') { checkVerb(c, 'approve'); chooseData(c, typeof b.delete_data === 'boolean' ? b.delete_data : null) }
       applyVerb(c, m[2] as CandidateVerb)
       const run = m[2] === 'approve' && !runningRun ? startRun('apply', false) : null
@@ -648,9 +811,22 @@ else {
   const msg = `still indexing file lists (${pending.map((c) => `${c.name} ${c.file_lists_indexed.toLocaleString('en-US')} of ${c.file_lists_total.toLocaleString('en-US')}`).join('; ')}); data is not deleted until every torrent's file list is known`
   if (pending.length) for (const c of fx.candidates) if (c.delete_data && ['eligible', 'pending_approval', 'approved'].includes(c.status)) c.reasons = [...c.reasons, { code: 'file_lists_incomplete', message: msg }]
 }
+/** SPEC 6.7: one approved in advance that waits, one that is ready, one whose approval was withdrawn. */
+function demoAdvance() {
+  const [a, b, w] = ['Weekly.Bulletin.S05E07', 'Weekly.Bulletin.S05E08', 'Weekly.Bulletin.S05E09'].map((n) => fx.candidates.find((c) => c.name.startsWith(n)))
+  if (!a || !b || !w) return
+  approveInAdvance(a)
+  a.advance_approval!.ready_at_when_approved = new Date(Date.parse(a.eligible_at!) - 48 * HOUR).toISOString()
+  approveInAdvance(b)
+  Object.assign(b, { status: 'approved', decision: 'eligible', reasons: [{ code: 'eligible', message: 'Seed time 19 d >= 14 d' }, { code: 'awaits_daily_check', message: 'Approved in advance; the next daily check removes it' }] })
+  w.approval_revoked = { at: fx.iso(5 * HOUR), cause: 'more_unaccounted_files', from_action: 'remove_with_data', to_action: null, in_advance: true, message: 'Your approval was withdrawn: 1 video file in it was never imported, and you were shown none when you approved.' }
+  w.unaccounted_files = 1
+  w.requires_approval = true
+}
 const START_MODE = new URLSearchParams(window.location.search).get('mock_mode')
 if (START_MODE === 'manual' || START_MODE === 'auto') {
   fx.settings.mode = START_MODE
+  if (START_MODE === 'manual') demoAdvance()
   for (const c of fx.candidates) if (c.status === 'eligible' && (START_MODE === 'manual' || c.requires_approval)) c.status = 'pending_approval'
 }
 // ?mock_hold=list_dropped|list_empty|daemon_changed|list_unstable: Deluge's torrent list is not trusted (SPEC 4.6).

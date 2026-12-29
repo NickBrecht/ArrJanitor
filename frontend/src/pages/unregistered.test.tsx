@@ -26,24 +26,24 @@ const button = (text: string, root: ParentNode = document) => [...root.querySele
 function cand(id: number, over: Partial<Candidate> = {}): Candidate {
   return {
     id, name: `T${id}`, client_name: 'Deluge', kind: 'unregistered', requires_approval: true, status: 'pending_approval', planned_action: 'remove_keep_data', delete_data: false,
-    size_bytes: GB, reclaimable_bytes: 0, reasons: [], unaccounted_files: 0, unregistered: { tracker_host: 'tracker.example.org', message: 'Unregistered torrent', since: at(-20), scans: 2, required_scans: 3, confirmed_from: at(28), data_choice: 'keep', delete_data_chosen: null }, ...over,
+    size_bytes: GB, reclaimable_bytes: 0, reasons: [], unmet: [], unaccounted_files: 0, unregistered: { tracker_host: 'tracker.example.org', message: 'Unregistered torrent', since: at(-20), scans: 2, required_scans: 3, confirmed_from: at(28), data_choice: 'keep', delete_data_chosen: null }, ...over,
   } as Candidate
 }
 const feedback = (answer: boolean) => ({ confirm: vi.fn(async () => answer), toast: vi.fn() }) satisfies FeedbackCtx
 const bulkOut = (over: Partial<CandidateBulkOut>): CandidateBulkOut => ({ updated: [], errors: [], apply_run_id: null, preview: false, approve_totals: null, ...over })
 
 describe('approving several', () => {
-  const totals = { torrent_only: { count: 1, bytes: 5 * GB }, with_data: { count: 1, bytes: 3 * GB } }
+  const totals = { torrent_only: { count: 1, bytes: 5 * GB }, with_data: { count: 1, bytes: 3 * GB }, in_advance: { count: 0, bytes: 0 } }
   it('asks the server first, shows its numbers, and sends only the ids it accepted', async () => {
-    const bulk = vi.spyOn(api.candidates, 'bulk').mockImplementation(async (ids, _v, preview) => (preview ? bulkOut({ updated: [1, 2], errors: [{ id: 3, code: 'conflict', message: 'waiting' }], preview: true, approve_totals: totals }) : bulkOut({ updated: ids, apply_run_id: 7 })))
+    const bulk = vi.spyOn(api.candidates, 'bulk').mockImplementation(async (ids, _v, o) => (o?.preview ? bulkOut({ updated: [1, 2], errors: [{ id: 3, code: 'conflict', message: 'waiting' }], preview: true, approve_totals: totals }) : bulkOut({ updated: ids, apply_run_id: 7 })))
     const fb = feedback(true)
     expect(await runVerb('approve', [cand(1), cand(2), cand(3)], fb)).toBe(7)
-    expect(bulk.mock.calls).toEqual([[[1, 2, 3], 'approve', true], [[1, 2], 'approve']])
+    expect(bulk.mock.calls).toEqual([[[1, 2, 3], 'approve', { preview: true, inAdvance: false }], [[1, 2], 'approve', { inAdvance: false }]])
     const o = (fb.confirm.mock.calls as unknown as [Parameters<FeedbackCtx['confirm']>[0]][])[0][0]
     const { container } = await render(o.body)
     const rows = [...container.querySelectorAll('.approve-totals > div')].map((d) => d.textContent)
     expect(rows).toEqual(['Remove the torrent only, files stay1 (5 GiB)', 'Remove the torrent and delete its files1 (up to 3 GiB)'])
-    expect(container.textContent).toContain('1 selected torrent cannot be approved now and is left out')
+    expect(container.textContent).toContain('Left out: 1T3: waiting')
     expect(o.acknowledge).toContain('3 GiB')
   })
   it('changes nothing when the owner cancels or nothing can be approved', async () => {
@@ -67,7 +67,7 @@ describe('the choice about the files of one torrent', () => {
     const act = vi.spyOn(api.candidates, 'act').mockResolvedValue({ candidate: cand(1, { status: 'approved' }), apply_run_id: 3 })
     const fb = feedback(true)
     await runVerb('approve', [cand(1)], fb, true)
-    expect(act).toHaveBeenCalledWith(1, 'approve', true)
+    expect(act).toHaveBeenCalledWith(1, 'approve', { deleteData: true, inAdvance: false })
     expect(fb.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete the files too?', danger: true, acknowledge: expect.stringContaining('1 GiB') }))
     act.mockClear()
     await runVerb('approve', [cand(1)], feedback(false), true)
@@ -76,7 +76,7 @@ describe('the choice about the files of one torrent', () => {
   it('sends no choice with a plain approval', async () => {
     const act = vi.spyOn(api.candidates, 'act').mockResolvedValue({ candidate: cand(1, { status: 'approved' }), apply_run_id: 3 })
     await runVerb('approve', [cand(1)], feedback(true))
-    expect(act).toHaveBeenCalledWith(1, 'approve', undefined)
+    expect(act).toHaveBeenCalledWith(1, 'approve', { deleteData: undefined, inAdvance: false })
   })
   it('repeats why the files would be kept', async () => {
     const { container } = await render(filesChoiceConfirm(cand(1, { reasons: [{ code: 'unregistered_data_kept', message: 'Never imported.' }] }), true).body)

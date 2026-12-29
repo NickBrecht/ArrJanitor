@@ -136,7 +136,7 @@ export function NeverImported({ c }: { c: Pick<Candidate, 'unaccounted_files' | 
   if (!text || c.status === 'done' || c.status === 'gone') return null
   return (
     <Callout tone="danger" title={text}>
-      They may be your only copy. {c.delete_data ? 'Approving deletes them with everything else in the torrent.' : 'The files stay on disk with the action planned now.'} Look at the files in your download client before you decide.
+      {c.unaccounted_files === 1 ? 'It' : 'They'} may be your only copy. {c.delete_data ? `Approving deletes ${c.unaccounted_files === 1 ? 'it' : 'them'} with everything else in the torrent.` : 'The files stay on disk with the action planned now.'} Look at the files in your download client before you decide.
     </Callout>
   )
 }

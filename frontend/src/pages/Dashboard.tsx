@@ -8,8 +8,9 @@ import { RunProgress, RunStatusBadge } from '../components/RunProgress'
 import { Badge, Callout, Empty, PageHead, Panel, QueryView, StatusDot } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
-import { ACTION_LABEL, ALL_STATUSES, MODE_HELP, MODE_LABEL, MODE_TONE, STATUS_LABEL, STATUS_TONE, PARTIAL_RUN_HELP, INDEXING_MULTI_CLIENT_NOTE, staleNote, upTo, failureHint, indexingText, resultTone, runSummary } from '../lib/labels'
+import { ACTION_LABEL, TRIGGER_LABEL, ALL_STATUSES, MODE_HELP, MODE_LABEL, MODE_TONE, STATUS_LABEL, STATUS_TONE, PARTIAL_RUN_HELP, INDEXING_MULTI_CLIENT_NOTE, staleNote, upTo, failureHint, indexingText, resultTone, runSummary } from '../lib/labels'
 import { Link } from '../lib/router'
+import { DailyCheckStatus } from './DailyCheck'
 import { useApi } from '../lib/useApi'
 
 export function DashboardPage() {
@@ -159,7 +160,7 @@ function DashboardBody({ d }: { d: Dashboard }) {
                   <RunStatusBadge run={d.last_run} />
                   <span title={formatDate(d.last_run.started_at)}>{formatRelative(d.last_run.started_at)}</span>
                   <span className="muted small">
-                    #{d.last_run.id} · {d.last_run.trigger}
+                    #{d.last_run.id} · {TRIGGER_LABEL[d.last_run.trigger]}
                     {d.last_run.dry_run ? ' · dry run' : ''}
                   </span>
                 </span>
@@ -203,6 +204,12 @@ function DashboardBody({ d }: { d: Dashboard }) {
               )}
             </dd>
           </dl>
+          {d.daily_check && (
+            <>
+              <h3 className="section-title">Daily check</h3>
+              <DailyCheckStatus d={d.daily_check} />
+            </>
+          )}
           <p className="mt small">
             <Link to="/activity?tab=runs">All runs</Link>
           </p>

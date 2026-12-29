@@ -17,6 +17,7 @@ const SHORT: Record<RuleAction, string> = { remove_with_data: 'delete data', rem
 
 /** Detail: "Needs approval again: the action changed from “Remove torrent, keep data” to “Remove torrent and data”." */
 export function revocationText(r: Revocation): string {
+  if (r.message) return r.message // the server's sentence, since rc.6
   if (r.cause === 'vanished_sharer') return VANISHED_REVOKED
   if (REVOKED_BY[r.cause]) return REVOKED_BY[r.cause]
   if (r.from_action && r.to_action && r.from_action !== r.to_action) return `Needs approval again: the action changed from ${phrase(r.from_action)} to ${phrase(r.to_action)}.`
@@ -26,6 +27,7 @@ export function revocationText(r: Revocation): string {
 
 /** Queue row: "Needs approval again: the action changed from keep data to delete data." */
 export function revocationShort(r: Revocation): string {
+  if (r.message) return r.message
   if (r.cause === 'vanished_sharer') return VANISHED_REVOKED
   if (REVOKED_BY[r.cause]) return REVOKED_BY[r.cause]
   if (r.from_action && r.to_action && r.from_action !== r.to_action) return `Needs approval again: the action changed from ${SHORT[r.from_action]} to ${SHORT[r.to_action]}.`
@@ -36,4 +38,4 @@ export function revocationShort(r: Revocation): string {
 /** Shown while the candidate waits for approval, or waits again because its approval was withdrawn; the field
  * stays until the next owner verb. */
 export const pendingRevocation = (c: { status: string; approval_revoked?: Revocation | null }): Revocation | null =>
-  c.status === 'pending_approval' || (c.status === 'waiting' && c.approval_revoked != null && c.approval_revoked.cause !== 'more_destructive') ? (c.approval_revoked ?? null) : null
+  c.status === 'pending_approval' || (c.status === 'waiting' && c.approval_revoked != null && (c.approval_revoked.in_advance || c.approval_revoked.cause !== 'more_destructive')) || (c.approval_revoked?.in_advance && ['eligible', 'kept', 'not_superseded'].includes(c.status)) ? (c.approval_revoked ?? null) : null

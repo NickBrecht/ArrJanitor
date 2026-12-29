@@ -30,6 +30,8 @@ export const settings: Settings = {
   file_fetch_max_batches: 10,
   clean_cross_seeds: true, // the demo world has cross-seeds; the real default is off
   clean_unregistered: true, // same here: ids 38 and up; the real default is off
+  daily_check_enabled: true,
+  daily_check_time: '04:00',
   unregistered_min_scans: 3,
   unregistered_min_hours: 48,
 }
@@ -281,6 +283,7 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
           { client_id: -4, client_name: 'Old Deluge', hash: hash(9750 + id), name: s.name, reason: 'removed', last_seen_at: null },
         ]
       : [],
+    unmet: [], // unmet and approval are filled in by the mock server when it answers
     kind: 'superseded',
     requires_approval: !!s.unaccounted,
     unaccounted_files: s.unaccounted ?? 0,
@@ -293,7 +296,7 @@ export const candidates: Candidate[] = seeds.map((s, i) => {
     removal_confirmed: s.status === 'done' ? true : null,
     unregistered: null,
     reclaimable_uncertain: !!s.linked && s.decision !== 'keep' && deleteData,
-    approval_revoked: s.vanished ? { at: iso(0.4 * H), cause: 'vanished_sharer', from_action: 'remove_with_data', to_action: null } : s.revoked ? { at: iso(0.4 * H), cause: 'more_destructive', from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
+    approval_revoked: s.vanished ? { at: iso(0.4 * H), cause: 'vanished_sharer', in_advance: false, message: '', from_action: 'remove_with_data', to_action: null } : s.revoked ? { at: iso(0.4 * H), cause: 'more_destructive', in_advance: false, message: '', from_action: 'remove_keep_data', to_action: 'remove_with_data' } : null,
     action_tag: action === 'tag' ? rule.action_tag : null,
     media,
     reasons: s.reasons,
@@ -366,7 +369,7 @@ unregSeeds.forEach((u, i) => {
   const c: Candidate = {
     ...base,
     id, hash: hash(id), name: u.name, client_id: 1, client_name: 'Deluge', kind: 'unregistered', requires_approval: true, unaccounted_files: 0,
-    approval_revoked: u.withdrawn ? { at: iso(2 * H), cause: 'tracker_hold', from_action: 'remove_with_data', to_action: null } : null,
+    approval_revoked: u.withdrawn ? { at: iso(2 * H), cause: 'tracker_hold', in_advance: false, message: '', from_action: 'remove_with_data', to_action: null } : null,
     status, decision: status === 'waiting' ? 'waiting' : status === 'not_superseded' ? 'keep' : 'eligible',
     instance_ids: u.title ? [3] : [], rule_id: null, rule_name: null, tracker_host: u.host, planned_action: del ? 'remove_with_data' : 'remove_keep_data', delete_data: del,
     size_bytes: size, reclaimable_bytes: del ? size : 0, superseded_at: iso(u.sinceH * H), eligible_at: u.code === 'unregistered_not_persistent' ? iso((u.sinceH - 48) * H) : null, reasons,
@@ -431,6 +434,7 @@ export function summarize(c: Candidate): string {
   const files = `${c.delete_data ? 'its files are deleted too' : 'its files are kept'}${c.unaccounted_files ? `, but ${c.unaccounted_files} video files in it were never imported` : ''}`
   const next =
     c.status === 'pending_approval' || c.status === 'failed' ? `waits for your approval, ${files}`
+    : c.status === 'approved' && c.advance_approval ? `ready and approved in advance; the next daily check removes it, ${files}`
     : c.status === 'approved' ? `approved, runs next; ${files}`
     : c.status === 'eligible' ? 'ready, but report-only mode changes nothing'
     : c.status === 'done' ? 'removed'
@@ -439,6 +443,7 @@ export function summarize(c: Candidate): string {
     : c.status === 'excluded' ? 'you excluded it'
     : has('no_tracker_host') ? 'the client reports no tracker, so it is never removed automatically'
     : has('vanished_sharer') ? `waits until ${day(c.shares_data_with_vanished[0].hold_until)} because a torrent with the same files disappeared; your approval was withdrawn`
+    : c.advance_approval ? `you approved it in advance; the daily check removes it once it is ready, ${files}`
     : has('unregistered_tracker_unhealthy') ? `waits, because the tracker has problems${c.approval_revoked ? '; your approval was withdrawn' : ''}`
     : has('unregistered_tracker_hold') ? 'waits, because a deleted torrent cannot be told from a tracker problem yet'
     : has('unregistered_other_trackers') ? 'waits, because another tracker may still have it'
@@ -538,7 +543,7 @@ export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
     finished_at: iso(started - 42_000),
     error: status === 'failed' ? 'Database is locked' : null,
     failures: status === 'partial' ? [PARTIAL_FAILURES[partialAt]] : [],
-    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0, unregistered: 0, tracker_holds: [], removals_unconfirmed: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, ...((RUN_GROUPS[i] ?? []).some((g) => g.result === 'aborted') ? { actions_planned: 4, actions_ok: 1, actions_failed: 1, actions_aborted: 2 } : { actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_aborted: 0 }), actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, unregistered: 13, tracker_holds: trackerHolds(), removals_unconfirmed: 0, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
+    stats: partialAt >= 0 ? { torrents_seen: 412, arr_grabbed: 377, superseded: 0, eligible: 0, waiting: 0, actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_dry_run: 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: false, kept_by_media_server: 0, waiting_for_indexing: 0, groups: [], groups_aborted: 0, cross_seeds: 0, actions_aborted: 0, unregistered: 0, tracker_holds: [], removals_unconfirmed: 0, removed_in_advance: 0, forced: 0, approvals_withdrawn: 0 } : { torrents_seen: 412, arr_grabbed: 377, superseded: 24, eligible: 10, waiting: 9, ...((RUN_GROUPS[i] ?? []).some((g) => g.result === 'aborted') ? { actions_planned: 4, actions_ok: 1, actions_failed: 1, actions_aborted: 2 } : { actions_planned: 0, actions_ok: 0, actions_failed: 0, actions_aborted: 0 }), actions_dry_run: i === 5 ? 10 : 0, bytes_reclaimable: 0, bytes_freed: 0, evaluated: true, kept_by_media_server: 4, waiting_for_indexing: 7, cross_seeds: 4, unregistered: 13, tracker_holds: trackerHolds(), removals_unconfirmed: 0, removed_in_advance: 0, forced: 0, approvals_withdrawn: 0, groups: RUN_GROUPS[i] ?? [], groups_aborted: (RUN_GROUPS[i] ?? []).filter((g) => g.result === 'aborted').length },
   }
 })
 

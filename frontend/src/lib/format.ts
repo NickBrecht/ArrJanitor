@@ -37,6 +37,13 @@ export function formatDate(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? iso : dateFmt.format(d)
 }
 
+const dayTimeFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+/** Day and time without the year, for dates that are near: "30 Dec, 04:00". */
+export function formatDayTime(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : dayTimeFmt.format(d)
+}
+
 /** "3 h ago", "in 12 min". */
 export function formatRelative(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return '-'

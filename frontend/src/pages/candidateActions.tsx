@@ -4,18 +4,31 @@ import { api } from '../api/endpoints'
 import type { ConfirmOptions, FeedbackCtx } from '../lib/ctx'
 import { formatBytes, plural } from '../lib/format'
 import { ACTION_LABEL, statusLabel, VERB_LABEL } from '../lib/labels'
+import { WhenList } from '../components/WhenList'
+import { APPROVE_LATER, approvedText, CANCEL_APPROVAL, readyText } from '../lib/advance'
 import { filesPlan, unaccountedText } from '../lib/unregistered'
 
+export interface BulkError {
+  id: number
+  name: string
+  message: string
+}
 const sizeOf = (xs: Candidate[]) => xs.reduce((n, c) => n + c.size_bytes, 0)
 
 /** What approving these candidates would do. For several at once the server says it (bulk `preview`). */
 export function approveTotals(items: Candidate[]): BulkApproveTotals {
   const del = items.filter((c) => c.delete_data)
   const keep = items.filter((c) => !c.delete_data)
-  return { torrent_only: { count: keep.length, bytes: sizeOf(keep) }, with_data: { count: del.length, bytes: del.reduce((n, c) => n + c.reclaimable_bytes, 0) } }
+  return { torrent_only: { count: keep.length, bytes: sizeOf(keep) }, with_data: { count: del.length, bytes: del.reduce((n, c) => n + c.reclaimable_bytes, 0) }, in_advance: { count: 0, bytes: 0 } }
 }
 
-function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: number): ConfirmOptions {
+const isLater = (c: Candidate) => c.approval != null && !c.approval.can_approve_now && c.approval.can_approve_in_advance
+
+function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: BulkError[]): ConfirmOptions {
+  const later = items.filter(isLater)
+  const nowItems = items.filter((c) => !isLater(c))
+  const delNow = nowItems.filter((c) => c.delete_data).length
+  const delLater = later.filter((c) => c.delete_data).length
   const n = items.length
   const what = n === 1 ? `"${items[0].name}"` : plural(n, 'candidate')
   const del = t.with_data
@@ -24,10 +37,43 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: numbe
   const videos = items.filter((c) => unaccountedText(c) !== null && c.planned_action !== 'pause' && c.planned_action !== 'tag')
   const videosDeleted = videos.filter((c) => c.delete_data)
   return {
-    title: `Approve ${what}?`,
+    title: later.length === n ? `Approve ${what} for later?` : `Approve ${what}?`,
     body: (
       <>
-        <p>ArrJanitor checks the client once more, then does this right away.{refused > 0 && ` ${plural(refused, 'selected torrent')} cannot be approved now and ${refused === 1 ? 'is' : 'are'} left out.`}</p>
+        {nowItems.length > 0 && later.length === 0 && <p>ArrJanitor checks the client once more, then does this right away.</p>}
+        {later.length === n && (
+          <p>
+            <strong>Nothing is removed now.</strong> {n === 1 ? `${readyText(items[0], Date.now())}.` : ''} The daily check removes {n === 1 ? 'it' : 'each one'} once all its rules are met. Until then you can cancel.
+          </p>
+        )}
+        {nowItems.length > 0 && later.length > 0 && (
+          <div className="when-groups">
+            <section>
+              <h3>Removed now: {nowItems.length}</h3>
+              <p className="small muted">{delNow ? `${delNow} with files` : 'All files stay'}</p>
+              <WhenList items={nowItems} />
+            </section>
+            <section>
+              <h3>Removed later: {later.length}</h3>
+              <p className="small muted">By the daily check, once ready. You can cancel until then. {delLater ? `${delLater} with files` : 'All files stay'}</p>
+              <WhenList items={later} when />
+            </section>
+          </div>
+        )}
+        {refused.length > 0 && (
+          <div className="callout tone-info">
+            <div>
+              <strong>Left out: {refused.length}</strong>
+              <ul>
+                {refused.map((e) => (
+                  <li key={e.id}>
+                    {e.name}: {e.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
         <dl className="approve-totals">
           <div>
             <dt>
@@ -63,13 +109,14 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: numbe
             </div>
           </div>
         )}
-        {n > 1 && (
+        {n > 1 && (later.length === 0 || nowItems.length === 0) && (
           <ul className="approve-items" aria-label="Selected torrents" tabIndex={0}>
             {items.map((c) => (
               <li key={c.id}>
                 <span className="name">{c.name}</span>
                 <span className={`small ${c.delete_data ? 'text-danger' : 'muted'}`}>
                   {c.planned_action ? ACTION_LABEL[c.planned_action] : 'No action'} · {formatBytes(c.size_bytes)}
+                  {isLater(c) && ` · ${readyText(c, Date.now())}`}
                 </span>
               </li>
             ))}
@@ -78,7 +125,7 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: numbe
         {del.count > 0 ? (
           <div className="callout tone-danger">
             <div>
-              <strong>Up to {formatBytes(del.bytes)} of files will be permanently deleted from disk.</strong> This cannot be undone.
+              <strong>Up to {formatBytes(del.bytes)} of files will be permanently deleted from disk{delNow === 0 && later.length ? ' later' : delLater ? ', some of them later' : ''}.</strong> {delNow === 0 && later.length ? 'You are not asked again before that.' : 'This cannot be undone.'}
             </div>
           </div>
         ) : (
@@ -86,49 +133,59 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: numbe
         )}
       </>
     ),
-    confirmLabel: del.count ? `Approve and delete ${formatBytes(del.bytes)}` : 'Approve',
-    danger: del.count > 0,
-    acknowledge: del.count ? `I understand that ${formatBytes(del.bytes)} of files will be deleted${videosDeleted.length ? ', including videos that were never imported' : ''}.` : undefined,
+    confirmLabel: later.length === n ? APPROVE_LATER : del.count ? `Approve and delete ${formatBytes(del.bytes)}` : 'Approve',
+    danger: delNow > 0 || (later.length === 0 && del.count > 0),
+    acknowledge: del.count ? `I understand that ${formatBytes(del.bytes)} of files will be deleted${delNow === 0 && later.length ? ' later, without another question' : delLater ? ', now and later' : ''}${videosDeleted.length ? ', including videos that were never imported' : ''}.` : undefined,
   }
 }
 
 /** The owner's own choice about the files of ONE unregistered torrent (SPEC 5.7 U7), with its own confirmation. */
 export function filesChoiceConfirm(c: Candidate, deleteData: boolean): ConfirmOptions {
   const why = filesPlan({ ...c, delete_data: false }).why
+  const later = isLater(c)
+  const when = later ? 'by the daily check once it is ready' : 'right away'
   if (!deleteData)
     return {
       title: `Approve "${c.name}" and keep its files?`,
-      body: <p>The torrent is removed from {c.client_name} right away. Its files ({formatBytes(c.size_bytes)}) stay on disk. ArrJanitor cannot put a removed torrent back.</p>,
-      confirmLabel: 'Approve, keep files',
+      body: <p>The torrent is removed from {c.client_name} {when}. Its files ({formatBytes(c.size_bytes)}) stay on disk. ArrJanitor cannot put a removed torrent back.</p>,
+      confirmLabel: later ? 'Approve for later, keep files' : 'Approve, keep files',
     }
   return {
     title: 'Delete the files too?',
     body: (
       <>
         <p>
-          <strong>{c.name}</strong> is removed from {c.client_name} right away, and <strong>{formatBytes(c.size_bytes)} of files are permanently deleted from disk.</strong> This cannot be undone.
+          <strong>{c.name}</strong> is removed from {c.client_name} {when}, and <strong>{formatBytes(c.size_bytes)} of files are permanently deleted from disk.</strong> This cannot be undone.
         </p>
         {unaccountedText(c) && (
           <div className="callout tone-danger">
             <div>
-              <strong>{unaccountedText(c)}</strong> They may be your only copy.
+              <strong>{unaccountedText(c)}</strong> {c.unaccounted_files === 1 ? 'It' : 'They'} may be your only copy.
             </div>
           </div>
         )}
         <p>ArrJanitor would keep these files: {why} Check that you do not need them.</p>
       </>
     ),
-    confirmLabel: `Approve and delete ${formatBytes(c.size_bytes)}`,
+    confirmLabel: later ? `Approve for later and delete ${formatBytes(c.size_bytes)}` : `Approve and delete ${formatBytes(c.size_bytes)}`,
     danger: true,
     acknowledge: `Delete the files of this torrent (${formatBytes(c.size_bytes)}).`,
   }
 }
 
-export function verbConfirm(verb: CandidateVerb, items: Candidate[], totals: BulkApproveTotals = approveTotals(items), refused = 0): ConfirmOptions | null {
+export function verbConfirm(verb: CandidateVerb, items: Candidate[], totals: BulkApproveTotals = approveTotals(items), refused: BulkError[] = []): ConfirmOptions | null {
   const n = items.length
   const what = n === 1 ? `"${items[0].name}"` : plural(n, 'candidate')
   const size = sizeOf(items)
   if (verb === 'approve') return approveConfirm(items, totals, refused)
+  if (verb === 'cancel')
+    return n === 1
+      ? null
+      : {
+          title: `Cancel the approval of ${what}?`,
+          body: <p>None of them is removed. They stay in the list, and you can approve them again at any time.</p>,
+          confirmLabel: CANCEL_APPROVAL,
+        }
   if (verb === 'exclude')
     return {
       title: `Exclude ${what}?`,
@@ -166,29 +223,33 @@ export async function runVerb(
   /** approve of one unregistered torrent only: the owner's choice about its files */
   deleteData?: boolean,
 ): Promise<number | null | undefined> {
+  const inAdvance = verb === 'approve' && items.some(isLater)
   try {
     if (items.length === 1) {
       const c = verb === 'approve' && deleteData !== undefined ? filesChoiceConfirm(items[0], deleteData) : verbConfirm(verb, items)
       if (c && !(await deps.confirm(c))) return undefined
-      const r = await api.candidates.act(items[0].id, verb, deleteData)
-      deps.toast(`${VERB_LABEL[verb]}: ${items[0].name} → ${statusLabel(r.candidate.status, r.candidate.kind)}`)
+      const r = await api.candidates.act(items[0].id, verb, { deleteData, inAdvance })
+      const a = r.candidate.advance_approval
+      deps.toast(a ? `${items[0].name}: ${approvedText(a).main}` : verb === 'cancel' ? `${items[0].name}: approval cancelled, nothing is removed` : `${VERB_LABEL[verb]}: ${items[0].name} → ${statusLabel(r.candidate.status, r.candidate.kind)}`)
       return r.apply_run_id
     }
     let c: ConfirmOptions | null
     if (verb === 'approve') {
       // Ask the server what these ids would do now, so the numbers shown are the numbers used.
-      const p = await api.candidates.bulk(items.map((i) => i.id), verb, true)
+      const p = await api.candidates.bulk(items.map((i) => i.id), verb, { preview: true, inAdvance })
       if (!p.updated.length) {
         deps.toast(`None of these can be approved now: ${p.errors[0]?.message ?? 'they changed'}`, 'warn')
         return undefined
       }
+      const left = p.errors.map((e) => ({ id: e.id, name: items.find((i) => i.id === e.id)?.name ?? `#${e.id}`, message: e.message }))
       items = items.filter((i) => p.updated.includes(i.id))
-      c = verbConfirm(verb, items, p.approve_totals ?? undefined, p.errors.length)
+      c = verbConfirm(verb, items, p.approve_totals ?? undefined, left)
     } else c = verbConfirm(verb, items)
     if (c && !(await deps.confirm(c))) return undefined
     const r = await api.candidates.bulk(
       items.map((i) => i.id),
       verb,
+      { inAdvance },
     )
     if (r.errors.length) {
       const first = r.errors[0]

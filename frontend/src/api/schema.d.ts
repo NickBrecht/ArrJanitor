@@ -140,6 +140,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/candidates/force": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Force exactly what a preview showed
+         * @description Starts a fresh scan and then removes the previewed torrents, and nothing else. 409 when the token is unknown,
+         *     used or expired, or in report mode; also when the situation is worse than previewed (``details.preview`` holds the
+         *     new preview). What only the fresh scan finds is reported by GET /candidates/force/{id} as "refused".
+         */
+        post: operations["force_candidates_api_v1_candidates_force_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/candidates/force/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What forcing the named candidates would do
+         * @description SPEC 6.8. Changes nothing. Lists per torrent the rules that would be overridden, with real numbers, what happens
+         *     to the files, and who else is affected. 404 for an unknown id.
+         */
+        post: operations["preview_force_api_v1_candidates_force_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/candidates/force/{force_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Poll until done, refused or failed */
+        get: operations["get_force_api_v1_candidates_force__force_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/candidates/{candidate_id}": {
         parameters: {
             query?: never;
@@ -168,6 +228,23 @@ export interface paths {
         put?: never;
         /** Manual mode only (409 otherwise); starts an apply run */
         post: operations["approve_candidate_api_v1_candidates__candidate_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/candidates/{candidate_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes an approval back */
+        post: operations["cancel_candidate_api_v1_candidates__candidate_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -776,10 +853,55 @@ export interface components {
          * @enum {string}
          */
         ActionStatus: "ok" | "failed" | "dry_run" | "gone" | "aborted";
+        /**
+         * AdvanceApprovalOut
+         * @description SPEC 6.7: approved before it was ready. Only the daily check removes it.
+         */
+        AdvanceApprovalOut: {
+            action: components["schemas"]["RuleAction"];
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            /** Approved By */
+            approved_by: string;
+            /** Delete Data */
+            delete_data: boolean;
+            /** Expected Removal At */
+            expected_removal_at: string | null;
+            /** Ready At */
+            ready_at: string | null;
+            /** Ready At When Approved */
+            ready_at_when_approved: string | null;
+            /** Unaccounted Files */
+            unaccounted_files: number;
+            /**
+             * Waits For
+             * @default []
+             */
+            waits_for: components["schemas"]["SharedMemberOut"][];
+        };
         /** ApiKeyOut */
         ApiKeyOut: {
             /** Api Key */
             api_key: string;
+        };
+        /**
+         * ApprovalInfoOut
+         * @description What the owner can do now, and why not (SPEC 6.7). For every candidate, whatever its status.
+         */
+        ApprovalInfoOut: {
+            /** Can Approve In Advance */
+            can_approve_in_advance: boolean;
+            /** Can Approve Now */
+            can_approve_now: boolean;
+            /** Can Force */
+            can_force: boolean;
+            /** Message */
+            message: string;
+            /** Ready At */
+            ready_at: string | null;
         };
         /** ApprovalRevokedOut */
         ApprovalRevokedOut: {
@@ -794,6 +916,16 @@ export interface components {
              */
             cause: string;
             from_action: components["schemas"]["RuleAction"] | null;
+            /**
+             * In Advance
+             * @default false
+             */
+            in_advance: boolean;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
             to_action: components["schemas"]["RuleAction"] | null;
         };
         /**
@@ -805,7 +937,7 @@ export interface components {
          * AuditEvent
          * @enum {string}
          */
-        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "tracker_hold_started" | "tracker_hold_ended" | "removal_confirmed" | "client_list_held" | "client_list_accepted" | "auth";
+        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "tracker_hold_started" | "tracker_hold_ended" | "approval_withdrawn" | "daily_check" | "force" | "removal_confirmed" | "client_list_held" | "client_list_accepted" | "auth";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["RuleAction"] | null;
@@ -871,6 +1003,13 @@ export interface components {
          *     data of one unregistered torrent is never part of a bulk request (SPEC 5.7 U8).
          */
         BulkApproveTotals: {
+            /**
+             * @default {
+             *       "bytes": 0,
+             *       "count": 0
+             *     }
+             */
+            in_advance: components["schemas"]["BulkBytes"];
             torrent_only: components["schemas"]["BulkBytes"];
             with_data: components["schemas"]["BulkBytes"];
         };
@@ -903,11 +1042,21 @@ export interface components {
         CandidateApproveIn: {
             /** Delete Data */
             delete_data?: boolean | null;
+            /**
+             * In Advance
+             * @default false
+             */
+            in_advance: boolean;
         };
         /** CandidateBulkIn */
         CandidateBulkIn: {
             /** Ids */
             ids: number[];
+            /**
+             * In Advance
+             * @default false
+             */
+            in_advance: boolean;
             /**
              * Preview
              * @default false
@@ -949,6 +1098,8 @@ export interface components {
         CandidateOut: {
             /** Action Tag */
             action_tag: string | null;
+            advance_approval?: components["schemas"]["AdvanceApprovalOut"] | null;
+            approval?: components["schemas"]["ApprovalInfoOut"] | null;
             approval_revoked?: components["schemas"]["ApprovalRevokedOut"] | null;
             /** Client Id */
             client_id: number;
@@ -1074,6 +1225,11 @@ export interface components {
              * @default 0
              */
             unaccounted_files: number;
+            /**
+             * Unmet
+             * @default []
+             */
+            unmet: components["schemas"]["UnmetRuleOut"][];
             unregistered?: components["schemas"]["UnregisteredOut"] | null;
             /**
              * Updated At
@@ -1095,7 +1251,7 @@ export interface components {
          * CandidateVerb
          * @enum {string}
          */
-        CandidateVerb: "approve" | "skip" | "exclude" | "reset";
+        CandidateVerb: "approve" | "skip" | "exclude" | "cancel" | "reset";
         /**
          * ClientAcceptListIn
          * @description The owner confirms that the torrents are really gone. ``listed`` repeats ``list_hold.listed`` as shown.
@@ -1286,6 +1442,40 @@ export interface components {
          * @enum {string}
          */
         CrossSeedPolicy: "remove_torrent_only" | "skip";
+        /**
+         * DailyCheckOut
+         * @description SPEC 6.7.
+         */
+        DailyCheckOut: {
+            /** Approved Ready */
+            approved_ready: number;
+            /** Approved Waiting */
+            approved_waiting: number;
+            /** Due Next */
+            due_next: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Last At */
+            last_at: string | null;
+            /** Last Removal At */
+            last_removal_at: string | null;
+            /** Last Result */
+            last_result: string | null;
+            /** Last Run Id */
+            last_run_id: number | null;
+            /** Limit Per Run */
+            limit_per_run: number;
+            /** Message */
+            message: string;
+            /** Next At */
+            next_at: string | null;
+            /** Runs Next */
+            runs_next: number;
+            /** Time */
+            time: string;
+            /** Timezone */
+            timezone: string;
+        };
         /** DashboardListHoldOut */
         DashboardListHoldOut: {
             /** Client Id */
@@ -1305,6 +1495,7 @@ export interface components {
              * @default []
              */
             client_list_holds: components["schemas"]["DashboardListHoldOut"][];
+            daily_check?: components["schemas"]["DailyCheckOut"] | null;
             /** Evaluated At */
             evaluated_at?: string | null;
             /**
@@ -1464,6 +1655,132 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** ForceIn */
+        ForceIn: {
+            /** Token */
+            token: string;
+        };
+        /** ForceItemIn */
+        ForceItemIn: {
+            /** Delete Data */
+            delete_data?: boolean | null;
+            /** Id */
+            id: number;
+            /**
+             * Whole Group
+             * @default false
+             */
+            whole_group: boolean;
+        };
+        /** ForceItemOut */
+        ForceItemOut: {
+            action: components["schemas"]["RuleAction"];
+            /** Blockers */
+            blockers: components["schemas"]["ReasonOut"][];
+            /** Bytes Freed */
+            bytes_freed: number;
+            /** Candidate Id */
+            candidate_id: number;
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            /** Data Message */
+            data_message: string;
+            /** Delete Data */
+            delete_data: boolean;
+            /** Group */
+            group: string | null;
+            /** Hash */
+            hash: string;
+            /** Hit And Run */
+            hit_and_run: boolean;
+            kind: components["schemas"]["CandidateKind"];
+            /** Name */
+            name: string;
+            /**
+             * Not Included
+             * @default []
+             */
+            not_included: components["schemas"]["SharedMemberOut"][];
+            /** Overrides */
+            overrides: components["schemas"]["UnmetRuleOut"][];
+            /** Requested */
+            requested: boolean;
+            /** Rule Name */
+            rule_name: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Tracker Host */
+            tracker_host: string | null;
+            /** Unaccounted Files */
+            unaccounted_files: number;
+        };
+        /** ForceOut */
+        ForceOut: {
+            /** Id */
+            id: number;
+            /** Message */
+            message: string;
+            preview?: components["schemas"]["ForcePreviewOut"] | null;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /**
+             * Results
+             * @default []
+             */
+            results: components["schemas"]["ForceResultOut"][];
+            /** Run Id */
+            run_id: number | null;
+            status: components["schemas"]["ForceStatus"];
+        };
+        /** ForcePreviewIn */
+        ForcePreviewIn: {
+            /** Items */
+            items: components["schemas"]["ForceItemIn"][];
+        };
+        /**
+         * ForcePreviewOut
+         * @description What forcing would do, from the last evaluated scan. Nothing is changed by asking.
+         */
+        ForcePreviewOut: {
+            /** Evaluated At */
+            evaluated_at: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Items */
+            items: components["schemas"]["ForceItemOut"][];
+            /** Refused */
+            refused?: string | null;
+            /** Token */
+            token: string | null;
+            torrent_only: components["schemas"]["BulkBytes"];
+            /** Warnings */
+            warnings: string[];
+            with_data: components["schemas"]["BulkBytes"];
+        };
+        /** ForceResultOut */
+        ForceResultOut: {
+            /** Bytes Freed */
+            bytes_freed: number;
+            /** Candidate Id */
+            candidate_id: number;
+            /** Error */
+            error: string | null;
+            /** Name */
+            name: string;
+            result: components["schemas"]["ActionStatus"];
+        };
+        /**
+         * ForceStatus
+         * @enum {string}
+         */
+        ForceStatus: "queued" | "running" | "done" | "refused" | "failed";
         /** HealthOut */
         HealthOut: {
             /**
@@ -1870,7 +2187,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -2060,6 +2377,11 @@ export interface components {
              */
             actions_planned: number;
             /**
+             * Approvals Withdrawn
+             * @default 0
+             */
+            approvals_withdrawn: number;
+            /**
              * Arr Grabbed
              * @default 0
              */
@@ -2090,6 +2412,11 @@ export interface components {
              */
             evaluated: boolean;
             /**
+             * Forced
+             * @default 0
+             */
+            forced: number;
+            /**
              * Groups
              * @default []
              */
@@ -2109,6 +2436,11 @@ export interface components {
              * @default 0
              */
             removals_unconfirmed: number;
+            /**
+             * Removed In Advance
+             * @default 0
+             */
+            removed_in_advance: number;
             /**
              * Superseded
              * @default 0
@@ -2149,7 +2481,7 @@ export interface components {
          * RunTrigger
          * @enum {string}
          */
-        RunTrigger: "scheduled" | "manual" | "apply";
+        RunTrigger: "scheduled" | "manual" | "apply" | "daily_check" | "force";
         /**
          * SeedRequirement
          * @enum {string}
@@ -2181,6 +2513,16 @@ export interface components {
             cross_seed_policy: components["schemas"]["CrossSeedPolicy"];
             /** Cross Seeds Use Hardlinks */
             cross_seeds_use_hardlinks: boolean;
+            /**
+             * Daily Check Enabled
+             * @default true
+             */
+            daily_check_enabled: boolean;
+            /**
+             * Daily Check Time
+             * @default 04:00
+             */
+            daily_check_time: string;
             /** File Fetch Batch Size */
             file_fetch_batch_size: number;
             /** File Fetch Max Batches */
@@ -2216,6 +2558,10 @@ export interface components {
             cross_seed_policy?: components["schemas"]["CrossSeedPolicy"] | null;
             /** Cross Seeds Use Hardlinks */
             cross_seeds_use_hardlinks?: boolean | null;
+            /** Daily Check Enabled */
+            daily_check_enabled?: boolean | null;
+            /** Daily Check Time */
+            daily_check_time?: string | null;
             /** File Fetch Batch Size */
             file_fetch_batch_size?: number | null;
             /** File Fetch Max Batches */
@@ -2244,6 +2590,20 @@ export interface components {
             setup_token: string;
             /** Username */
             username: string;
+        };
+        /** SharedMemberOut */
+        SharedMemberOut: {
+            /** Candidate Id */
+            candidate_id: number | null;
+            /** Client Id */
+            client_id: number;
+            /** Client Name */
+            client_name: string;
+            /** Hash */
+            hash: string;
+            /** Name */
+            name: string;
+            status: components["schemas"]["CandidateStatus"] | null;
         };
         /** SharedTorrentRef */
         SharedTorrentRef: {
@@ -2315,6 +2675,11 @@ export interface components {
              * Format: date-time
              */
             started_at: string;
+            /**
+             * Timezone
+             * @default UTC
+             */
+            timezone: string;
             /** Version */
             version: string;
         };
@@ -2530,6 +2895,27 @@ export interface components {
             state: components["schemas"]["TrackerState"];
             tracker_class: components["schemas"]["TrackerClass"];
         };
+        /**
+         * UnmetRuleOut
+         * @description A waiting rule that is not met, with real numbers (SPEC 6.8).
+         */
+        UnmetRuleOut: {
+            code: components["schemas"]["ReasonCode"];
+            /** Have */
+            have: number | null;
+            /** Message */
+            message: string;
+            /** Need */
+            need: number | null;
+            unit: components["schemas"]["UnmetUnit"] | null;
+            /** Until */
+            until: string | null;
+        };
+        /**
+         * UnmetUnit
+         * @enum {string}
+         */
+        UnmetUnit: "seconds" | "ratio" | "scans";
         /**
          * UnreadSharerOut
          * @description SPEC 6.4b: a last-seen torrent of a client not read in the run (disabled or removed) that may use the data.
@@ -3087,6 +3473,8 @@ export interface operations {
                 q?: string | null;
                 sort?: components["schemas"]["CandidateSort"];
                 order?: components["schemas"]["SortOrder"];
+                /** @description true: only candidates approved in advance (SPEC 6.7); false: only others */
+                advance?: boolean | null;
                 /** @description true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed */
                 cross_seed?: boolean | null;
                 /** @description superseded or unregistered (SPEC 5.7) */
@@ -3241,6 +3629,238 @@ export interface operations {
             };
         };
     };
+    force_candidates_api_v1_candidates_force_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForceOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_force_api_v1_candidates_force_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForcePreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForcePreviewOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_force_api_v1_candidates_force__force_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                force_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForceOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_candidate_api_v1_candidates__candidate_id__get: {
         parameters: {
             query?: never;
@@ -3331,6 +3951,82 @@ export interface operations {
                 "application/json": components["schemas"]["CandidateApproveIn"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateActionOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancel_candidate_api_v1_candidates__candidate_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidate_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

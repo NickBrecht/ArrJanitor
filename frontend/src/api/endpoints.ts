@@ -22,6 +22,8 @@ export interface CandidateQuery {
   cross_seed?: boolean
   /** superseded | unregistered (SPEC 5.7) */
   kind?: T.CandidateKind
+  /** true: only candidates approved in advance (SPEC 6.7) */
+  advance?: boolean
 }
 export interface AuditQuery {
   page?: number
@@ -126,10 +128,20 @@ export const api = {
   candidates: {
     list: (q: CandidateQuery = {}) => get<T.Page<T.Candidate>>('/candidates', { ...q }),
     get: (id: number) => get<T.Candidate>(`/candidates/${id}`),
-    /** deleteData: only for approve of an unregistered torrent (SPEC 5.7 U7); omitted = the default shown */
-    act: (id: number, verb: T.CandidateVerb, deleteData?: boolean) => post<T.CandidateActionOut>(`/candidates/${id}/${verb}`, deleteData === undefined ? undefined : { delete_data: deleteData }),
+    /** Only for approve. deleteData: unregistered torrents (SPEC 5.7 U7), omitted = the default shown. inAdvance: a
+     * torrent that still waits; the daily check removes it once it is ready (SPEC 6.7). */
+    act: (id: number, verb: T.CandidateVerb, opts: { deleteData?: boolean; inAdvance?: boolean } = {}) =>
+      post<T.CandidateActionOut>(
+        `/candidates/${id}/${verb}`,
+        opts.deleteData === undefined && !opts.inAdvance ? undefined : { ...(opts.deleteData === undefined ? {} : { delete_data: opts.deleteData }), ...(opts.inAdvance ? { in_advance: true } : {}) },
+      ),
     /** preview: changes nothing, answers what approving these ids would do */
-    bulk: (ids: number[], verb: T.CandidateVerb, preview = false) => post<T.CandidateBulkOut>('/candidates/bulk', { ids, verb, preview }),
+    bulk: (ids: number[], verb: T.CandidateVerb, opts: { preview?: boolean; inAdvance?: boolean } = {}) =>
+      post<T.CandidateBulkOut>('/candidates/bulk', { ids, verb, preview: opts.preview ?? false, in_advance: opts.inAdvance ?? false }),
+    /** SPEC 6.8: remove named torrents ahead of time. The preview changes nothing; its token confirms exactly it, once. */
+    forcePreview: (items: T.ForceItemIn[]) => post<T.ForcePreview>('/candidates/force/preview', { items }),
+    force: (token: string) => post<T.Force>('/candidates/force', { token }),
+    forceStatus: (id: number) => get<T.Force>(`/candidates/force/${id}`),
   },
 
   /** SPEC 5.7: torrents their tracker has deleted */

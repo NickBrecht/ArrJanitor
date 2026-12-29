@@ -136,7 +136,7 @@ describe('labels for the new states', () => {
 })
 
 describe('approval withdrawn because a torrent with the same files vanished', () => {
-  const r = { at: at(-1), cause: 'vanished_sharer', from_action: 'remove_with_data' as const, to_action: null }
+  const r = { at: at(-1), cause: 'vanished_sharer', in_advance: false, message: '', from_action: 'remove_with_data' as const, to_action: null }
   it('is shown while the candidate waits', () => {
     expect(pendingRevocation({ status: 'waiting', approval_revoked: r })).toBe(r)
     expect(pendingRevocation({ status: 'skipped', approval_revoked: r })).toBeNull()
@@ -153,7 +153,7 @@ describe('eligibility without a tracker', () => {
 
 describe('approval withdrawn for other causes', () => {
   it.each([['tracker_hold', /tracker has problems, or reported many/], ['other_kind', /reason for removing this torrent changed/]])('%s', (cause, words) => {
-    const r = { at: at(-1), cause, from_action: 'remove_keep_data' as const, to_action: null }
+    const r = { at: at(-1), cause, in_advance: false, message: '', from_action: 'remove_keep_data' as const, to_action: null }
     expect(pendingRevocation({ status: 'waiting', approval_revoked: r })).toBe(r)
     expect(revocationText(r)).toMatch(/^Your approval was withdrawn/)
     expect(revocationShort(r)).toMatch(words)

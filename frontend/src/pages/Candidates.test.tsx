@@ -16,7 +16,7 @@ const since = new Date(Date.now() - 20 * 3_600_000).toISOString()
 const row = (id: number, over: Partial<Candidate> = {}) =>
   ({
     id, name: `T${id}`, client_name: 'Deluge', kind: 'unregistered', requires_approval: true, status: 'pending_approval', planned_action: 'remove_keep_data', delete_data: false, size_bytes: 1024, reclaimable_bytes: 0,
-    superseded_at: since, eligible_at: null, unaccounted_files: 0, media: [], reasons: [], media_server_checks: [], shares_data_with: [], shares_data_with_other_clients: [], possible_linked_copies: [], data_group: [],
+    superseded_at: since, eligible_at: null, unmet: [], unaccounted_files: 0, media: [], reasons: [], media_server_checks: [], shares_data_with: [], shares_data_with_other_clients: [], possible_linked_copies: [], data_group: [],
     unregistered: { tracker_host: 'tracker.example.org', message: 'Unregistered torrent', since, scans: 2, required_scans: 3, confirmed_from: new Date(Date.now() + 28 * 3_600_000 + 60_000).toISOString(), data_choice: 'keep', delete_data_chosen: null }, ...over,
   }) as Candidate
 

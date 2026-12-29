@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { Badge, Breakable, Callout, CrossSeedBadge, UnregisteredBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
 import { formatBytes, formatDate, formatHours, formatRatio, formatRelative, formatSeconds, plural, shortHash } from '../lib/format'
-import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, statusLabel, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, allowedVerbs, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
+import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, statusLabel, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
 import { pendingRevocation, revocationText } from '../lib/approvalScope'
 import { Link } from '../lib/router'
 import { useApi } from '../lib/useApi'
@@ -15,6 +15,9 @@ import { eligibility } from '../lib/eligibility'
 import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
 import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, type NoteInput } from '../lib/dataNotes'
 import { filesPlan } from '../lib/unregistered'
+import { APPROVE_LATER, CANCEL_APPROVAL, offers } from '../lib/advance'
+import { WaitInfo } from '../components/WaitInfo'
+import { ForceDialog } from './ForceDialog'
 import { NeverImported, UnregisteredDetail } from './Unregistered'
 
 interface Extra {
@@ -48,10 +51,12 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
     onChanged(runId)
   }
 
-  const verbs = c ? allowedVerbs(c.status, mode, c.requires_approval) : []
+  const o = c ? offers(c, mode) : null
+  const [forcing, setForcing] = useState(false)
   // The other choice about the files, only where the server allows one (SPEC 5.7 U7).
-  const otherFiles = c?.kind === 'unregistered' && c.unregistered && c.unregistered.data_choice !== 'keep_required' && verbs.includes('approve') ? !c.delete_data : null
+  const otherFiles = c?.kind === 'unregistered' && c.unregistered && c.unregistered.data_choice !== 'keep_required' && (o?.now || o?.later) ? !c.delete_data : null
   return (
+    <>
     <Modal
       title={c ? <Breakable text={c.name} /> : 'Candidate'}
       onClose={onClose}
@@ -69,9 +74,24 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
               )}
               {c.kind !== 'unregistered' && mode !== 'manual' && c.status === 'eligible' && <span className="small muted">Approval is only available in manual approval mode.</span>}
             </div>
-            {verbs.map((v) => (
-              <button key={v} type="button" className={`btn${v === 'approve' ? (c.delete_data || c.kind !== 'unregistered' ? ' danger' : ' primary') : ''}`} disabled={busy !== null} onClick={() => void act(v)}>
-                {busy === v ? <Spinner small /> : <Icon name={v === 'approve' ? 'check' : v === 'skip' ? 'skip' : v === 'exclude' ? 'ban' : 'undo'} size={16} />} {v === 'approve' && c.kind === 'unregistered' ? (c.delete_data ? 'Approve and delete files' : 'Approve, files stay') : VERB_LABEL[v]}
+            {o?.now && (
+              <button type="button" className={`btn${c.delete_data || c.kind !== 'unregistered' ? ' danger' : ' primary'}`} disabled={busy !== null} onClick={() => void act('approve')}>
+                {busy === 'approve' ? <Spinner small /> : <Icon name="check" size={16} />} {c.advance_approval ? "Don't wait, remove it now" : c.kind === 'unregistered' ? (c.delete_data ? 'Approve and delete files' : 'Approve, files stay') : VERB_LABEL.approve}
+              </button>
+            )}
+            {o?.later && (
+              <button type="button" className="btn primary" disabled={busy !== null} onClick={() => void act('approve')}>
+                {busy === 'approve' ? <Spinner small /> : <Icon name="check" size={16} />} {APPROVE_LATER}
+              </button>
+            )}
+            {o?.cancel && (
+              <button type="button" className="btn" disabled={busy !== null} onClick={() => void act('cancel')}>
+                {busy === 'cancel' ? <Spinner small /> : <Icon name="undo" size={16} />} {CANCEL_APPROVAL}
+              </button>
+            )}
+            {o?.other.map((v) => (
+              <button key={v} type="button" className="btn" disabled={busy !== null} onClick={() => void act(v)}>
+                {busy === v ? <Spinner small /> : <Icon name={v === 'skip' ? 'skip' : v === 'exclude' ? 'ban' : 'undo'} size={16} />} {VERB_LABEL[v]}
               </button>
             ))}
             <button type="button" className="btn" onClick={onClose}>
@@ -81,12 +101,23 @@ export function CandidateDetail({ id, mode, onClose, onChanged }: { id: number; 
         )
       }
     >
-      {!c ? q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : <Loading /> : <Body c={c} mode={mode} extra={extra.data} extraLoading={extra.loading} />}
+      {!c ? q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : <Loading /> : <Body c={c} mode={mode} extra={extra.data} extraLoading={extra.loading} onForce={() => setForcing(true)} />}
     </Modal>
+    {forcing && c && (
+      <ForceDialog
+        targets={[{ id: c.id, name: c.name }]}
+        onClose={() => {
+          setForcing(false)
+          q.reload()
+        }}
+        onDone={() => onChanged(null)}
+      />
+    )}
+    </>
   )
 }
 
-function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extra: Extra | undefined; extraLoading: boolean }) {
+function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: Mode; extra: Extra | undefined; extraLoading: boolean; onForce: () => void }) {
   const [copied, setCopied] = useState(false)
   const [now] = useState(() => Date.now())
   const unreg = c.kind === 'unregistered'
@@ -122,6 +153,12 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
         </Callout>
       )}
       <StateNotes c={c} />
+      {(c.status === 'waiting' || c.advance_approval) && (
+        <section className="when-box">
+          <h3>{c.status === 'waiting' ? 'What it waits for' : 'Approved in advance'}</h3>
+          <WaitInfo c={c} now={now} full />
+        </section>
+      )}
       {mediaServerHeadline(c) && (
         <Callout tone="warn" title={`${mediaServerHeadline(c)}.`}>
           ArrJanitor keeps this torrent while a media server still shows a file that came from it. Details under Media servers below.
@@ -275,7 +312,29 @@ function Body({ c, mode, extra, extraLoading }: { c: Candidate; mode: Mode; extr
       {sizesUnknown && <p className="small text-warn">{sizesUnknown}</p>}
       {fileListNote(c) && <Callout tone="warn" title="No usable file list.">{fileListNote(c)}</Callout>}
       <DataGroup c={c} />
+      <ForceSection c={c} mode={mode} onForce={onForce} />
     </div>
+  )
+}
+
+/** Kept away from the approve button on purpose: this skips rules. */
+export function ForceSection({ c, mode, onForce }: { c: Pick<Candidate, 'status' | 'approval'>; mode: Mode; onForce: () => void }) {
+  // Only where rules are still open: a ready torrent is simply approved.
+  if (!c.approval || c.status !== 'waiting') return null
+  if (mode === 'report')
+    return <p className="small muted mt">Remove now is not available: report-only mode never removes anything.</p>
+  return (
+    <section className="force-section">
+      <h3>Remove it before it is ready</h3>
+      <p className="small">
+        {c.approval.can_force
+          ? 'This skips rules it does not meet yet, such as seed time. The tracker may count that against you. You see everything first; nothing is removed until you confirm.'
+          : 'This torrent cannot be removed ahead of time.'}
+      </p>
+      <button type="button" className={`btn${c.approval.can_force ? ' danger-outline' : ''}`} onClick={onForce}>
+        {c.approval.can_force ? 'Remove now…' : 'Show why'}
+      </button>
+    </section>
   )
 }
 

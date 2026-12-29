@@ -17,6 +17,7 @@ import type {
   Rule,
   Run,
   RunStatus,
+  RunTrigger,
 } from '../api/types'
 import { formatBytes, formatCount, formatHours, formatRatio, formatRelative, plural } from './format'
 
@@ -119,6 +120,7 @@ export const ACTION_TONE: Record<RuleAction, Tone> = {
 
 export const VERB_LABEL: Record<CandidateVerb, string> = {
   approve: 'Approve',
+  cancel: 'Cancel approval',
   skip: 'Skip',
   exclude: 'Exclude',
   reset: 'Reset',
@@ -160,6 +162,7 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   file_lists_incomplete: 'Waiting for file-list indexing',
   no_tracker_host: 'No tracker reported',
   vanished_sharer: 'A torrent with the same files disappeared',
+  awaits_daily_check: 'Approved, removed by the next daily check',
   unregistered: 'Unregistered',
   unregistered_not_persistent: 'Not confirmed for long enough yet',
   unregistered_tracker_hold: 'On hold: the tracker may have a problem',
@@ -229,6 +232,9 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   failed: 'Failed',
 }
 
+/** What started a run. */
+export const TRIGGER_LABEL: Record<RunTrigger, string> = { scheduled: 'scheduled', manual: 'started by you', apply: 'after an approval', daily_check: 'daily check', force: 'removal ahead of time' }
+
 export const EVENT_LABEL: Record<AuditEvent, string> = {
   run_started: 'Run started',
   run_finished: 'Run finished',
@@ -242,6 +248,9 @@ export const EVENT_LABEL: Record<AuditEvent, string> = {
   tracker_hold_started: 'Tracker on hold',
   tracker_hold_ended: 'Tracker hold ended',
   removal_confirmed: 'Removal checked',
+  approval_withdrawn: 'Approval withdrawn',
+  daily_check: 'Daily check',
+  force: 'Removed ahead of time',
   auth: 'Auth',
 }
 export const ALL_EVENTS = Object.keys(EVENT_LABEL) as AuditEvent[]
@@ -302,7 +311,8 @@ export function resultTone(result: string | null | undefined): Tone {
 
 /**
  * Verbs the UI offers per status (SPEC 6.6). The server is the authority and answers 409 otherwise.
- * approve: pending_approval/failed, manual mode only (with `requires_approval`: in automatic mode too). reset: skipped/approved/excluded (removes the hash exclusion).
+ * approve: pending_approval/failed, manual mode only (with `requires_approval`: in automatic mode too). cancel: approved.
+ * reset: skipped/excluded (removes the hash exclusion).
  */
 const STICKY: CandidateStatus[] = ['skipped', 'excluded', 'done', 'gone']
 export function allowedVerbs(status: CandidateStatus, mode: Mode, requiresApproval = false): CandidateVerb[] {
@@ -310,7 +320,8 @@ export function allowedVerbs(status: CandidateStatus, mode: Mode, requiresApprov
   if ((mode === 'manual' || (mode === 'auto' && requiresApproval)) && (status === 'pending_approval' || status === 'failed')) v.push('approve')
   if (!STICKY.includes(status)) v.push('skip')
   if (status !== 'excluded' && status !== 'done' && status !== 'gone') v.push('exclude')
-  if (status === 'skipped' || status === 'approved' || status === 'excluded') v.push('reset')
+  if (status === 'approved') v.push('cancel')
+  if (status === 'skipped' || status === 'excluded') v.push('reset')
   return v
 }
 
@@ -339,6 +350,9 @@ export function runSummary(r: Run): string {
   if (s.removals_unconfirmed) parts.push(`${plural(s.removals_unconfirmed, 'removal')} not confirmed yet`)
   if (s.actions_aborted > 0) parts.push(`${s.actions_aborted} not attempted`)
   if (s.actions_dry_run) parts.push(`${s.actions_dry_run} dry-run actions`)
+  if (s.removed_in_advance) parts.push(`${s.removed_in_advance} approved in advance removed`)
+  if (s.forced) parts.push(`${s.forced} removed ahead of time`)
+  if (s.approvals_withdrawn) parts.push(`${plural(s.approvals_withdrawn, 'approval')} withdrawn`)
   if (s.bytes_freed) parts.push(`${formatBytes(s.bytes_freed)} freed`)
   return parts.join(' · ')
 }
