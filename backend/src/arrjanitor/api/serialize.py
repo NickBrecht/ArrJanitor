@@ -350,7 +350,7 @@ def _force_warnings(preview: force.Preview) -> list[str]:
     if preview.refused is not None:
         return []
     lines, out = preview.lines, []
-    risky = [x for x in lines if x.hit_and_run]
+    risky = [x for x in lines if x.facts.hit_and_run]
     if risky:
         where = ", ".join(sorted({x.facts.tracker_host for x in risky if x.facts.tracker_host}))
         out.append(
@@ -376,6 +376,7 @@ def _force_warnings(preview: force.Preview) -> list[str]:
 def force_preview_out(db: Session, preview: force.Preview, req: models.ForceRequest | None) -> ForcePreviewOut:
     """``req``: the stored confirmation for ``preview``; None when it cannot be done."""
     names, items = client_names(db), []
+    token = force.token(req) if req is not None else None
     only, data = BulkBytes(count=0, bytes=0), BulkBytes(count=0, bytes=0)
     for x in preview.lines:
         c, f = x.cand, x.facts
@@ -401,7 +402,7 @@ def force_preview_out(db: Session, preview: force.Preview, req: models.ForceRequ
                 data_message=x.data_message,
                 overrides=_unmet_out(c.unmet),
                 blockers=x.blockers,
-                hit_and_run=x.hit_and_run,
+                hit_and_run=x.facts.hit_and_run,
                 unaccounted_files=c.unaccounted_files,
                 not_included=_members(db, x.not_included, names),
             )
@@ -410,14 +411,14 @@ def force_preview_out(db: Session, preview: force.Preview, req: models.ForceRequ
         models.Run.status == "succeeded", models.Run.trigger != "test"
     )
     return ForcePreviewOut(
-        token=req.token if req is not None else None,
-        expires_at=req.expires_at if req is not None else None,
+        token=token,
+        expires_at=req.expires_at if req is not None and token else None,
         evaluated_at=db.scalar(scans),
         items=items,
         torrent_only=only,
         with_data=data,
         warnings=_force_warnings(preview),
-        refused=preview.refused,
+        refused=preview.refused or (None if token else "This preview is out of date; ask for a new one."),
     )
 
 

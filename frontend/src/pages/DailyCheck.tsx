@@ -87,7 +87,7 @@ export function DailyCheckPanel({ s, onSaved }: { s: Settings; onSaved: () => vo
     <Panel title="Daily check">
       <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
         <CheckField label="Remove what you approved in advance, once a day" checked={on} onChange={setOn} help="You can approve a torrent before it is ready. This check removes it as soon as all its rules are met, and never before. Without such approvals it does nothing." />
-        <TextField label="Time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={err} disabled={!on} help={`Time zone of the server: ${d?.timezone ?? 'UTC'}. Change it with the TZ setting of the container.`} />
+        <TextField label="Time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={err} disabled={!on} help={`Time zone of the server: ${d?.timezone ?? 'UTC'}. Change it with the TZ setting of the container. A later time today means a second check today, with its own limit.`} />
         {d && !dirty && <DailyCheckStatus d={d} />}
         <div>
           <button type="submit" className="btn primary" disabled={!dirty || busy}>

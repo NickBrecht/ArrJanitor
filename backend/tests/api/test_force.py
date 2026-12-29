@@ -16,7 +16,7 @@ from .conftest import Harness
 from .movies import Movies, old, xseed
 from .test_advance import _excluded_by_label, _library_uses_it_again, _more_videos, movies, unregistered
 from .test_real_engine import rh  # noqa: F401 - fixture
-from .test_unregistered import put, says, tr
+from .test_unregistered import age, put, says, tr
 
 
 def preview(m: Movies, *hashes: str, expect: int = 200, **kw) -> dict:  # noqa: ANN003
@@ -127,6 +127,8 @@ def test_unknown_expired_and_missing(rh: Harness) -> None:  # noqa: F811
     m.now += timedelta(minutes=11)
     assert "expired" in confirm(m, p["token"], 409)["message"] and m.calls == []
     assert rh.post("/api/v1/candidates/force/preview", {"items": []}).status_code == 422
+    twice = {"items": [{"id": 1, "delete_data": False}, {"id": 1}]}
+    assert rh.post("/api/v1/candidates/force/preview", twice).status_code == 422
 
 
 def _skipped(m: Movies) -> None:
@@ -235,6 +237,72 @@ def test_a_sharer_that_was_not_shown_keeps_the_data(rh: Harness) -> None:  # noq
     put(rh, m.cid, m.torrent(xseed(0), 0, 5.7, 0.95))
     out = confirm(m, p["token"])
     assert out["status"] == "done" and m.calls == [("remove", old(0), False)]
+
+
+def test_only_the_hash_of_a_token_is_stored(rh: Harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    from arrjanitor.services import force
+
+    m = movies(rh)
+    p = preview(m, old(0))
+    number, _, secret = p["token"].partition(".")
+    with rh.client.app.state.sessionmaker() as db:
+        row = db.query(models.ForceRequest).one()
+        stored = [str(getattr(row, col.name)) for col in models.ForceRequest.__table__.columns]
+        assert not any(secret in x for x in stored) and len(row.token_hash) == 64
+        for wrong in (f"{number}.{'0' * 64}", secret, f"99.{secret}", row.token_hash, f"{number}.", f"-1.{secret}"):
+            assert force.find(db, wrong) is None
+    monkeypatch.setattr(force, "_KEY", b"another process")  # after a restart: still confirmable, never shown again
+    with rh.client.app.state.sessionmaker() as db:
+        assert force.token(db.query(models.ForceRequest).one()) is None
+    assert confirm(m, p["token"])["status"] == "done"
+
+
+def test_a_refused_preview_after_a_restart_asks_for_a_new_one(
+    rh: Harness,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arrjanitor.services import force
+
+    m = movies(rh)
+    p = preview(m, old(0))
+    _seeds_less(m)
+    out = confirm(m, p["token"])
+    assert out["status"] == "refused" and out["preview"]["token"]
+    monkeypatch.setattr(force, "_KEY", b"another process")
+    again = rh.client.get(f"/api/v1/candidates/force/{out['id']}").json()["preview"]
+    assert again["token"] is None and "ask for a new one" in again["refused"]
+
+
+def test_a_new_hit_and_run_warning_is_worse(rh: Harness) -> None:  # noqa: F811
+    """The rule was met when the owner looked; now it is not."""
+    m = movies(rh)
+    rule = rh.client.get("/api/v1/rules").json()[0]
+    rh.patch(f"/api/v1/rules/{rule['id']}", {"grace_hours": 24 * 90})
+    m.change(old(0), seeding_time=timedelta(days=20))
+    rh.scan()
+    p = preview(m, old(0))
+    assert p["items"][0]["hit_and_run"] is False and [u["code"] for u in p["items"][0]["overrides"]] == [
+        "grace_not_elapsed"
+    ]
+    _seeds_less(m)
+    out = confirm(m, p["token"])
+    assert out["status"] == "refused" and "hit and run" in out["message"] and m.calls == []
+    assert out["preview"]["items"][0]["hit_and_run"] is True
+
+
+@pytest.mark.parametrize("seeded", [1, 30])
+def test_the_warning_for_unregistered_ones_ends_only_with_a_complete_wait(rh: Harness, seeded: int) -> None:  # noqa: F811
+    m, t = unregistered(rh)
+    m.change(t.hash, seeding_time=timedelta(days=seeded), ratio=0.1)
+    rh.scan()
+    risky = seeded < 14
+    p = preview(m, t.hash)
+    assert p["items"][0]["hit_and_run"] is risky and any("hit and run" in w for w in p["warnings"]) is risky
+    age(rh)
+    rh.scan()
+    x = m.cand(t.hash)
+    assert x["status"] == "pending_approval"
+    assert preview(m, t.hash)["items"][0]["hit_and_run"] is False
 
 
 def test_a_failed_source_removes_nothing(rh: Harness) -> None:  # noqa: F811

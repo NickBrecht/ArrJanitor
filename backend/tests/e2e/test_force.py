@@ -39,7 +39,6 @@ from .safety import (
     make_ready,
     movie,
     only_removals,
-    open_defect,
     preview,
     put_back,
     removes,
@@ -975,10 +974,7 @@ def test_named_twice_and_unknown_ids(ready, mocks_mod):
     assert len(removes(s)) <= 1 and (r["original"], True) not in removes(s), removes(s)
 
 
-@pytest.mark.parametrize(
-    "order",
-    [(None, False), pytest.param((False, None), marks=open_defect("the last entry wins, also when it deletes more"))],
-)
+@pytest.mark.parametrize("order", [(None, False), (False, None)])
 def test_named_twice_with_different_wishes(ready, mocks_mod, order):
     """ "Keep the files" and "as planned" for one torrent in one request: never the more destructive one."""
     s, r = ready(waiting(mocks_mod))
@@ -990,7 +986,6 @@ def test_named_twice_with_different_wishes(ready, mocks_mod, order):
     assert (r["original"], True) not in removes(s), removes(s)
 
 
-@open_defect("one unproven message switches the hit-and-run warning off")
 @pytest.mark.parametrize("outage", [False, True])
 def test_hit_and_run_is_shown_until_the_deletion_is_certain(ready, mocks_mod, outage):
     """W4: a superseded torrent that misses its seed time may count against the owner. One "torrent not found" (during

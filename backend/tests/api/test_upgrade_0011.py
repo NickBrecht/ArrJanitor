@@ -38,9 +38,10 @@ def test_0010_with_data_migrates_and_back(env: EnvConfig) -> None:
     assert len(list(env.backup_dir.glob("arrjanitor-0010-*.db"))) == 1
     con = sqlite3.connect(env.db_path)
     got = con.execute(
-        "select hash, status, decided_by, advance_approval, unmet, force_blockers from candidate order by hash"
+        "select hash, status, decided_by, advance_approval, unmet, force_blockers, hit_and_run"
+        " from candidate order by hash"
     ).fetchall()
-    assert got == [(h, st, "user:admin", None, "[]", "[]") for h, st in states]
+    assert got == [(h, st, "user:admin", None, "[]", "[]", 0) for h, st in states]
     for table in ("job_state", "force_request"):
         assert con.execute(f"select count(*) from {table}").fetchone() == (0,)  # noqa: S608
     con.close()

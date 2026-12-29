@@ -72,6 +72,20 @@ def select_rule(policy_rules: Sequence[Rule], default: Rule, hosts: Sequence[str
     return default, (hosts[0] if hosts else None)
 
 
+def _rule_for(t: TorrentInfo, rules: Sequence[Rule], default: Rule) -> tuple[Rule, str | None]:
+    hosts: list[str] = []
+    for url in t.trackers:
+        hh = host_of(url)
+        if hh and hh not in hosts:
+            hosts.append(hh)
+    return select_rule(rules, default, hosts)
+
+
+def seeding_met(t: TorrentInfo, policy: Policy, now: datetime) -> bool:
+    """The seed time and ratio of the rule for ``t``'s tracker (6.8 W4, also for unregistered torrents)."""
+    return _check_seed(_rule_for(t, *_ordered_rules(policy))[0], t, now).passed
+
+
 def _ordered_rules(policy: Policy) -> tuple[list[Rule], Rule]:
     defaults = [r for r in policy.rules if r.is_default and r.enabled]
     if len(defaults) != 1:
@@ -571,12 +585,7 @@ def _own(
     now: datetime,
     reappeared: Mapping[TorrentKey, datetime],
 ) -> _Own:
-    hosts: list[str] = []
-    for url in t.trackers:
-        hh = host_of(url)
-        if hh and hh not in hosts:
-            hosts.append(hh)
-    rule, tracker = select_rule(rules, default, hosts)
+    rule, tracker = _rule_for(t, rules, default)
     rule_note = f"rule '{rule.name}'"
 
     keep = _exclusions(a.key, t, policy)
@@ -777,6 +786,7 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
         "requires_approval": ask,
     }
     described = {"unmet": o.unmet, "force_blockers": force_blockers(keep, wait, o.returned)}
+    described["hit_and_run"] = not o.seed.passed
 
     tag = rule.action_tag.strip() if action is RuleAction.TAG and rule.action_tag else None
     others = tuple(other)

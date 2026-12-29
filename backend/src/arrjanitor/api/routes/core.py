@@ -657,7 +657,7 @@ def force_candidates(body: ForceIn, request: Request, p: Auth, db: Db) -> ForceO
     used or expired, or in report mode; also when the situation is worse than previewed (``details.preview`` holds the
     new preview). What only the fresh scan finds is reported by GET /candidates/force/{id} as "refused"."""
     now, mode = _manager(request).clock(), Mode(get_settings(db)["mode"])
-    req = db.scalar(select(models.ForceRequest).where(models.ForceRequest.token == body.token))
+    req = force_service.find(db, body.token)
     if req is None:
         raise conflict("this confirmation is not known; ask for a new preview")
     if req.status != force_service.PREVIEWED:

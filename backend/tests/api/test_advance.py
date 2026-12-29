@@ -555,6 +555,32 @@ def test_another_time_counts_from_now_on(rh: Harness) -> None:  # noqa: F811
     assert rh.patch("/api/v1/settings", {"daily_check_time": "24:00"}).status_code == 422
 
 
+def test_a_later_time_on_the_same_day_is_a_second_check_with_its_own_limit(rh: Harness) -> None:  # noqa: F811
+    m = movies(rh, 3)
+    rh.patch("/api/v1/settings", {"max_actions_per_run": 1})
+    for n in range(3):
+        m.approve(old(n))
+    m.later(9)
+    m.at_clock(4, 1)
+    m.tick()
+    first = m.checks()
+    assert len(m.calls) == 1 and m.tick() == first
+    assert rh.patch("/api/v1/settings", {"daily_check_time": "22:00"}).status_code == 200
+    assert m.tick() == first  # not before the new time
+    m.at_clock(22, 1)
+    assert m.tick() == first + 1 and len(m.calls) == 2
+    assert m.tick() == first + 1
+
+
+def test_bulk_merges_an_id_named_twice(rh: Harness) -> None:  # noqa: F811
+    m = movies(rh)
+    i = m.cand(old(0))["id"]
+    for verb in ("approve", "cancel"):
+        body = {"verb": verb, "ids": [i, i], "in_advance": verb == "approve"}
+        r = rh.post("/api/v1/candidates/bulk", body).json()
+        assert r["updated"] == [i] and r["errors"] == []
+
+
 def test_off_runs_nothing(rh: Harness) -> None:  # noqa: F811
     m = movies(rh)
     m.approve(old(0))

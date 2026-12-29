@@ -35,7 +35,7 @@ def upgrade() -> None:
     op.create_table(
         "force_request",
         sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("token", sa.String(length=64), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
         sa.Column("status", sa.String(length=16), nullable=False),
         sa.Column("created_at", UTCDateTime(), nullable=False),
         sa.Column("expires_at", UTCDateTime(), nullable=False),
@@ -49,9 +49,9 @@ def upgrade() -> None:
         sa.Column("next_id", sa.Integer(), nullable=True),
         sa.ForeignKeyConstraint(["run_id"], ["run.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("token"),
     )
     with op.batch_alter_table("candidate") as batch:
         batch.add_column(sa.Column("advance_approval", sa.JSON(), nullable=True))
         batch.add_column(sa.Column("unmet", sa.JSON(), nullable=False, server_default="[]"))
         batch.add_column(sa.Column("force_blockers", sa.JSON(), nullable=False, server_default="[]"))
+        batch.add_column(sa.Column("hit_and_run", sa.Boolean(), nullable=False, server_default="0"))

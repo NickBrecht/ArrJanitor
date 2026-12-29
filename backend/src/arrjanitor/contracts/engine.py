@@ -239,6 +239,9 @@ class CandidateDecision:
     # SPEC 6.8, description only: they never change status, action or reasons. Filled for WAITING and KEEP.
     unmet: tuple[UnmetRule, ...] = ()
     force_blockers: tuple[Reason, ...] = ()  # why a forced removal is not possible; () = it is
+    # the seed time or ratio of its rule is not met, and the tracker may still count that. False for an unregistered
+    # torrent only when its wait is complete on a healthy tracker
+    hit_and_run: bool = False
 
 
 @dataclass(frozen=True, slots=True)

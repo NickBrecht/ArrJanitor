@@ -7,6 +7,8 @@ run makes them again from the engine's fresh decisions, and ``worse`` decides wh
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import hmac
 import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -30,9 +32,6 @@ Key = tuple[int, str]
 _OPEN = frozenset({S.WAITING, S.ELIGIBLE, S.PENDING_APPROVAL, S.APPROVED, S.FAILED})
 _REMOVALS = ("remove_with_data", "remove_keep_data")
 _DATA_ONLY = frozenset({ReasonCode.VANISHED_SHARER.value, ReasonCode.FILE_LISTS_INCOMPLETE.value})
-_SEEDING = frozenset(
-    {ReasonCode.SEED_TIME_NOT_MET.value, ReasonCode.RATIO_NOT_MET.value, ReasonCode.SEED_DATA_UNKNOWN.value}
-)
 REPORT_MODE = "Report only never removes anything; change the mode first."
 
 
@@ -51,6 +50,7 @@ class Facts:
     bytes_freed: int
     unaccounted_files: int
     unmet: tuple[tuple[str, str | None, float | None, float | None], ...]  # (code, unit, have, need)
+    hit_and_run: bool  # the seeding rule is not met and the tracker may count that (W4)
     group: tuple[Key, ...]  # the other members that go with it; () when its data is kept
 
     @property
@@ -86,6 +86,7 @@ def from_decision(d: CandidateDecision, keep_data: bool) -> Facts:
         bytes_freed=d.reclaimable_bytes if deletes else 0,
         unaccounted_files=d.assessment.unaccounted_files,
         unmet=tuple((u.code.value, u.unit.value if u.unit else None, u.have, u.need) for u in d.unmet),
+        hit_and_run=d.hit_and_run,
         group=tuple(sorted(d.data_group)) if deletes else (),
     )
 
@@ -104,6 +105,7 @@ def _from_candidate(c: models.Candidate, delete_data: bool) -> Facts:
         bytes_freed=c.size_bytes if delete_data else 0,
         unaccounted_files=c.unaccounted_files,
         unmet=tuple((u["code"], u["unit"], u["have"], u["need"]) for u in c.unmet or ()),
+        hit_and_run=bool(c.hit_and_run),
         group=group,
     )
 
@@ -128,6 +130,8 @@ def worse(seen: Facts, now: Facts) -> str | None:
         return "it holds more videos that were never imported than you were shown"
     if now.delete_data and now.group != seen.group:
         return "other torrents share its data now"
+    if now.hit_and_run and not seen.hit_and_run:
+        return "its tracker may count this as a hit and run now, and you were not shown that"
     before = {(code, unit): (have, need) for code, unit, have, need in seen.unmet}
     for code, unit, have, need in now.unmet:
         if (code, unit) not in before:
@@ -158,12 +162,6 @@ class Line:
             return None
         k = min([self.facts.key, *self.facts.group])
         return f"{k[0]}:{k[1]}"
-
-    @property
-    def hit_and_run(self) -> bool:
-        """The tracker still has the torrent and its owner's seeding duty is not met."""
-        known_gone = self.facts.kind == CandidateKind.UNREGISTERED.value or self.cand.unregistered is not None
-        return not known_gone and any(code in _SEEDING for code, *_ in self.facts.unmet)
 
 
 @dataclass
@@ -276,9 +274,9 @@ def build(db: Session, items: Iterable[ForceItemIn], mode: Mode) -> Preview:
 
 
 def store(db: Session, preview: Preview, items: Iterable[ForceItemIn], now: datetime) -> models.ForceRequest:
-    """A confirmation token for exactly this preview. The caller commits."""
+    """A confirmation for exactly this preview; ``token`` gives its token. The caller commits."""
     row = models.ForceRequest(
-        token=secrets.token_urlsafe(24),
+        token_hash="",
         status=PREVIEWED,
         created_at=now,
         expires_at=now + TTL,
@@ -295,7 +293,38 @@ def store(db: Session, preview: Preview, items: Iterable[ForceItemIn], now: date
     )
     db.add(row)
     db.flush()
+    row.token_hash = _hash(_make_token(row.id, now))
+    db.flush()
     return row
+
+
+# Only the hash of a token is stored. A refused request has to show the token of its new preview on every poll, so
+# tokens are derived from a key that lives in this process only; after a restart they can be confirmed, not shown again.
+_KEY = secrets.token_bytes(32)
+
+
+def _make_token(row_id: int, created_at: datetime) -> str:
+    mac = hmac.new(_KEY, f"{row_id} {created_at.timestamp():.6f}".encode(), hashlib.sha256)
+    return f"{row_id}.{mac.hexdigest()}"
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def token(req: models.ForceRequest) -> str | None:
+    """The token of a stored preview; None after a restart."""
+    value = _make_token(req.id, req.created_at)
+    return value if hmac.compare_digest(_hash(value), req.token_hash) else None
+
+
+def find(db: Session, value: str) -> models.ForceRequest | None:
+    """The request that ``value`` confirms. The number in front only finds the row; the comparison is constant-time."""
+    number = value.partition(".")[0]
+    row = (
+        db.get(models.ForceRequest, int(number)) if number.isascii() and number.isdigit() and len(number) < 16 else None
+    )
+    return row if row is not None and hmac.compare_digest(_hash(value), row.token_hash) else None
 
 
 def prune(db: Session, now: datetime) -> None:

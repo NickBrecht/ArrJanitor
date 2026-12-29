@@ -365,6 +365,7 @@ class Candidate(Base):
     unmet: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 6.8: [{code, unit, have, need, until}]
     force_blockers: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 6.8 W2: [{code, message}]
     action_tag: Mapped[str | None] = mapped_column(String(64))
+    hit_and_run: Mapped[bool] = mapped_column(default=False)
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
     media: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaAssessmentOut list
@@ -397,9 +398,8 @@ class ForceRequest(Base):
     """SPEC 6.8 (0011): a preview and what became of it."""
 
     __tablename__ = "force_request"
-    __table_args__ = (UniqueConstraint("token"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    token: Mapped[str] = mapped_column(String(64))
+    token_hash: Mapped[str] = mapped_column(String(64))  # sha256; the token itself is never stored
     status: Mapped[str] = mapped_column(String(16))  # "previewed" or ForceStatus
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     expires_at: Mapped[datetime]

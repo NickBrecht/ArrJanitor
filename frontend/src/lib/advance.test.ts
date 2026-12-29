@@ -81,7 +81,7 @@ describe('withdrawn approvals in advance', () => {
 
 describe('what became worse since the owner confirmed', () => {
   const item = (over: Partial<ForceItem> = {}): ForceItem => ({ candidate_id: 1, client_id: 1, client_name: 'Deluge', hash: 'h', name: 'T1', kind: 'superseded', tracker_host: 'a.example', rule_name: 'Default', requested: true, group: null, action: 'remove_keep_data', delete_data: false, size_bytes: 1024, bytes_freed: 0, data_message: '', overrides: [rule('seed_time_not_met', 'seeded 5 of 7 days', { have: 5, need: 7 })], blockers: [], hit_and_run: false, unaccounted_files: 0, not_included: [], ...over })
-  const pv = (...items: ForceItem[]): ForcePreview => ({ token: 't', expires_at: null, evaluated_at: null, items, torrent_only: { count: 1, bytes: 0 }, with_data: { count: 0, bytes: 0 }, warnings: [] })
+  const pv = (...items: ForceItem[]): ForcePreview => ({ max_items: 50, token: 't', expires_at: null, evaluated_at: null, items, torrent_only: { count: 1, bytes: 0 }, with_data: { count: 0, bytes: 0 }, warnings: [] })
   const diff = (over: Partial<ForceItem>) => worseThan(pv(item()), pv(item(over)))
   it('names each point', () => {
     expect(diff({ blockers: [{ code: 'no_tracker_host', message: 'no tracker' }] })).toEqual(['T1: cannot be removed now: no tracker'])

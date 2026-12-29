@@ -46,6 +46,7 @@ from .evaluate import (
     _not_before,
     _SharedDataIndex,
     force_blockers,
+    seeding_met,
     unaccounted_reason,
 )
 from .trackers import classify_trackers, holds_from, tracker_health, watch_of, watches_by_key
@@ -62,6 +63,7 @@ _APPENDED = frozenset(
         ReasonCode.UNREGISTERED_NOT_CONFIRMED,
     }
 )
+_UNPROVEN = _APPENDED - {ReasonCode.UNREGISTERED}  # the tracker may still have the torrent
 _HOLDS = (ReasonCode.UNREGISTERED_TRACKER_HOLD, ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY)
 
 
@@ -190,6 +192,8 @@ class UnregisteredRules:
         if keep or wait:  # 6.8: described only, decides nothing
             back = self.reappeared.get(a.key)
             facts["unmet"] = self._unmet(a.key, wait)
+            unproven = any(r.code in _UNPROVEN for r in wait)
+            facts["hit_and_run"] = unproven and not seeding_met(t, self.policy, self.now)
             facts["force_blockers"] = force_blockers(keep, wait, back is not None and self.now <= back)
         if keep:
             return self._decision(a, DecisionStatus.KEEP, choice, keep + wait + info, **facts)

@@ -45,7 +45,7 @@ def unflagged(assessments):
 
 def undescribed(decisions):
     """Without the rc.6 descriptions (SPEC 6.8), which decide nothing."""
-    return [dataclasses.replace(d, unmet=(), force_blockers=()) for d in decisions]
+    return [dataclasses.replace(d, unmet=(), force_blockers=(), hit_and_run=False) for d in decisions]
 
 
 def _same(snap, pol, now, seed: int) -> int:

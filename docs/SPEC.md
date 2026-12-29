@@ -159,7 +159,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
-| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `pending_due_at`, `attempts`, `next_attempt_at`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token` unique, `status`, `created_at`, `expires_at`, `requested_by`, `requested_at`, `items` / `orders` / `results` JSON, `run_id`, `message`, `next_id`; 6.8). Additive only |
+| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON, `hit_and_run` (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `pending_due_at`, `attempts`, `next_attempt_at`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token_hash` = sha256, `status`, `created_at`, `expires_at`, `requested_by`, `requested_at`, `items` / `orders` / `results` JSON, `run_id`, `message`, `next_id`; 6.8). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -1043,7 +1043,7 @@ Candidate rows exist for every torrent that has ever been superseded. Each run m
 | Previous status | D = KEEP | D = WAITING | D = ELIGIBLE |
 |---|---|---|---|
 | (new), waiting, eligible, pending_approval, kept, not_superseded, failed | `kept` | `waiting` | report: `eligible`; manual: `pending_approval`; auto: executed -> `done`/`failed`/`gone` (or stays `eligible` if deferred by cap) |
-| approved | `kept` (approval revoked, audited) | `waiting` (revoked) | executed -> `done`/`failed`/`gone` (cap: stays `approved`) |
+| approved | `kept` (approval revoked, audited) | `waiting` (revoked; an approval in advance stays, 6.7 V4) | executed -> `done`/`failed`/`gone` (cap: stays `approved`) |
 | skipped, excluded, done | unchanged (sticky) | unchanged | unchanged |
 | gone, or done by a removal, and the torrent is listed again (rc.5) | as (new), see "Reappeared" | as (new) | as (new) |
 Approved in advance (rc.6, 6.7): `waiting` stays `waiting` and keeps the approval; ELIGIBLE gives `approved`, removed by
@@ -1137,7 +1137,9 @@ is safe.
   time at or before now is later than that. So a check missed because the app was off runs once, 60 s after the start at
   the earliest, however many days were missed. The first start of rc.6 stores the current time and runs nothing.
 - *Daylight saving time.* Due times are computed per local date. A time that does not exist on that date moves by the
-  length of the gap (02:30 becomes 03:30); one that exists twice means the first. Never two checks for one date.
+  length of the gap (02:30 becomes 03:30); one that exists twice means the first. Never two checks for one date, unless
+  the owner sets a new time: due times count from the moment of the change, so a later time on the same day is a second
+  check that day with its own limit per run (a deliberate act), and an earlier one runs the next day.
 - *Another run is going on:* it starts right after that one.
 - *Failed or partial* (a source could not be read): again after 30 minutes, at most 3 attempts per due time, then the
   next day.
@@ -1209,24 +1211,28 @@ cannot influence what is removed when it is not used (frozen comparison with rc.
 next scheduled scan.
 
 **W4 Preview.** `POST /candidates/force/preview` answers from the last evaluated scan: per torrent the overridden rules
-with numbers, tracker and rule, what happens to the files and why, bytes, `hit_and_run` (superseded and seed time or
-ratio not met: the tracker still has the torrent and may count this against the owner), unaccounted files, and the
-group. It stores a `force_request` (previews nobody confirmed are deleted after a day) with a random token, valid 10
-minutes, once. The token is null if anything blocks: one blocked torrent stops the whole request, and `refused` names
-it.
+with numbers, tracker and rule, what happens to the files and why, bytes, `hit_and_run` (the seed time or ratio of the
+rule for its tracker is not met, so the tracker may count this against the owner; left out only for an unregistered
+candidate whose wait is complete on a healthy tracker, never because of a single or unconfirmed message), unaccounted
+files, and the group. It stores a `force_request` (previews nobody confirmed are deleted after a day) with a token,
+valid 10 minutes, once. Only the sha256 of the token is stored, and it is compared in constant time. The token is null
+if anything blocks: one blocked torrent stops the whole request, and `refused` names it.
 
 **W5 Groups.** Forcing one member never forces the others silently. With `whole_group` every member is part of the
 preview, each with its own overrides, and a blocked member blocks the request. Without it only the named torrent is
 removed and, if others share its data, the data is kept; `not_included` lists them.
 
-**W6 Confirming.** `POST /candidates/force {token}` starts a run with trigger `force` (or queues it behind the current
-one). It does the full pipeline of section 7 with fresh reads and "before acting", but plans with `plan_forced` and acts
-on nothing else, not even on approved candidates. Before it executes, the fresh decisions are compared with the preview.
-The request is **refused as a whole** and nothing is removed if any torrent is worse than shown:
+**W6 Confirming.** Any signed-in session or the API key may confirm a token (there is one admin account); the audit
+entry names who confirmed. A torrent may be named only once per preview (422). `POST /candidates/force {token}` starts a
+run with trigger `force` (or queues it behind the current one). It does the full pipeline of section 7 with fresh reads
+and "before acting", but plans with `plan_forced` and acts on nothing else, not even on approved candidates. Before it
+executes, the fresh decisions are compared with the preview. The request is **refused as a whole** and nothing is
+removed if any torrent is worse than shown:
 - it is not a candidate any more, has a blocker, or its kind, tracker or rule changed;
 - the action is more destructive (6.6), or more bytes would be deleted;
 - a rule is overridden that was not shown, or more is missing from one that was;
-- its data group has other members, or there are more unaccounted files.
+- its data group has other members, or there are more unaccounted files;
+- the hit-and-run warning applies and was not shown.
 
 Better is fine (it seeded on). A partial run refuses, too. The request then has status `refused` with a new preview and
 a new token, so the owner can confirm what is true now. `GET /candidates/force/{id}` is polled for the outcome.

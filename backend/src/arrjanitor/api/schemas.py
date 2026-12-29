@@ -11,7 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Generic, TypeVar
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
 
 from arrjanitor.contracts.engine import FORCE_MAX_TORRENTS, UnmetUnit
 from arrjanitor.contracts.models import (
@@ -988,6 +988,13 @@ class ForceItemIn(Model):
 
 class ForcePreviewIn(Model):
     items: Annotated[list[ForceItemIn], Field(min_length=1, max_length=500)]  # named torrents only, no filter form
+
+    @field_validator("items")
+    @classmethod
+    def _each_once(cls, items: list[ForceItemIn]) -> list[ForceItemIn]:
+        if len({i.id for i in items}) != len(items):  # two wishes for one torrent: which one counts?
+            raise ValueError("every torrent may be named only once")
+        return items
 
 
 class ForceItemOut(Model):

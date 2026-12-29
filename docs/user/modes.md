@@ -60,6 +60,7 @@ default is 04:00 in the time zone of the container (`TZ`). The dashboard shows t
 - **The limit per scan applies** (Rules > Global safety, default 10). If more are due, the rest follow on the next days,
   oldest-replaced first; the dashboard says how many are due, how many go tonight and when the last one goes. Raise the
   limit if you want them gone sooner.
+- If you move the time to later on the same day, the check runs again that day, with its own limit.
 - When the clocks change, the check still runs once per day. A time that does not exist on that day moves by the hour
   that is skipped.
 

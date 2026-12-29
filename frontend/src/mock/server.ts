@@ -289,7 +289,7 @@ function forcePreview(items: { id: number; delete_data?: boolean | null; whole_g
   const refused = fx.settings.mode === 'report' ? 'Report only never removes anything; change the mode first.' : blocked.length ? `${blocked[0].name}${blocked.length > 1 ? ` and ${blocked.length - 1} more` : ''} cannot be removed ahead of time.` : null
   const hr = xs.filter((x) => x.hit_and_run)
   const p: ForcePreview = {
-    token: refused ? null : `mock-token-${nextId++}-${Date.now()}`, expires_at: refused ? null : new Date(Date.now() + (FORCE_DEMO === 'expire' ? 4000 : 600_000)).toISOString(), evaluated_at: fx.runs.find((x) => x.status === 'succeeded')?.started_at ?? null,
+    max_items: 50, token: refused ? null : `mock-token-${nextId++}-${Date.now()}`, expires_at: refused ? null : new Date(Date.now() + (FORCE_DEMO === 'expire' ? 4000 : 600_000)).toISOString(), evaluated_at: fx.runs.find((x) => x.status === 'succeeded')?.started_at ?? null,
     items: xs, torrent_only: sum(xs.filter((x) => !x.delete_data), 'size_bytes'), with_data: sum(xs.filter((x) => x.delete_data), 'bytes_freed'), refused,
     warnings: hr.length ? [`${hr.length === 1 ? 'One torrent has' : `${hr.length} torrents have`} not met the seeding rules. ${hr.length === 1 ? 'Its tracker' : 'Their trackers'} may count this as hit and run, which can cost you your account.`] : [],
   }

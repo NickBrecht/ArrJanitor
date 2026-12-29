@@ -2120,6 +2120,7 @@ class RunManager:
                 for u in d.unmet
             ]
             cand.force_blockers = _reason_dicts(d.force_blockers)
+            cand.hit_and_run = d.hit_and_run
             if key[0] in indexing:  # stops only a removal with data, so force.build looks at that
                 why = Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, indexing[key[0]])
                 cand.force_blockers = [*cand.force_blockers, *_reason_dicts((why,))]
@@ -2318,6 +2319,7 @@ class RunManager:
             if cand.advance_approval is not None and new is CandidateStatus.NOT_SUPERSEDED:
                 withdraw(cand, cand.advance_approval, ApprovalCause.NO_LONGER_CANDIDATE, None)
             cand.unmet = cand.force_blockers = []
+            cand.hit_and_run = False
             if new is not prev or key in came_back:
                 cand.status = new.value
                 cand.last_run_id = run.id
