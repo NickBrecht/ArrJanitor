@@ -36,6 +36,10 @@ docker/dev/recovery-test.sh OLD NEW [CASE...]  # rc.3+: stops the 0008 migration
                                                # restart loop, restore-backup, false-positive hunt; port 18495;
                                                # last-release: AJ_LAST_IMAGE stopped at 4 points of the new migration
 AJ_VIA=VIA docker/dev/upgrade-world-test.sh OLD NEW  # OLD -> VIA -> NEW (same revision: NEW must not migrate)
+docker/dev/upgrade-owner-test.sh OLD NEW       # 3,608 torrents, 12 done, 6 pending, 38 waiting: the upgrade and the
+                                               # first daily checks approve and remove nothing
+python docker/dev/identity_test.py OLD_SRC     # (in backend/, with uv run) every scenario world on two source trees:
+                                               # same decisions, same calls and requests
 docker/dev/scale-compare.sh OLD NEW            # 3,700 torrents: scan time and Deluge calls per run, old against new
 AJ_E2E_REQUIRE_ALL=1 pytest -m e2e             # in backend/, release runs: no test may skip or be expected to fail
 AJ_DEMO_WORLD=scale docker/dev/demo.sh start && backend/.venv/bin/python docker/dev/scale_measure.py TOKEN [--clean-cross-seeds]

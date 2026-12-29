@@ -7,11 +7,15 @@ Every test asserts on ``removes(s)``: what the client was told to do, hash and d
 from __future__ import annotations
 
 import importlib
+import os
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any
+
+import pytest
 
 from .harness import Stack, remove_calls
 
@@ -245,3 +249,74 @@ def approve(s: Stack, h: str, body: dict[str, Any] | None = None, **kw: Any) -> 
     if out and out.get("apply_run_id"):
         s.wait_apply(out["apply_run_id"])
     return out
+
+
+# ------------------------------------------------------------------- rc.6: approving in advance, forced removal
+
+
+def pending_501(s: Stack) -> None:
+    """Skip while the rc.6 endpoints answer 501 (remove when they are in). AJ_E2E_REQUIRE_ALL=1 makes it a failure."""
+    r = s.api.http.post("/candidates/force/preview", json={"items": [{"id": 1}]}, headers={"X-Api-Key": s.api.api_key})
+    if r.status_code == 501:
+        if os.environ.get("AJ_E2E_REQUIRE_ALL") == "1":
+            pytest.fail("rc.6 is not implemented")
+        pytest.skip("approving in advance and forced removal answer 501")
+
+
+def set_torrent(s: Stack, h: str, client: str = "deluge", **fields: Any) -> None:
+    """Change what the client reports about one torrent (``seeding_time_s``, ``ratio``, ``files``, ...)."""
+    with world(s) as w:
+        t = w.torrent(client, h)
+        for k, v in fields.items():
+            assert k in type(t).model_fields, k
+            setattr(t, k, v)
+
+
+def unseeded(
+    w: Any, title: str, *, client: str = "deluge", seeded: timedelta = 5 * DAY, new: timedelta = 20 * DAY
+) -> str:
+    """A replaced movie whose old torrent waits only for its seed time (``seeded`` of 14 days, ratio 0.1)."""
+    a, _ = movie(w, title, client=client, new=new)
+    t = w.torrent(client, a)
+    t.seeding_time_s, t.ratio, t.uploaded = int(seeded.total_seconds()), 0.1, int(t.size * 0.1)
+    return a
+
+
+def make_ready(s: Stack, *hashes: str, client: str = "deluge") -> None:
+    """The seed time is met now."""
+    for h in hashes:
+        set_torrent(s, h, client, seeding_time_s=int((30 * DAY).total_seconds()))
+
+
+def cand(s: Stack, h: str) -> dict[str, Any]:
+    return s.candidates()[h]
+
+
+def in_advance(s: Stack, *hashes: str, expect: int | None = None, **body: Any) -> None:
+    for h in hashes:
+        out = s.api.post(f"/candidates/{cand(s, h)['id']}/approve", {"in_advance": True, **body}, expect=expect)
+        if expect is None:
+            assert out["apply_run_id"] is None, "approving in advance must not start anything"
+            assert out["candidate"]["advance_approval"] is not None, out
+
+
+def preview(s: Stack, *hashes: str, expect: int | None = None, **item: Any) -> dict[str, Any]:
+    ids = [cand(s, h)["id"] for h in hashes]
+    return s.api.post("/candidates/force/preview", {"items": [{"id": i, **item} for i in ids]}, expect=expect)
+
+
+def confirm(s: Stack, token: str) -> dict[str, Any]:
+    """POST the token and wait for the outcome."""
+    out = s.api.post("/candidates/force", {"token": token}, expect=202)
+    deadline = time.monotonic() + 240
+    while out["status"] in ("queued", "running"):
+        assert time.monotonic() < deadline, out
+        time.sleep(0.2)
+        out = s.api.get(f"/candidates/force/{out['id']}")
+    return out
+
+
+def force(s: Stack, *hashes: str, **item: Any) -> dict[str, Any]:
+    p = preview(s, *hashes, **item)
+    assert p["token"] and p["refused"] is None and not any(i["blockers"] for i in p["items"]), p
+    return confirm(s, p["token"])

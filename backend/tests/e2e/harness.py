@@ -20,6 +20,7 @@ import sys
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +68,7 @@ class BackendProcess:
             }
         )
         env.update(self.extra_env)
-        self.log_file = self.log_path.open("wb")
+        self.log_file = self.log_path.open("ab")
         self.proc = subprocess.Popen(  # noqa: S603 - fixed argv, our own interpreter and package
             [sys.executable, "-m", "arrjanitor"],
             env=env,
@@ -98,6 +99,13 @@ class BackendProcess:
                 self.proc.wait(5)
         if getattr(self, "log_file", None):
             self.log_file.close()
+
+    def kill(self) -> None:
+        """Like a power cut: no shutdown code runs."""
+        assert self.proc is not None
+        self.proc.kill()
+        self.proc.wait(10)
+        self.log_file.close()
 
     def setup_token(self) -> str:
         """The one-time setup token (SPEC 8.2): ``<config>/setup-token``, cross-checked with the log line."""
@@ -287,3 +295,34 @@ def remove_calls(stack: Stack, kind: str = "deluge") -> list[tuple[str, bool]]:
             for h in p.get("ids", []):
                 out.append((str(h).lower(), bool(p.get("delete-local-data", False))))
     return out
+
+
+# ------------------------------------------------------------------------------------------------- moving clock
+
+CLOCK_DIR = Path(__file__).parent / "clock"
+
+
+class Clock:
+    """The server's wall clock (see clock/sitecustomize.py). The mocks and the test keep the real time."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.offset(0)
+
+    def offset(self, seconds: float) -> None:
+        tmp = self.path.with_suffix(".new")
+        tmp.write_text(repr(float(seconds)))
+        tmp.replace(self.path)  # the server never reads half a number
+
+    def now(self) -> datetime:
+        return datetime.now(UTC) + timedelta(seconds=float(self.path.read_text()))
+
+    def set(self, when: datetime) -> None:
+        self.offset((when - datetime.now(UTC)).total_seconds())
+
+    def forward(self, delta: timedelta) -> None:
+        self.offset(float(self.path.read_text()) + delta.total_seconds())
+
+    def env(self) -> dict[str, str]:
+        path = os.pathsep.join(x for x in (str(CLOCK_DIR), os.environ.get("PYTHONPATH", "")) if x)
+        return {"AJ_E2E_CLOCK": str(self.path), "PYTHONPATH": path}

@@ -86,7 +86,7 @@ def leave_and_return(c, h):
         ctl("deluge", "PUT", "/world", json=w)
         scan(c)
     x = next(x for x in page(c, "/candidates") if x["hash"] == h)
-    assert x["status"] == "gone", x["status"]
+    return x["status"] == "gone"  # from rc.5 on it starts over at once
 
 
 def seed(token, out):
@@ -159,14 +159,17 @@ def seed(token, out):
     scan(c)
     deluge = next(d["id"] for d in ok(c.get("/download-clients")) if d["kind"] == "deluge")
     returned = next(x for x in cands[3:] if x["client_id"] == deluge)
-    leave_and_return(c, returned["hash"])
+    stays_gone = leave_and_return(c, returned["hash"])
     ok(c.patch("/settings", json={"max_actions_per_run": 0}))
     left = [x for x in page(c, "/candidates") if x["status"] == "pending_approval"]
     keep = next((x for x in left if x["delete_data"]), left[0])
     wait_run(c, ok(c.post(f"/candidates/{keep['id']}/approve"))["apply_run_id"])
     keep = ok(c.get(f"/candidates/{keep['id']}"))
     assert keep["status"] == "approved", keep["status"]
-    json.dump({"returned": returned["hash"], "approved": keep["hash"]}, open(os.path.join(out, "expect.json"), "w"))
+    json.dump(
+        {"returned": returned["hash"] if stays_gone else None, "approved": keep["hash"]},
+        open(os.path.join(out, "expect.json"), "w"),
+    )
     print("seeded; audit entries", len(page(c, "/audit")), "removals", removals())
 
 
@@ -229,6 +232,8 @@ def snap(out, do_scan):
             "runs": [[r[k] for k in ("id", "status", "trigger", "started_at")] for r in page(c, "/runs")],
             "removals": removals(),
             "rc5": {k: st[k] for k in st if "unregistered" in k},
+            "rc6": {k: st[k] for k in st if k.startswith("daily_check")},
+            "in_advance": [x["hash"] for x in page(c, "/candidates") if x.get("advance_approval")],
         },
         open(out, "w"),
         indent=1,
@@ -250,6 +255,9 @@ def compare(pa, pb, d=None):
         "unregistered_min_hours": 48,
     }:
         print("DIFF new settings not at their defaults", b["rc5"])
+        diff += 1
+    if b["rc6"] not in ({}, {"daily_check_enabled": True, "daily_check_time": "04:00"}) or b["in_advance"]:
+        print("DIFF daily check", b["rc6"], "approved in advance", b["in_advance"])
         diff += 1
     returned = json.load(open(os.path.join(d, "expect.json")))["returned"] if d else None
     ready = {h for h, x in b["candidates"].items() if x["status"] in READY}

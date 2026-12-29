@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from .harness import Api, BackendProcess, Stack
+from .harness import Api, BackendProcess, Clock, Stack
 
 
 def shard(count: int, index: int, total: int) -> list[int]:
@@ -81,6 +81,17 @@ def api(backend: BackendProcess) -> Iterator[Api]:
         yield client
     finally:
         client.close()
+
+
+@pytest.fixture
+def clock(tmp_path: Path) -> Clock:
+    return Clock(tmp_path / "clock")
+
+
+@pytest.fixture
+def clocked_env(clock: Clock) -> dict[str, str]:
+    """``backend_env`` for a server whose clock the test moves; the scheduler task (daily check) runs."""
+    return {**clock.env(), "ARRJANITOR_SCHEDULER": "true", "TZ": "UTC"}
 
 
 @pytest.fixture
