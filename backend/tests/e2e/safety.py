@@ -342,10 +342,11 @@ class Watch:
         for arr in live.instances.values():
             if any((q.download_id or "").lower() == h for q in arr.queue):
                 self.wrong.append(f"{h}: it is in the queue of an arr")
-            for m in arr.movies:
-                last = [x for x in arr.history if x.movie_id == m.id and x.event_type == "downloadFolderImported"]
-                if last and (max(last, key=lambda x: x.date).download_id or "").lower() == h:
-                    self.wrong.append(f"{h}: the library uses it ({m.title})")
+            current = {str(m.file_id): m.title for m in arr.movies if m.file_id}
+            for x in arr.history:
+                title = current.get(str(x.data.get("fileId"))) if x.event_type == "downloadFolderImported" else None
+                if title and (x.download_id or "").lower() == h:
+                    self.wrong.append(f"{h}: the library uses it ({title})")
         if data:
             mine = live.clients[client].torrent(h)
             files = {(f.path.rsplit("/", 1)[-1], f.size) for f in mine.files}

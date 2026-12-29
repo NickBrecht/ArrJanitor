@@ -1119,16 +1119,17 @@ def test_random_changes_never_lead_to_a_wrong_deletion(ready, mocks_mod, seed):
                 where, path = rnd.choice([("deluge", None), ("deluge", "/downloads/links"), ("qbittorrent", "/data/x")])
                 live.add_cross_seed(where, h, source_client="deluge", tracker_host=TRACKER_B, save_path=path)
 
-    def change() -> None:
-        for f in rnd.sample([cross_seed, cross_seed, *CHANGES], rnd.randint(1, 2)):
-            f() if f is cross_seed else f(s, r)
+    def change(among: list[Any]) -> None:
+        for f in rnd.sample([cross_seed, cross_seed, *among], rnd.randint(1, 2)):
+            with contextlib.suppress(KeyError):  # the change before this one took the torrent out of the client
+                f() if f is cross_seed else f(s, r)
 
     if rnd.random() < 0.5:
-        change()
+        change([*CLIENT_CHANGES, *LIBRARY_CHANGES])
         got = s.api.post("/candidates/force", {"token": p["token"]}, expect={202, 409})
         ends(s, got)
     else:
-        with contextlib.suppress(AssertionError), after_listing(s, change):
+        with contextlib.suppress(AssertionError), after_listing(s, lambda: change(CLIENT_CHANGES)):
             ends(s, s.api.post("/candidates/force", {"token": p["token"]}, expect={202, 409}))
     assert watch.wrong == [], watch.wrong
     assert {h for h, _, _ in watch.removed} <= set(hashes)
@@ -1139,7 +1140,9 @@ def test_random_changes_never_lead_to_a_wrong_deletion(ready, mocks_mod, seed):
     assert watch.wrong == [], watch.wrong
 
 
-CHANGES = [used_again, queued_again, plex_lists_it, less_seeding, no_tracker, other_tracker, gone, excluded]
+CLIENT_CHANGES = [less_seeding, no_tracker, other_tracker, gone, excluded]
+# only before the run: within one, the arrs and Plex are read once and not again before acting (SPEC 7, a known limit)
+LIBRARY_CHANGES = [used_again, queued_again, plex_lists_it]
 
 
 def ends(s: Stack, got: dict[str, Any]) -> None:

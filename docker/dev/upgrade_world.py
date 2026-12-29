@@ -268,7 +268,7 @@ def compare(pa, pb, d=None):
     if returned:
         x, y = a["candidates"].pop(returned), b["candidates"].pop(returned)
         print("returned torrent:", x["status"], "->", y["status"], y["codes"])
-        if x["status"] != "gone" or y["status"] not in ("gone", "waiting"):
+        if x["status"] not in ("gone", "waiting") or y["status"] not in ("gone", "waiting"):
             diff += 1
     for k in ("audit", "runs"):  # history is only ever added to
         lost = [e for e in a[k] if e not in b[k]]

@@ -157,7 +157,7 @@ def test_weeks_of_use(stack, mocks_mod, clock, seed):
         elif what == "used again":
             with world(s) as live:
                 m = next(m for m in live.instances["radarr"].movies if m.title == f"Film {films.index(h)}")
-                live.import_("radarr", h, m.id, at=live.cursor)
+                live.import_("radarr", h, m.id, at=clock.now())
         note(f"{what} {h[:6]}")
 
     checks = lambda: [x for x in s.api.page("/runs") if x["trigger"] == "daily_check"]  # noqa: E731
@@ -230,7 +230,8 @@ def test_weeks_of_use(stack, mocks_mod, clock, seed):
         s.mocks.set_fault("radarr", None)
         set_client(s, list_fault=None)
         refresh()
-        assert watch.wrong == [], (watch.wrong, log[-25:])
+        if watch.wrong:
+            pytest.fail("\n".join([*watch.wrong, *log[-60:]]), pytrace=False)
     print(f"seed {seed}: {DAYS} days, {len(watch.removed)} removals, {len(checks())} daily checks, {len(log)} events")
     print("\n".join(log))
     assert watch.wrong == [] and watch.removed, log
