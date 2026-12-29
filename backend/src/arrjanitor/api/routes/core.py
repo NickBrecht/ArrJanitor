@@ -426,7 +426,8 @@ def _check_verb(
             return False  # approved in advance and ready: this is an ordinary approval, it acts at once
     if verb is CandidateVerb.CANCEL and current is CandidateStatus.WAITING and cand.advance_approval is None:
         raise conflict("there is no approval to take back")
-    if current not in lifecycle.VERB_FROM[verb]:
+    ends = verb is CandidateVerb.RESET and current is CandidateStatus.WAITING and cand.advance_approval is not None
+    if current not in lifecycle.VERB_FROM[verb] and not ends:
         raise refused
     return False
 
@@ -636,6 +637,8 @@ def preview_force(body: ForcePreviewIn, request: Request, _: Auth, db: Db) -> Fo
     """SPEC 6.8. Changes nothing. Lists per torrent the rules that would be overridden, with real numbers, what happens
     to the files, and who else is affected. 404 for an unknown id."""
     now = _manager(request).clock()
+    if len(body.items) > 1 and any(i.delete_data for i in body.items):
+        raise conflict("deleting files that would be kept has to be chosen for one torrent at a time")
     try:
         preview = force_service.build(db, body.items, Mode(get_settings(db)["mode"]))
     except KeyError as exc:

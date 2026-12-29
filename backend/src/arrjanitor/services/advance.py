@@ -68,6 +68,9 @@ def end_cause(approval: dict[str, Any], kind: str, d: CandidateDecision) -> Appr
     if d.assessment.unaccounted_files > int(approval["unaccounted_files"]):
         return ApprovalCause.MORE_UNACCOUNTED_FILES
     action = d.action.value if d.action is not None else None
+    vanished = d.status is DecisionStatus.WAITING and any(r.code is ReasonCode.VANISHED_SHARER for r in d.reasons)
+    if vanished:  # the sharer may come back within the hold (6.4c); what the action is then decides
+        return None
     if not lifecycle.approval_covers(approval["action"], bool(approval["delete_data"]), action, d.delete_data):
         return ApprovalCause.MORE_DESTRUCTIVE
     return None

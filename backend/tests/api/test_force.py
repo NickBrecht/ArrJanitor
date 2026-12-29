@@ -55,9 +55,9 @@ def test_preview_confirm_done(rh: Harness, mode: str) -> None:  # noqa: F811
     assert out["requested_by"] == "user:admin" and out["results"][0]["result"] == "ok"
     assert m.calls == [("remove", old(0), True)] and m.cand(old(0))["status"] == "done"
     entry = m.audit("force")[0]
-    assert entry["actor"] == "user:admin" and entry["details"]["items"][0]["overridden"][0][0] == "seed_time_not_met"
+    assert entry["actor"] == "user:admin" and entry["details"]["items"][0]["numbers"][0] == "seeded 5.7 of 14 days"
     forced = m.audit("action")[0]["details"]["forced"]
-    assert forced["by"] == "user:admin" and forced["overridden"][0][0] == "seed_time_not_met"
+    assert forced["by"] == "user:admin" and forced["overridden"] == ["seed_time_not_met", "ratio_not_met"]
     assert "used already" in confirm(m, p["token"], 409)["message"]
     assert len(m.calls) == 1
 
@@ -370,8 +370,8 @@ def test_deleting_kept_data_only_for_one_at_a_time_and_never_for_superseded(rh: 
     u = tr(2, m.cid, "a.example.org", "Unregistered torrent")
     put(rh, m.cid, u)
     rh.scan()
-    p = preview(m, t.hash, u.hash, delete_data=True)
-    assert p["token"] is None and "one torrent at a time" in p["refused"]
+    err = preview(m, t.hash, u.hash, delete_data=True, expect=409)["error"]
+    assert "one torrent at a time" in err["message"]
 
 
 def test_unregistered_listed_again_is_refused(rh: Harness) -> None:  # noqa: F811

@@ -217,7 +217,6 @@ def build(db: Session, items: Iterable[ForceItemIn], mode: Mode) -> Preview:
         if c is None:
             raise KeyError(item.id)
         chosen[(c.client_id, c.hash)] = (c, item, True)
-    choose_delete = [i for i in items if i.delete_data is True]
     for c, item, _ in list(chosen.values()):
         if item.whole_group and c.delete_data and item.delete_data is not False:
             for cid, h in c.data_group or ():
@@ -248,9 +247,6 @@ def build(db: Session, items: Iterable[ForceItemIn], mode: Mode) -> Preview:
             if c.kind != CandidateKind.UNREGISTERED.value or choice == DataChoice.KEEP_REQUIRED.value:
                 text = "Its files may still be in use or are kept by its rule; they are not deleted by force"
                 blockers.append({"code": ReasonCode.UNREGISTERED_DATA_KEPT.value, "message": text})
-            elif len(items) > 1:
-                text = "Deleting files that would be kept has to be chosen for one torrent at a time"
-                blockers.append({"code": ReasonCode.UNREGISTERED_DATA_KEPT.value, "message": text})
             else:
                 wants = True
         if c.planned_action is not None and c.planned_action not in _REMOVALS:
@@ -258,9 +254,6 @@ def build(db: Session, items: Iterable[ForceItemIn], mode: Mode) -> Preview:
             blockers.append({"code": ReasonCode.NOT_APPROVED.value, "message": text})
         if S(c.status) in _OPEN or S(c.status) is S.KEPT:
             blockers += [b for b in c.force_blockers or () if wants or b["code"] not in _DATA_ONLY]
-            if wants and any(r.get("code") == ReasonCode.FILE_LISTS_INCOMPLETE.value for r in c.reasons or ()):
-                text = "Not every file list has been read, so other torrents may use its data; keep the data or wait"
-                blockers.append({"code": ReasonCode.FILE_LISTS_INCOMPLETE.value, "message": text})
         if wants:
             message = "Its files are deleted from the disk."
             if group:
@@ -279,8 +272,6 @@ def build(db: Session, items: Iterable[ForceItemIn], mode: Mode) -> Preview:
         first = blocked[0]
         more = f" (and {len(blocked) - 1} more)" if len(blocked) > 1 else ""
         refused = f"{first.cand.name} cannot be forced{more}: {first.blockers[0]['message'].rstrip('.')}."
-    if len(choose_delete) > 1 and refused is None:
-        refused = "Deleting files that would be kept has to be chosen for one torrent at a time."
     return Preview(lines, refused)
 
 

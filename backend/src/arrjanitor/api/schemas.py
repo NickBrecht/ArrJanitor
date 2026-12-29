@@ -13,7 +13,7 @@ from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
-from arrjanitor.contracts.engine import UnmetUnit
+from arrjanitor.contracts.engine import FORCE_MAX_TORRENTS, UnmetUnit
 from arrjanitor.contracts.models import (
     ActionStatus,
     ArrKind,
@@ -1017,6 +1017,7 @@ class ForceItemOut(Model):
 class ForcePreviewOut(Model):
     """What forcing would do, from the last evaluated scan. Nothing is changed by asking."""
 
+    max_items: int = FORCE_MAX_TORRENTS  # torrents per request, group members included
     token: str | None  # confirms exactly this preview, once, until ``expires_at``; null when it cannot be done
     expires_at: datetime | None
     evaluated_at: datetime | None  # start of the scan these numbers come from

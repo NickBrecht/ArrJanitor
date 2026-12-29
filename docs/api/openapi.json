@@ -2571,6 +2571,11 @@
             "title": "Items",
             "type": "array"
           },
+          "max_items": {
+            "default": 50,
+            "title": "Max Items",
+            "type": "integer"
+          },
           "refused": {
             "anyOf": [
               {

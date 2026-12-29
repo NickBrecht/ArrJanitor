@@ -1166,14 +1166,19 @@ sentence, the summary says it, and the audit log has an `approval_withdrawn` ent
 | `returned` | it was gone from the client and came back (6.6) |
 
 It is **not** withdrawn when only the date moves: a rule was edited, the seeding clock or the unregistered streak
-started again, a share or burst hold (5.7 U5) or a vanished sharer (6.4c) makes it wait longer. `ready_at` next to
+started again, a share or burst hold (5.7 U5) or a vanished sharer (6.4c) makes it wait longer. While the hold for a
+vanished sharer runs, a planned action that is more destructive only because the sharer is missing does not end the
+approval either: the sharer may come back. Once the hold is over the action counts again. An unregistered torrent whose
+trackers give no answer at all (client restarted) or only errors that mean nothing stays `waiting` with
+`UNREGISTERED_NOT_CONFIRMED` instead of becoming `not_superseded`, so that its approval stays visible and can be
+cancelled; an answer that lists the torrent ends it. `ready_at` next to
 `ready_at_when_approved` shows the change. This differs from an ordinary approval, which those two end: an ordinary one
 is for now, an approval in advance is for "when everything is fine".
 
 **V5 Taking it back.** The verb `cancel`, single and bulk, ends an approval in advance (the candidate stays `waiting`,
 or becomes `pending_approval` if it is ready) and an ordinary one that has not run yet (`pending_approval`). skip,
-exclude and reset end it, too. A change to report mode ends all of them, a change to automatic mode those of candidates
-that need no approval (6.6 mode change).
+exclude and reset end it, too (reset is allowed for a `waiting` candidate only if it is approved in advance). A change
+to report mode ends all of them, a change to automatic mode those of candidates that need no approval (6.6 mode change).
 
 **V6 Data groups** (5.6 X10). A group is removed as a whole, so every member must be ELIGIBLE and approved, in advance
 or not, or need no approval in automatic mode. `advance_approval.waits_for` lists the members that still need an
@@ -1230,7 +1235,8 @@ a new token, so the owner can confirm what is true now. `GET /candidates/force/{
 change the mode first"): that promise is the reason the mode exists.
 
 **W8 Audit.** A `force` entry with who asked and, per torrent, what was overridden with the numbers of the fresh scan; a
-refusal gets one with the reason. The `action` entries carry `details.forced`.
+refusal gets one with the reason. The `action` entries carry `details.forced` (`force_id`, `by`, `overridden` codes,
+`numbers` as sentences).
 
 ## 7. Runs and scheduler
 

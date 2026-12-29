@@ -51,12 +51,14 @@ from arrjanitor.contracts.engine import (
     TorrentAssessment,
     TorrentKey,
     TrackerObservation,
+    UnmetRule,
+    UnmetUnit,
 )
 from arrjanitor.contracts.errors import IntegrationError, ProtocolError
 from arrjanitor.contracts.media_server import MediaServerClient
 from arrjanitor.db import models
 
-from . import advance, client_lists, configs, daily, force, lifecycle, unregistered
+from . import advance, client_lists, configs, daily, force, lifecycle, summary, unregistered
 from .audit import audit
 from .bootstrap import get_settings
 from .client_lists import ListNotTrustedError
@@ -194,6 +196,13 @@ def _defer_blocked(
     keep = [a for a in plan.actions if a.key not in held]
     deferred = [x for x in plan.deferred if x.key not in held] + [reason(k) for k in sorted(held)]
     return ActionPlan(tuple(keep), tuple(deferred))
+
+
+def _quiet(o: TrackerObservation) -> bool:
+    """No tracker says that it lists the torrent: no answer (client restarted), or errors that mean nothing."""
+    if o.overall is c.TrackerClass.NOT_OBSERVED:
+        return True
+    return bool(o.statuses) and all(k is not c.TrackerClass.OK for _, k in o.statuses)
 
 
 _GROUP_STOPPED = (c.ActionStatus.FAILED, c.ActionStatus.ABORTED)
@@ -678,6 +687,7 @@ class RunManager:
                 .values(status=RunStatus.FAILED.value, error="interrupted by restart", finished_at=self.clock())
             )
             force.recover(db)
+            daily.job(db, self.clock())  # SPEC 6.7 V3: the first start of rc.6 counts everything before it as handled
             db.commit()
 
     def start(
@@ -1247,7 +1257,15 @@ class RunManager:
             details={
                 "force_id": req.id,
                 "items": [
-                    {"hash": o["facts"]["hash"], "name": o["facts"]["name"], "overridden": o["facts"]["unmet"]}
+                    {
+                        "hash": o["facts"]["hash"],
+                        "name": o["facts"]["name"],
+                        "overridden": [u[0] for u in o["facts"]["unmet"]],
+                        "numbers": [
+                            summary.unmet(UnmetRule(c.ReasonCode(u[0]), UnmetUnit(u[1]) if u[1] else None, u[2], u[3]))
+                            for u in o["facts"]["unmet"]
+                        ],
+                    }
                     for o in req.orders
                 ],
             },
@@ -1556,11 +1574,14 @@ class RunManager:
                     )
                 revoked: dict[TorrentKey, str | None] = {}  # key -> approved action that no longer covers it
                 ended: set[TorrentKey] = set()  # approvals in advance that end in this run (6.7 V4)
+                indexing: dict[int, str] = {}  # clients whose data deletes wait for file lists (4.4)
                 objections: list[tuple[str, str]] = []  # why a forced removal is refused: (torrent, reason)
                 plan_mode = c.Mode.AUTO if run.dry_run else mode
 
                 def evaluate_all(snap: c.ScanSnapshot, incomplete: dict[int, tuple[int, int]]):  # noqa: ANN202
                     blocked = _blocked_deletes(snap, incomplete)
+                    indexing.clear()
+                    indexing.update(blocked)
                     ok = {s.client_id for s in snap.clients if not _failed_client(snap, s.client_id)}
                     assessed = list(eng.detect(snap, now))
                     try:
@@ -1691,6 +1712,8 @@ class RunManager:
                 revoked=revoked,
                 is_daily=is_daily,
                 forced=req,
+                indexing=indexing,
+                quiet={o.key for o in observations if _quiet(o)},
                 revived=revived,
                 accepted=accepted,
                 confirmed=confirmed,
@@ -1824,6 +1847,8 @@ class RunManager:
         revoked: Mapping[TorrentKey, str | None],
         is_daily: bool,
         forced: models.ForceRequest | None,
+        indexing: Mapping[int, str],
+        quiet: set[TorrentKey],
         revived: set[TorrentKey],
         accepted: set[int],
         confirmed: Mapping[TorrentKey, bool | None],
@@ -2069,6 +2094,9 @@ class RunManager:
                     text = "The limit per run was reached; the daily check takes it on one of the next days"
                     why = Reason(c.ReasonCode.CAP_REACHED, text)
                 reasons.append({"code": str(why.code), "message": why.message})
+            elif approval is not None and new is CandidateStatus.APPROVED:  # a dry run plans without approvals
+                text = "Approved in advance and ready: the daily check removes it"
+                reasons.append({"code": c.ReasonCode.AWAITS_DAILY_CHECK.value, "message": text})
             if approval is not None and (real is not None or new not in _KEEPS_ADVANCE):
                 stats.removed_in_advance += is_daily and real is not None and real.status is c.ActionStatus.OK
                 cand.advance_approval = None  # carried out, or automatic mode needs no approval for it any more
@@ -2092,6 +2120,9 @@ class RunManager:
                 for u in d.unmet
             ]
             cand.force_blockers = _reason_dicts(d.force_blockers)
+            if key[0] in indexing:  # stops only a removal with data, so force.build looks at that
+                why = Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, indexing[key[0]])
+                cand.force_blockers = [*cand.force_blockers, *_reason_dicts((why,))]
             cand.unregistered = _unregistered_json(d, snapshot.unregistered)
             cand.shares_data_with_vanished = [
                 {
@@ -2209,7 +2240,8 @@ class RunManager:
                                 "forced": {
                                     "force_id": forced.id,
                                     "by": forced.requested_by,
-                                    "overridden": [[u.code.value, u.have, u.need] for u in d.unmet],
+                                    "overridden": [u.code.value for u in d.unmet],
+                                    "numbers": [summary.unmet(u) for u in d.unmet],
                                 }
                             }
                             if forced is not None
@@ -2275,6 +2307,14 @@ class RunManager:
             new = lifecycle.status_when_not_superseded(prev, key in present)
             if key not in present and cand.absent_since is None and new in (CandidateStatus.DONE, CandidateStatus.GONE):
                 cand.absent_since = now
+            waits_on = cand.advance_approval is not None and cand.kind == c.CandidateKind.UNREGISTERED.value
+            if waits_on and new is CandidateStatus.NOT_SUPERSEDED and key in quiet:
+                # 6.7 V4: the streak starts again, which only moves the date. It stays visible and can be cancelled
+                text = "The client shows no answer from the tracker right now; the waiting time starts again"
+                cand.reasons = [{"code": c.ReasonCode.UNREGISTERED_NOT_CONFIRMED.value, "message": text}]
+                cand.unmet, cand.force_blockers, cand.eligible_at = [], cand.reasons, None
+                cand.status, cand.last_run_id = CandidateStatus.WAITING.value, run.id
+                continue
             if cand.advance_approval is not None and new is CandidateStatus.NOT_SUPERSEDED:
                 withdraw(cand, cand.advance_approval, ApprovalCause.NO_LONGER_CANDIDATE, None)
             cand.unmet = cand.force_blockers = []

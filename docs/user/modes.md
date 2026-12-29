@@ -26,9 +26,9 @@ remove and keep data, pause, label). For each one, or for a selection (up to 500
 | Button | API verb | Effect |
 |---|---|---|
 | Approve | `approve` | Runs the action now. Manual mode only, except for candidates that need approval in every mode (below). |
-| Approve in advance | `approve` with `in_advance` | For a `waiting` candidate: the daily check removes it once it is ready. |
+| Approve for later | `approve` with `in_advance` | For a `waiting` candidate: the daily check removes it once it is ready. |
 | Cancel approval | `cancel` | Takes an approval back that was not carried out yet. |
-| Force removal | (own call) | Removes named torrents now, although their waiting rules are not met. See [below](#forcing-a-removal-now). |
+| Remove now | (own call) | Removes named torrents now, although their waiting rules are not met. See [below](#forcing-a-removal-now). |
 | Skip | `skip` | Never acted on until you reset it. |
 | Exclude | `exclude` | Adds a hash exclusion: never acted on, also after the torrent changes, until you reset it. |
 | Reset | `reset` | Back to the normal queue (removes the hash exclusion that Exclude made). |

@@ -123,6 +123,7 @@ def test_only_what_was_approved_and_is_ready(adv, mocks_mod, clock):
     assert cand(s, a)["status"] == "approved" and "awaits_daily_check" in codes(cand(s, a)), cand(s, a)
     assert datetime.fromisoformat(cand(s, a)["advance_approval"]["expected_removal_at"]) == next_at(s)
     assert (daily(s)["approved_ready"], daily(s)["approved_waiting"]) == (1, 1)
+    s.settings(scan_interval_minutes=5)
     clock.forward(2 * HOUR if next_at(s) - clock.now() > 3 * HOUR else 5 * MIN)
     no_check(s)  # includes the scheduled scan after the start
     assert "scheduled" in {x["trigger"] for x in s.api.page("/runs")} and removes(s) == []
@@ -825,13 +826,17 @@ def test_restart_keeps_approvals_and_removes_nothing(adv, mocks_mod, clock):
     in_advance(s, a, b)
     make_ready(s, a)
     s.scan()
-    before = {h: cand(s, h)["advance_approval"] for h in (a, b)}
+
+    def approvals() -> list[dict[str, Any]]:  # the date moves with the clock, because these torrents do not seed on
+        return [{**cand(s, h)["advance_approval"], "ready_at": 0, "expected_removal_at": 0} for h in (a, b)]
+
+    before = approvals()
     s.backend.stop()
     s.backend.start()
     clock.forward(2 * MIN)
     no_check(s)
     s.scan()
-    assert {h: cand(s, h)["advance_approval"] for h in (a, b)} == before and removes(s) == []
+    assert approvals() == before and removes(s) == []
 
 
 @clocked

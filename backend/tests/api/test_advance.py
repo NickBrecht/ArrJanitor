@@ -234,6 +234,25 @@ def test_a_later_date_does_not_end_it(rh: Harness) -> None:  # noqa: F811
     assert m.calls == [("remove", old(0), True)]
 
 
+def test_a_sharer_that_vanishes_only_delays_it_until_the_hold_is_over(rh: Harness) -> None:  # noqa: F811
+    m = movies(rh, 1, cross=1)
+    assert m.approve(old(0))["candidate"]["advance_approval"]["delete_data"] is False
+    gone = m.client.torrents.pop(xseed(0))
+    m.later(0.1)
+    rh.scan()
+    x = m.cand(old(0))
+    assert "vanished_sharer" in str(x["reasons"]) and x["advance_approval"] and x["delete_data"]
+    m.client.torrents[xseed(0)] = gone  # back within the hold: as if nothing had happened
+    rh.scan()
+    assert m.cand(old(0))["advance_approval"] and not m.cand(old(0))["delete_data"]
+    m.client.torrents.pop(xseed(0))
+    m.later(0.1)
+    rh.scan()
+    m.later(10)
+    m.tick()
+    assert m.calls == [] and m.audit("approval_withdrawn")[0]["details"]["cause"] == "more_destructive"
+
+
 def test_less_destructive_is_covered(rh: Harness) -> None:  # noqa: F811
     m = movies(rh)
     m.approve(old(0))
@@ -273,6 +292,34 @@ def test_unregistered_in_advance_with_a_data_choice(rh: Harness) -> None:  # noq
     m.later(1)
     m.tick()
     assert m.calls == [("remove", t.hash, True)]
+
+
+def test_unregistered_a_silent_client_does_not_end_it(rh: Harness) -> None:  # noqa: F811
+    """A restarted client shows no answers for a while: only the waiting time starts again."""
+    m, t = unregistered(rh)
+    m.approve(t.hash)
+    says(rh, m.cid, t, "")
+    m.later(0.1)
+    rh.scan()
+    x = m.cand(t.hash)
+    assert x["status"] == "waiting" and x["advance_approval"] and "unregistered_not_confirmed" in str(x["reasons"])
+    assert x["approval"]["can_force"] is False and m.audit("approval_withdrawn") == []
+    assert "approved in advance" in x["summary"]
+    says(rh, m.cid, t, UNREG)
+    rh.scan()
+    age(rh)
+    m.later(1)
+    m.tick()
+    assert m.calls == [("remove", t.hash, False)]
+    u = tr(2, m.cid, "a.example.org", UNREG)
+    put(rh, m.cid, u)
+    rh.scan()
+    m.approve(u.hash)
+    says(rh, m.cid, u, "")
+    rh.scan()
+    assert m.verb(u.hash, "cancel")["candidate"]["advance_approval"] is None
+    rh.scan()
+    assert m.cand(u.hash)["status"] == "not_superseded"
 
 
 def test_unregistered_listed_again_ends_it(rh: Harness) -> None:  # noqa: F811

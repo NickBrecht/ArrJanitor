@@ -1755,6 +1755,11 @@ export interface components {
             expires_at: string | null;
             /** Items */
             items: components["schemas"]["ForceItemOut"][];
+            /**
+             * Max Items
+             * @default 50
+             */
+            max_items: number;
             /** Refused */
             refused?: string | null;
             /** Token */

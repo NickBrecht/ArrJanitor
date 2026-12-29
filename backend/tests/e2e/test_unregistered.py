@@ -667,6 +667,7 @@ def test_bulk_approve_with_explicit_ids(unreg, mocks_mod, mode):
     totals = {
         "torrent_only": {"count": 2, "bytes": size[False]},
         "with_data": {"count": 2, "bytes": size[True]},
+        "in_advance": {"count": 0, "bytes": 0},
     }
     out = s.api.post("/candidates/bulk", {"ids": ids, "verb": "approve", "preview": True})
     assert out["preview"] is True and out["approve_totals"] == totals and out["apply_run_id"] is None, out

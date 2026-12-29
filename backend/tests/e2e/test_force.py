@@ -132,8 +132,8 @@ def test_seed_time_and_ratio(ready, mocks_mod, client):
 
 
 def test_unknown_seed_data(ready, mocks_mod):
-    w = waiting(mocks_mod, "qbittorrent")
-    t = w.torrent("qbittorrent", w.roles["original"])
+    w = waiting(mocks_mod)
+    t = w.torrent("deluge", w.roles["original"])
     t.ratio = None
     s, r = ready(w)
     s.api.patch(f"/rules/{s.default_rule()['id']}", {"min_seed_time_hours": None, "min_ratio": 1.0})
