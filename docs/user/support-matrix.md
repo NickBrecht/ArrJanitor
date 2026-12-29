@@ -8,8 +8,8 @@ response. Report anything that does not match at the project's issue tracker.
 **Real-service verification so far** is one installation: Sonarr 4, Radarr 7, Deluge 2.2 and Plex, running 2.0.0-rc.4 in
 manual-approval mode with cross-seed cleanup on, its first real removals checked by hand. qBittorrent and Transmission
 are verified only against our mock servers and their API documentation. The arm64 image is built by CI but has not been
-run on arm64 hardware. Everything new in 2.0.0-rc.5 (tracker states and messages, checking torrent lists, confirming
-removals) is verified against mock servers only.
+run on arm64 hardware. Everything new in 2.0.0-rc.5 and 2.0.0-rc.6 (tracker states and messages, checking torrent lists,
+confirming removals) is verified against mock servers only.
 
 This page is copied from the developers' matrix in `backend/src/arrjanitor/integrations/README.md`; the table of
 Test messages must stay word-for-word in sync with it.

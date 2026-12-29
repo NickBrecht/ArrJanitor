@@ -373,15 +373,20 @@ def test_mode_changes(rh: Harness) -> None:  # noqa: F811
     assert len(m.calls) == 1
 
 
-def test_taken_back_while_the_check_scans(rh: Harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+@pytest.mark.parametrize("listing_no", [1, 2])  # while the sources are read, and in the last listing before it acts
+def test_taken_back_while_the_check_scans(
+    rh: Harness,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    listing_no: int,
+) -> None:
     m = movies(rh)
     m.approve(old(0))
     m.later(10)
     real, seen = type(m.client).list_torrents, []
 
     def listing(self):  # noqa: ANN001, ANN202
-        if not seen:
-            seen.append(1)
+        seen.append(1)
+        if len(seen) == listing_no:
             with rh.client.app.state.sessionmaker() as db:
                 row = db.query(models.Candidate).filter(models.Candidate.hash == old(0)).one()
                 row.advance_approval = None
@@ -390,7 +395,7 @@ def test_taken_back_while_the_check_scans(rh: Harness, monkeypatch: pytest.Monke
 
     monkeypatch.setattr(type(m.client), "list_torrents", listing)
     m.tick()
-    assert seen and m.calls == [] and m.cand(old(0))["status"] == "pending_approval"
+    assert len(seen) >= listing_no and m.calls == [] and m.cand(old(0))["status"] == "pending_approval"
 
 
 # --------------------------------------------------------------------------------------------- groups

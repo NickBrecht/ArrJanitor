@@ -245,14 +245,20 @@ def test_a_failed_source_removes_nothing(rh: Harness) -> None:  # noqa: F811
     assert out["status"] == "refused" and "could not be read" in out["message"] and m.calls == []
 
 
-def test_skipped_while_the_scan_runs(rh: Harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+@pytest.mark.parametrize("listing_no", [1, 2])  # while the sources are read, and in the last listing before it acts
+def test_skipped_while_the_scan_runs(
+    rh: Harness,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    listing_no: int,
+) -> None:
     m = movies(rh, 2)
     p = preview(m, old(0), old(1))
     cid = m.cand(old(0))["id"]
-    real, seen = type(m.client).list_torrents, []
+    real, seen, count = type(m.client).list_torrents, [], []
 
     def listing(self):  # noqa: ANN001, ANN202
-        if not seen:
+        count.append(1)
+        if len(count) == listing_no:
             seen.append(rh.post(f"/api/v1/candidates/{cid}/skip").status_code)
         return real(self)
 

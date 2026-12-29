@@ -1,6 +1,6 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.0.0-rc.5, 2026-12-28 (what is new in it is marked rc.5). This document is the source of
+Status: 2.0.0-rc.6, 2026-12-29 (what was new in rc.5 and rc.6 is marked). This document is the source of
 requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This document plus the committed code
 it points to is the contract. Where code and prose disagree, the **code in `backend/src/arrjanitor/contracts/` and
 `backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug: please open a GitHub issue. Changes to
@@ -159,7 +159,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `retired_torrent` | last-seen torrents of removed download clients (6.4b, migration 0009), kept 30 days | PK (`former_client_id`, `hash`); `client_name`, `name`, `size_bytes`, `save_path`, `content_path`, `files` / `file_sizes` JSON (only a list valid for name + size), `last_seen_at`, `retired_at`; no FK |
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
-| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `attempts`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token` unique, `requested_by`, `created_at`, `expires_at`, `status`, `orders` / `preview` / `results` JSON, `run_id`, `message`; 6.8). Additive only |
+| rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `pending_due_at`, `attempts`, `next_attempt_at`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token` unique, `status`, `created_at`, `expires_at`, `requested_by`, `requested_at`, `items` / `orders` / `results` JSON, `run_id`, `message`, `next_id`; 6.8). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -1200,13 +1200,15 @@ included (`FORCE_MAX_TORRENTS`); the preview refuses a longer one and says so.
 
 **W3 Evaluation does not change.** `evaluate` returns the same decisions as without this feature and only describes
 them: `unmet` with real numbers, `force_blockers`. `plan_forced` makes the plan from ordinary decisions, so the feature
-cannot influence what is removed when it is not used (frozen comparison with rc.5).
+cannot influence what is removed when it is not used (frozen comparison with rc.5). A forced run does not postpone the
+next scheduled scan.
 
 **W4 Preview.** `POST /candidates/force/preview` answers from the last evaluated scan: per torrent the overridden rules
 with numbers, tracker and rule, what happens to the files and why, bytes, `hit_and_run` (superseded and seed time or
 ratio not met: the tracker still has the torrent and may count this against the owner), unaccounted files, and the
-group. It stores a `force_request` with a random token, valid 10 minutes, once. The token is null if anything blocks:
-one blocked torrent stops the whole request, and `refused` names it.
+group. It stores a `force_request` (previews nobody confirmed are deleted after a day) with a random token, valid 10
+minutes, once. The token is null if anything blocks: one blocked torrent stops the whole request, and `refused` names
+it.
 
 **W5 Groups.** Forcing one member never forces the others silently. With `whole_group` every member is part of the
 preview, each with its own overrides, and a blocked member blocks the request. Without it only the named torrent is

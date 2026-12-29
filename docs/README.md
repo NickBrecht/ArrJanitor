@@ -7,10 +7,10 @@
 | [Install](user/install.md) | Image tags, Unraid, Docker and Compose, environment variables, reverse proxies, building the image yourself, locked out |
 | [Unraid template](user/unraid.md) | Which tag the template follows, updates in Unraid, how the template is checked |
 | [First run](user/first-run.md) | Setup token, adding Sonarr/Radarr, download clients and Plex, rules, the first dry run |
-| [Modes and approvals](user/modes.md) | Report only, manual approval, automatic; dry runs; approving, skipping, excluding; candidate statuses |
+| [Modes and approvals](user/modes.md) | Report only, manual approval, automatic; dry runs; approving, skipping, excluding; approving in advance and the daily check; forcing a removal; candidate statuses |
 | [How the safety rules work](user/safety-rules.md) | The full reference: superseded detection, tracker rules, cross-seed protection, actions, the cap |
 | [Cross-seeds and cross-seed cleanup](user/cross-seeds.md) | What a cross-seed is, how its data is protected, the hardlinks setting, optional cleanup |
-| [Unregistered torrents](user/unregistered.md) | Torrents their tracker has deleted: how they are recognised, tracker messages, holds, what happens to the data |
+| [Unregistered torrents](user/unregistered.md) | Torrents their tracker has deleted: how they are recognised, tracker messages, holds, a Deluge setting against false "unreachable" errors, what happens to the data |
 | [Plex check and path mappings](user/plex.md) | Why Plex keeps torrents, path mappings, in-place upgrades, emptying the trash |
 | [Supported versions and "Test failed" messages](user/support-matrix.md) | Versions per integration, what is verified against real services, every Test message |
 | [Upgrading](user/upgrading.md) | Backups, interrupted upgrades, exit code 4, `restore-backup`, going back to an older version |

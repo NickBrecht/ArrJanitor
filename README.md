@@ -46,6 +46,9 @@ files.
 - **Optional Plex check**, with path mappings. Torrents that Plex still uses are kept and listed.
 - **Actions per rule:** remove with data, remove and keep data, pause, or add a label/tag.
 - **Modes:** *Report only*, *Manual approval* and *Automatic*, plus dry runs in any mode.
+- **Approve in advance.** A candidate that still has to seed can be approved now; a daily check removes it when it is
+  ready, if every rule and safety check passes then.
+- **Force a removal** of torrents you pick, before their seeding rules are met, after a preview with the real numbers.
 - **Scans** on a schedule or on demand. File lists are read in small batches.
 - **Audit log** of every decision and action.
 - **REST API** under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs are at
@@ -69,7 +72,7 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:rc
 ```
 
-`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.0.0-rc.5`
+`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.0.0-rc.6`
 instead. Release candidates are never tagged `latest`; see [image tags](docs/user/install.md#image-tags). If you open
 the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
 always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
@@ -94,7 +97,7 @@ The full walk-through is in [First run](docs/user/first-run.md).
 | Mode | What happens |
 |---|---|
 | **Report only** (default) | Lists candidates and what it would do. Never acts. |
-| **Manual approval** | Candidates that pass every rule wait for you. Approving one runs it at once. |
+| **Manual approval** | Candidates that pass every rule wait for you. Approving one runs it at once. Others can be approved in advance. |
 | **Automatic** | Each scan acts on what passes every rule, up to the cap per run. |
 
 **Start in report mode.** Run a few scans, read the candidates and their reasons, and use dry runs. Then move to
@@ -118,7 +121,7 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 
 ## Status: release candidate
 
-2.0.0-rc.5 is a release candidate of the v2 rewrite. What has been verified and what has not:
+2.0.0-rc.6 is a release candidate of the v2 rewrite. What has been verified and what has not:
 
 - **Tested:** the backend has more than 1,100 unit, integration and end-to-end tests, run against mock Sonarr,
   Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the
@@ -127,8 +130,8 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
   image of the previous candidate, 2.0.0-rc.4, also passed the end-to-end suite inside the image, and upgrade and
   recovery tests from earlier release candidates. The **arm64 image is built but has not been run** on arm64 hardware.
 - **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2 and Plex. It ran 2.0.0-rc.4 in
-  manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand. What is new in
-  2.0.0-rc.5, unregistered torrents included, is tested against mock servers only.
+  manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand. What is new since
+  then (unregistered torrents, approving in advance, forced removal) is tested against mock servers only.
 - **Not verified against real services:** **qBittorrent and Transmission**. They are tested only against our mock
   servers and their API documentation. Reports from real installations are welcome.
 - **Not included yet:** Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, and multiple users.

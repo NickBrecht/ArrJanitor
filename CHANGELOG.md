@@ -10,7 +10,7 @@ equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/
 
 ### Known limits
 
-These are true for the current release (2.0.0-rc.5). The FAQ explains each of them in more detail:
+These are true for the current release (2.0.0-rc.6). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).
 
 - **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex) has been
@@ -55,6 +55,48 @@ These are true for the current release (2.0.0-rc.5). The FAQ explains each of th
 - **Exit code 4 and restart policies.** If a startup needs a decision from you (exit code 4), a Docker restart
   policy restarts the container again and again. Each start stops the same way and changes nothing.
 - **Not for the open internet.** Use a VPN, or a reverse proxy with its own authentication.
+- **The expected date of an approval in advance is an estimate.** A ratio, a paused torrent or a source that is down
+  cannot be foreseen. The hit-and-run warning of a forced removal follows your rule, not the tracker's.
+
+## 2.0.0-rc.6 - 2026-12-29
+
+Database migration 0011 runs at the first start, after a verified backup.
+
+### Upgrade notes
+
+- **Nothing is approved or removed because of the upgrade.** The new daily check is on by default, but it does nothing
+  (no scan, no request to any service) until you approve something in advance. Everything else is decided exactly as in
+  2.0.0-rc.5.
+- **Check the container's `TZ` variable.** The daily check runs at 04:00 by that clock; without `TZ` that is UTC.
+- Scripts: approving a `waiting` candidate is still refused (`409`) unless the request says `in_advance: true`.
+
+### Added
+
+- **Approve in advance.** Waiting candidates, replaced and unregistered ones, can be approved before they are ready, one
+  by one or as a selection. They show the expected date, and a **daily check** removes them once every rule and safety
+  check passes. Its time can be changed and it can be switched off; the dashboard shows the next check, how many are
+  due, how many of them the limit per scan allows tonight and when the rest follow. An approval ends by itself, with the
+  reason, when the removal would be worse than what you approved. It can be cancelled at any time. See [Approving in
+  advance](docs/user/modes.md#approving-in-advance).
+- **Force a removal.** Torrents that you pick (at most 50 at a time) can be removed before their seed time, ratio, grace
+  period or the waiting time of unregistered torrents is over. You see a preview with the real numbers and a warning
+  about hit and run, and confirm exactly that; a fresh scan checks it again and refuses if anything got worse.
+  Exclusions, files still in use, data shared with other torrents, trackers with problems and unreadable sources are
+  never overridden. See [Forcing a removal now](docs/user/modes.md#forcing-a-removal-now).
+- Every candidate says whether it can be approved now, in advance or by force, and why not. An approval that was not
+  carried out yet can be taken back.
+- API: `in_advance` on approve, the verb `cancel`, `POST /candidates/force/preview`, `POST /candidates/force`,
+  `GET /candidates/force/{id}`, the filter `advance`, `daily_check` on the dashboard, `timezone` in the system status.
+
+### Changed
+
+- While a scan reads Sonarr, Radarr, the clients and Plex, the database stays free, so your clicks no longer wait for
+  it.
+
+### Documentation
+
+- Deluge setting against false "skipping tracker announce (unreachable)" errors, which made healthy trackers look
+  broken: [Deluge: skipping tracker announce](docs/user/unregistered.md#deluge-skipping-tracker-announce-unreachable).
 
 ## 2.0.0-rc.5 - 2026-12-28
 

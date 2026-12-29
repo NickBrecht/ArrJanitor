@@ -58,7 +58,34 @@ without and with their data (`approve_totals`). For a candidate of kind `unregis
 
 Each candidate has a `summary`, one sentence saying what happened and what it waits for.
 
-The other verbs are `skip`, `exclude` and `reset` (see [Modes and approvals](modes.md#approving)).
+The other verbs are `skip`, `exclude`, `reset` and `cancel` (see [Modes and approvals](modes.md#approving)).
+
+**Approve in advance.** A `waiting` candidate is refused (`409`) unless you say that you mean it:
+
+```bash
+curl -s -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' \
+  -d '{"in_advance": true}' "$AJ/candidates/17/approve"
+```
+
+The bulk call takes `in_advance`, too. `approval` in every candidate says what is possible now and why not;
+`advance_approval` holds the expected date. `cancel` takes it back, and `"advance": "true"` as a list filter shows them.
+The daily check is described by `daily_check` in `GET /dashboard`.
+
+**Force a removal.** Two calls: ask what would happen, then confirm exactly that with the `token` from the answer (valid
+for 10 minutes, once). There is no filter form, and at most 50 torrents.
+
+```bash
+curl -s -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' \
+  -d '{"items": [{"id": 17}]}' "$AJ/candidates/force/preview"
+curl -s -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' \
+  -d '{"token": "..."}' "$AJ/candidates/force"
+curl -s -H "X-Api-Key: $KEY" "$AJ/candidates/force/3"
+```
+
+Read `items`, `warnings` and `refused` of the preview before you confirm. The second call answers `202` and starts a
+fresh scan; poll the third one until `status` is `done`, `refused` (nothing was removed, `preview` shows the new
+situation) or `failed`. An item can carry `"whole_group": true` (all torrents that share its data) and `"delete_data":
+false`.
 
 **5. Read what happened**: the audit log, newest first, filtered by `run_id`, `event`, `hash`, time range or data
 group. Dry runs are included; leave them out with `include_dry_run=false`.

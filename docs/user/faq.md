@@ -16,7 +16,12 @@ every episode has been replaced by an imported newer file.
 **A torrent was upgraded, so why is it "waiting"?**
 Its rule is not met yet. Either the grace period since it was replaced has not passed, or the seed time or
 ratio is below the minimum. The candidate shows the reasons and, where it can be predicted, when it will
-become eligible.
+become eligible. You can [approve it in advance](modes.md#approving-in-advance), so that it is removed once it is ready,
+or [force the removal now](modes.md#forcing-a-removal-now).
+
+**I approved something in advance and it is still there.** The candidate shows the expected date. It is later than you
+think when the limit per scan is reached (the rest follow the next night), when a torrent with the same data is not
+approved yet, or when a rule changed. If the approval ended, the candidate says why.
 
 **Why is a torrent `not_grabbed_by_arr`?**
 No Sonarr/Radarr instance has a "grabbed" history entry with its hash. Manual adds, cross-seeds and
@@ -124,6 +129,10 @@ Yes, from 2.0.0-rc.5, if you turn it on, and only with your approval: [Unregiste
 **A tracker was down for a day. Will its torrents be removed?**
 No. See [When a tracker has problems](unregistered.md#when-a-tracker-has-problems).
 
+**Deluge says "skipping tracker announce (unreachable)" although the tracker works.**
+Deluge probably announces from an address that cannot reach the tracker. One setting fixes it:
+[Deluge: skipping tracker announce](unregistered.md#deluge-skipping-tracker-announce-unreachable).
+
 **Is it safe to expose to the internet?**
 No. Use a VPN, or a reverse proxy with its own authentication plus `ARRJANITOR_SECURE_COOKIES=true`. The
 app holds API keys for all your *arr apps. See the [security review](../security/threat-model.md).
@@ -211,3 +220,6 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
 19. **Older qBittorrent with many torrents.** With a Web API before 2.11.7 and more than about 1,000 torrents, deleted
     torrents on trackers where you have few may never be offered. Nothing is removed wrongly. The way around it:
     [Older qBittorrent with many torrents](unregistered.md#older-qbittorrent-with-many-torrents).
+20. **Dates of approvals in advance are estimates.** ArrJanitor cannot foresee a ratio, a paused torrent or a source
+    that is down. The daily check decides on what is true at that time.
+21. **A hit-and-run warning is based on your rule**, not on the tracker's: ArrJanitor does not know the tracker's rules.

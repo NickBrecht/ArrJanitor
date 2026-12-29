@@ -14,6 +14,8 @@ ArrJanitor can list these torrents and remove them **after you approve**. This i
 - **A removal is final.** ArrJanitor cannot bring back a torrent or its files.
 - **Your seeding rules do not apply** (seed time, ratio, grace). They protect your standing on a tracker, and this
   tracker no longer has the torrent. If your tracker still counts seeding for deleted torrents, do not approve them.
+- **You can approve in advance**, before the 3 scans and 48 hours are over, or force the removal of single torrents. See
+  [Approving in advance](modes.md#approving-in-advance).
 - **Exclusions, the limit per scan and every general safety check do apply.** If any Sonarr, Radarr, download client or
   Plex server cannot be read, nothing is removed.
 - **Cross-seeds are judged by their own trackers.** A cross-seed that is still registered elsewhere is not touched, and
@@ -88,6 +90,30 @@ hold starts and ends. Other trackers are not affected.
 ![How each tracker answers](../img/trackers.png)
 
 Messages ArrJanitor does not know count as errors here; if a tracker is held because of them, mark them.
+
+### Deluge: "skipping tracker announce (unreachable)"
+
+**Symptom.** Deluge shows "skipping tracker announce (unreachable)" for some torrents. It comes and goes, on trackers
+that work fine otherwise, and ArrJanitor then counts errors for a tracker that has no problem: its torrents are held
+back and the waiting time starts again.
+
+**Cause.** By default Deluge listens on every network address it finds, in a container also on the loopback address
+(127.0.0.1). It announces from each of them separately. From an address that cannot reach the tracker the announce is
+skipped, and Deluge shows only one of the results, sometimes that one.
+
+**Setting.** Let Deluge listen on its real network interface only: *Preferences > Network > Incoming Address*, or
+`listen_interface` in `core.conf`. Enter the network card's name, in a container usually `eth0`, or its own IPv4
+address. The name is better in a container, because the address can change. If Deluge uses a VPN, it is the interface of
+the VPN (for example `tun0` or `wg0`). Restart Deluge afterwards.
+
+**A wrong value cuts off incoming connections**, and possibly every announce. So check it:
+
+1. Look up the name first: `docker exec <deluge container> ip -4 addr` lists the interfaces with their addresses.
+2. After the restart, *Preferences > Network > Test Active Port* must still say that the port is open.
+3. Trackers that worked before must show "Announce OK" again after a few minutes, and the "unreachable" messages must be
+   gone. **Candidates > Trackers** in ArrJanitor shows the numbers after the next scan.
+
+If something is worse than before, empty the field again and restart.
 
 ### Outages it can miss
 
