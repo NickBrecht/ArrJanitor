@@ -158,7 +158,12 @@ class UnregisteredAuto(StrEnum):
 class SettingsOut(Model):
     mode: Mode
     scheduler_enabled: bool
-    scan_interval_minutes: int
+    scan_interval_minutes: int  # full scans, while full_scan_daily is off
+    # SPEC 7.1: one full scan a day at daily_check_time, together with the daily check
+    full_scan_daily: bool = False
+    # SPEC 7.1: look at what is already identified, without asking Sonarr, Radarr or Plex, and without ever removing
+    recheck_enabled: bool = False
+    recheck_interval_minutes: int = 180
     max_actions_per_run: int
     cross_seed_policy: CrossSeedPolicy
     # SPEC 6.4: same-client cross-seeds in other directories are hardlinks or copies, never symlinks. Default false
@@ -191,6 +196,9 @@ class SettingsPatch(Model):
     mode: Mode | None = None
     scheduler_enabled: bool | None = None
     scan_interval_minutes: Annotated[int, Field(ge=5, le=10080)] | None = None
+    full_scan_daily: bool | None = None
+    recheck_enabled: bool | None = None
+    recheck_interval_minutes: Annotated[int, Field(ge=30, le=1440)] | None = None
     max_actions_per_run: Annotated[int, Field(ge=0, le=1000)] | None = None
     cross_seed_policy: CrossSeedPolicy | None = None
     cross_seeds_use_hardlinks: bool | None = None
@@ -213,6 +221,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "mode": Mode.REPORT.value,
     "scheduler_enabled": True,
     "scan_interval_minutes": 60,
+    "full_scan_daily": False,  # SPEC 7.1 S5: what an installation from before 2.1 gets
+    "recheck_enabled": False,
+    "recheck_interval_minutes": 180,
     "max_actions_per_run": 10,
     "cross_seed_policy": CrossSeedPolicy.REMOVE_TORRENT_ONLY.value,
     "cross_seeds_use_hardlinks": False,  # protective (SPEC 6.4 possible linked copies)
@@ -231,6 +242,10 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "file_fetch_pause_ms": 250,
     "file_fetch_max_batches": 10,
 }
+
+
+# SPEC 7.1 S5: only for a new installation
+NEW_INSTALLATION: dict[str, Any] = {"full_scan_daily": True, "recheck_enabled": True}
 
 
 class ApiKeyOut(Model):
@@ -703,6 +718,7 @@ class RunTrigger(StrEnum):
     APPLY = "apply"  # started by approving candidates in manual mode
     DAILY_CHECK = "daily_check"  # SPEC 6.7: removes what was approved in advance
     FORCE = "force"  # SPEC 6.8: the owner forced named torrents; acts on nothing else
+    RECHECK = "recheck"  # SPEC 7.1: known torrents only, no Sonarr, Radarr or Plex; never removes
 
 
 class RunStatus(StrEnum):
@@ -1468,7 +1484,10 @@ class DashboardOut(Model):
     candidate_counts: dict[CandidateStatus, int]  # every status present, 0 if none
     last_run: RunOut | None
     running_run_id: int | None
-    next_run_at: datetime | None  # null when scheduler disabled
+    next_run_at: datetime | None  # the next scheduled full scan; null when scheduler disabled
+    next_recheck_at: datetime | None = None  # SPEC 7.1; null when switched off
+    last_recheck: RunOut | None = None
+    last_full_scan: RunOut | None = None  # finished, of any kind that reads everything
     recent_actions: list[AuditOut]  # last 10 ACTION entries, newest first
     sources: SourceHealth
     file_indexing: list[FileIndexingOut] = []  # enabled clients not fully indexed; [] when all are

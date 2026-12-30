@@ -252,6 +252,8 @@ class ReasonCode(StrEnum):
     # SPEC 5.10, only in CandidateDecision.auto_removal: why it would not be removed automatically
     AUTO_DATA_NOT_KEPT = "auto_data_not_kept"  # its files would be deleted, so the owner decides
     AUTO_NOT_CONFIRMED = "auto_not_confirmed"  # not absent twice, a day apart
+    # SPEC 7.1 S2: an unregistered torrent whose waiting time ended in a recheck; the next full scan offers it
+    AWAITS_FULL_SCAN = "awaits_full_scan"
     AUTO_FEW_OTHERS = "auto_few_others"  # too few other torrents of the tracker work to be sure
     ELIGIBLE = "eligible"
     # planning

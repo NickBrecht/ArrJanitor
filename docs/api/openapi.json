@@ -1969,6 +1969,26 @@
             "title": "Kept By Media Server",
             "type": "integer"
           },
+          "last_full_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_recheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "last_run": {
             "anyOf": [
               {
@@ -1992,6 +2012,18 @@
           },
           "mode": {
             "$ref": "#/components/schemas/Mode"
+          },
+          "next_recheck_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Recheck At"
           },
           "next_run_at": {
             "anyOf": [
@@ -4682,6 +4714,7 @@
           "seeders_unknown",
           "auto_data_not_kept",
           "auto_not_confirmed",
+          "awaits_full_scan",
           "auto_few_others",
           "eligible",
           "cap_reached",
@@ -5431,7 +5464,8 @@
           "manual",
           "apply",
           "daily_check",
-          "force"
+          "force",
+          "recheck"
         ],
         "title": "RunTrigger",
         "type": "string"
@@ -5514,6 +5548,11 @@
             "title": "File Fetch Pause Ms",
             "type": "integer"
           },
+          "full_scan_daily": {
+            "default": false,
+            "title": "Full Scan Daily",
+            "type": "boolean"
+          },
           "max_actions_per_run": {
             "title": "Max Actions Per Run",
             "type": "integer"
@@ -5529,6 +5568,16 @@
           "rare_max_seeders": {
             "default": 3,
             "title": "Rare Max Seeders",
+            "type": "integer"
+          },
+          "recheck_enabled": {
+            "default": false,
+            "title": "Recheck Enabled",
+            "type": "boolean"
+          },
+          "recheck_interval_minutes": {
+            "default": 180,
+            "title": "Recheck Interval Minutes",
             "type": "integer"
           },
           "scan_interval_minutes": {
@@ -5683,6 +5732,17 @@
             ],
             "title": "File Fetch Pause Ms"
           },
+          "full_scan_daily": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Scan Daily"
+          },
           "max_actions_per_run": {
             "anyOf": [
               {
@@ -5729,6 +5789,30 @@
               }
             ],
             "title": "Rare Max Seeders"
+          },
+          "recheck_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Enabled"
+          },
+          "recheck_interval_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Interval Minutes"
           },
           "scan_interval_minutes": {
             "anyOf": [
