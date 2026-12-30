@@ -246,9 +246,6 @@ class UnregisteredWatch(Base):
     scans: Mapped[int] = mapped_column(Integer, default=0)
     baseline: Mapped[bool] = mapped_column(Boolean, default=False)
     guard_released: Mapped[bool] = mapped_column(Boolean, default=False)
-    held: Mapped[bool] = mapped_column(
-        Boolean, default=False
-    )  # U5: in a share or burst hold after the last scan (0013)
     paused: Mapped[bool] = mapped_column(Boolean, default=False)  # U5b: the tracker has problems
     known_before: Mapped[bool] = mapped_column(Boolean, default=False)  # was unregistered, no OK reading since
     message_key: Mapped[str | None] = mapped_column(Text)  # error message shown now
@@ -271,6 +268,8 @@ class TrackerHostState(Base):
     held: Mapped[int] = mapped_column(Integer, default=0)
     hold_since: Mapped[datetime | None]  # first run of this hold
     hold_until: Mapped[datetime | None]
+    # contracts OutageHold (0013): {"size", "held": [[client_id, hash]], "trouble": [[client_id, hash, since]]}
+    hold_state: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
 
 
 class TrackerMessageMark(Base):

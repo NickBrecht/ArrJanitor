@@ -29,6 +29,7 @@ from .models import (
     MediaStatus,
     MessageMark,
     Mode,
+    OutageHold,
     Policy,
     ReasonCode,
     RuleAction,
@@ -133,6 +134,15 @@ class TrackerHold:
     since: datetime  # newest streak start among the held torrents
     until: datetime | None  # when the last held torrent is let go by time (hold_days); None = not by time
     keys: tuple[TorrentKey, ...]  # held torrents (released ones are not listed), sorted
+
+
+@dataclass(frozen=True, slots=True)
+class HoldProgress:
+    """Output of hold_progress(): what the runner keeps about share and burst holds (SPEC 5.7 U5)."""
+
+    holds: Mapping[str, OutageHold]  # by tracker host; to be passed on as ``UnregisteredInput.holds``
+    recovered: frozenset[TorrentKey]  # were held until their tracker recovered in this scan: their streaks start again
+    let_go: frozenset[TorrentKey]  # their own time is over (hold_days)
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,7 +410,14 @@ class EngineProtocol(Protocol):
         ...
 
     def tracker_holds(self, snapshot: ScanSnapshot, now: datetime) -> list[TrackerHold]:
-        """Outage guard (U5) from ``snapshot.unregistered.watches``; evaluate() uses the same function."""
+        """Outage guard (U5) from ``snapshot.unregistered``; evaluate() uses the same function."""
+        ...
+
+    def hold_progress(
+        self, observations: Sequence[TrackerObservation], snapshot: ScanSnapshot, now: datetime
+    ) -> HoldProgress:
+        """The same holds as something to keep until the next scan. The runner asks before it updates the streaks (for
+        ``recovered``) and afterwards (for the rest), with the same ``holds``, those of the last scan."""
         ...
 
     # SPEC 5.9 (capability LISTING_CHECK)

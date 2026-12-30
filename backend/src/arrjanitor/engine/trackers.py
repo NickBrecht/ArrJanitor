@@ -11,14 +11,16 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from arrjanitor.contracts.engine import TorrentKey, TrackerHealth, TrackerHold, TrackerObservation
+from arrjanitor.contracts.engine import HoldProgress, TorrentKey, TrackerHealth, TrackerHold, TrackerObservation
 from arrjanitor.contracts.models import (
     MessageMark,
     MessageMeaning,
+    OutageHold,
     ScanSnapshot,
     TorrentInfo,
     TorrentState,
@@ -348,70 +350,153 @@ def tracker_holds(snapshot: ScanSnapshot, now: datetime) -> list[TrackerHold]:
 
 
 def holds_from(snapshot: ScanSnapshot, observations: Sequence[TrackerObservation], now: datetime) -> list[TrackerHold]:
+    return [v.hold for v in _verdicts(snapshot, observations, now) if v.hold is not None]
+
+
+def hold_progress(observations: Sequence[TrackerObservation], snapshot: ScanSnapshot, now: datetime) -> HoldProgress:
+    """What the runner keeps until the next scan (U5)."""
+    vs = _verdicts(snapshot, observations, now)
+    holds = {v.host: v.goes_on for v in vs if v.goes_on is not None}
+    still = {k for x in holds.values() for k in x.held}
+    # held by another of its trackers as well: that one has not recovered
+    return HoldProgress(
+        holds,
+        frozenset(k for v in vs for k in v.recovered) - still,
+        frozenset(k for v in vs for k in v.let_go),
+    )
+
+
+@dataclass(slots=True)
+class _Verdict:
+    host: str
+    hold: TrackerHold | None = None  # what is held now, for the decisions and the owner
+    goes_on: OutageHold | None = None
+    recovered: frozenset[TorrentKey] = frozenset()
+    let_go: frozenset[TorrentKey] = frozenset()
+
+
+def _verdicts(snapshot: ScanSnapshot, observations: Sequence[TrackerObservation], now: datetime) -> list[_Verdict]:
     now = require_aware(now, "now")
+    given = snapshot.unregistered
+    if given is None:
+        return []
     watches = watches_by_key(snapshot)
-    out: list[TrackerHold] = []
-    for name, h in sorted(_hosts(observations, snapshot, watches).items()):
-        if not h.said:
-            continue
-        starts = {k: _start(watches.get(k), now) for k in h.said}
-        kind, held, until = _hold(name, h, starts, snapshot, watches, now)
-        keys = tuple(sorted(k for k in held if kind == "unhealthy" or not _is_released(watches.get(k))))
-        if keys:
-            out.append(TrackerHold(name, kind, len(h.said), h.total, max(starts[k] for k in keys), until, keys))
+    known = {name: _normalized(x) for name, x in given.holds.items()}
+    hosts = _hosts(observations, snapshot, watches)
+    read = {cs.client_id for cs in snapshot.clients}
+    present = {o.key for o in observations}
+    out: list[_Verdict] = []
+    for name in sorted(hosts.keys() | known.keys()):
+        h = hosts.get(name) or _Host()
+        before = known.get(name)
+        if before is not None:
+            before = _go_on(before, h, watches, gone=lambda k: k[0] in read and k not in present)
+        if h.said or before is not None:
+            out.append(_verdict(name, h, before, snapshot, watches, now))
     return out
 
 
-def _hold(
+def _normalized(x: OutageHold) -> OutageHold:
+    def key(k: tuple[int, str]) -> TorrentKey:
+        return k[0], normalize_hash(k[1]) or ""
+
+    return OutageHold({key(k): at for k, at in x.trouble.items()}, x.size, frozenset(map(key, x.held)))
+
+
+def _go_on(
+    x: OutageHold, h: _Host, watches: Mapping[TorrentKey, TrackerWatch], gone: Callable[[TorrentKey], bool]
+) -> OutageHold | None:
+    """The hold of the last scan, seen from this one. Only a torrent that works is evidence for the tracker; the others
+    that need not be held any more leave ``held`` but stay in ``trouble``."""
+    held = frozenset(k for k in x.held if not (k in h.working or gone(k) or _is_released(watches.get(k))))
+    return OutageHold({k: at for k, at in x.trouble.items() if k not in h.working}, x.size, held) if held else None
+
+
+def _kind(x: OutageHold) -> str | None:
+    """Do the torrents that had trouble and have not worked since still look like an outage? However long ago."""
+    if YOUNG_SHARE * len(x.trouble) >= x.size:
+        return "share"
+    return "burst" if _burst([(at, k) for k, at in x.trouble.items() if at is not None], x.size, None) else None
+
+
+def _verdict(
     name: str,
     h: _Host,
-    starts: Mapping[TorrentKey, datetime],
+    before: OutageHold | None,
     snapshot: ScanSnapshot,
     watches: Mapping[TorrentKey, TrackerWatch],
     now: datetime,
-) -> tuple[str, set[TorrentKey], datetime | None]:
-    """(kind, held torrents, end) of the strongest reason to hold; nothing held = the tracker is believed."""
+) -> _Verdict:
+    out = _Verdict(name)
+    starts = {k: _start(watches.get(k), now) for k in h.said}
+
+    def hold(kind: str, keys: AbstractSet[TorrentKey], life: timedelta | None = None) -> TrackerHold | None:
+        if not keys:
+            return None
+        newest = max(starts[k] for k in keys)
+        until = None if life is None else newest + life
+        return TrackerHold(name, kind, len(h.said), h.total, newest, until, tuple(sorted(keys)))
+
     healthy = _health(name, h, snapshot, watches, now).healthy
     if healthy is False or (healthy is None and _just_started(h)):
-        return "unhealthy", set(starts), None
+        out.hold, out.goes_on = hold("unhealthy", h.said), before  # nothing is decided about a share or burst hold
+        return out
     days = snapshot.unregistered.hold_days if snapshot.unregistered is not None else None
     life = None if days is None else timedelta(days=days)
-    if life is not None:  # the owner lets time decide: what has said the same for so long is believed
-        starts = {k: at for k, at in starts.items() if now < at + life}
-    held = _suspected(h, starts, watches, now)
-    until = None if life is None else max((starts[k] for k in held[1]), default=now) + life
-    return *held, until
+    if life is not None:  # the owner lets time decide, for each torrent on its own
+        over = {k for k, at in starts.items() if now >= at + life}
+        starts = {k: at for k, at in starts.items() if k not in over}
+        if before is not None and before.held & over:
+            out.let_go = before.held & over
+            rest = before.held - over
+            before = OutageHold(before.trouble, before.size, rest) if rest else None
+    if before is not None and _kind(before) is None:  # enough of them work again
+        out.recovered, before = before.held, None
+
+    young = {k for k, at in starts.items() if now < at + LONG}
+    found = _suspected(h, starts, young, before.held if before is not None else frozenset(), watches, now)
+    free = {k for k in starts if _is_released(watches.get(k))}
+    if found is not None:
+        kind, held, trouble = found
+        old = before or OutageHold({}, 0, frozenset())
+        size = len(h.working) + len(h.problems) + len(trouble - h.problems)
+        times = {k: None if k not in starts or _is_baseline(watches.get(k)) else starts[k] for k in trouble}
+        now_held = old.held | (held - free)
+        before = OutageHold({**old.trouble, **times}, max(size, old.size), now_held) if now_held else None
+    elif before is not None:  # while it goes on, one that is reported now is no more believable
+        kind = _kind(before) or "share"
+        before = OutageHold(before.trouble, before.size, before.held | (young - free))
+    if before is not None:
+        out.hold, out.goes_on = hold(kind, before.held & starts.keys(), life), before
+    return out
 
 
 def _suspected(
-    h: _Host, starts: Mapping[TorrentKey, datetime], watches: Mapping[TorrentKey, TrackerWatch], now: datetime
-) -> tuple[str, set[TorrentKey]]:
-    """U5. Two questions, so that real deletions trickling in over months never add up: do the ones that turned *lately*
-    look like an outage, and do the ones that are *held already* still do? Time ends neither of them."""
+    h: _Host,
+    starts: Mapping[TorrentKey, datetime],
+    young: set[TorrentKey],
+    before: AbstractSet[TorrentKey],
+    watches: Mapping[TorrentKey, TrackerWatch],
+    now: datetime,
+) -> tuple[str, set[TorrentKey], set[TorrentKey]] | None:
+    """U5: does this scan look like an outage? Only what turned *lately* counts, so that real deletions trickling in
+    over months never add up. (kind, torrents to hold, torrents that are the evidence)"""
     everything = set(starts)
-    n, w, p = len(everything), len(h.working), len(h.problems)
-    if n >= 2 and w == 0:  # no torrent shows that the tracker answers properly
-        return "share", everything
-
-    def many(ks: set[TorrentKey]) -> bool:
-        """A tenth of the tracker's torrents, together with the ones that report errors. That is every deletion on a
-        tracker with up to ten torrents: the few others are little evidence, and none if there is no other."""
-        return bool(ks) and YOUNG_SHARE * (len(ks) + p) >= w + p + len(ks)
-
-    young = {k for k, at in starts.items() if now < at + LONG}
-    before = {k for k in starts if _is_held(watches.get(k))}
-    if len(young | before) >= SHARE_MIN and len(young | before) >= w + p:
-        return "share", everything
+    w, p = len(h.working), len(h.problems)
+    if len(everything) >= 2 and w == 0:  # no torrent shows that the tracker answers properly
+        return "share", everything, everything
+    most = young | (before & starts.keys())
+    if len(most) >= SHARE_MIN and len(most) >= w + p:
+        return "share", everything, most
+    # A tenth of the tracker's torrents, together with the ones that report errors. That is every deletion on a tracker
+    # with up to ten torrents: the few others are little evidence, and none if there is no other.
+    if young and YOUNG_SHARE * (len(young) + p) >= w + p + len(young):
+        return "share", young, young | h.problems
     # not in one burst: they were known when we started to look
-    turned = [(at, k) for k, at in starts.items() if not _is_baseline(watches.get(k))]
-    burst = _burst(turned, h.total, now)
-    goes_on = many(before) or bool(_burst([x for x in turned if x[1] in before], h.total, None))
-    held = before if goes_on else set()
-    if many(young):
-        return "share", held | young
+    burst = _burst([(at, k) for k, at in starts.items() if not _is_baseline(watches.get(k))], h.total, now)
     if burst:  # the others that turned lately are no more believable than those that make the burst
-        return "burst", held | burst | young
-    return "share" if many(before) else "burst", held
+        return "burst", burst | young, burst
+    return None
 
 
 def _start(w: TrackerWatch | None, now: datetime) -> datetime:
@@ -420,10 +505,6 @@ def _start(w: TrackerWatch | None, now: datetime) -> datetime:
 
 def _is_baseline(w: TrackerWatch | None) -> bool:
     return w is not None and w.baseline is True
-
-
-def _is_held(w: TrackerWatch | None) -> bool:
-    return w is not None and w.held is True and w.guard_released is not True
 
 
 def _is_released(w: TrackerWatch | None) -> bool:
@@ -438,6 +519,7 @@ def watch_of(watches: Mapping[TorrentKey, TrackerWatch], key: TorrentKey, now: d
 __all__ = [
     "classify_message",
     "classify_trackers",
+    "hold_progress",
     "holds_from",
     "tracker_health",
     "tracker_holds",

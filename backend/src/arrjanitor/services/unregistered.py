@@ -32,7 +32,6 @@ class Watch:
     scans: int = 0
     baseline: bool = False
     guard_released: bool = False
-    held: bool = False
     paused: bool = False
     known_before: bool = False
     message_key: str | None = None
@@ -81,7 +80,8 @@ def step(
     """U4 for one torrent. ``read_before``: its trackers had said something in an earlier run. ``sick``: one of its
     trackers has problems (U5b), so what it says does not count: the streak stands still and starts again afterwards.
     ``settled``: the streak was long enough before the problems began; it stays old news (baseline), so it does not
-    count against the tracker. ``again``: a hold of its tracker ended early (U5), so the streak starts again."""
+    count against the tracker. ``again``: it was held and its tracker recovered (U5), so the streak starts again, as
+    old news: the ones that start together now are no burst."""
     if o.overall is c.TrackerClass.NOT_OBSERVED:
         return old
     if o.overall is c.TrackerClass.OK:
@@ -111,9 +111,8 @@ def step(
         return Watch(
             since=now if restart else old.since,
             scans=1 if restart else old.scans + (not sick),
-            baseline=old.baseline or (sick and settled),
+            baseline=old.baseline or (sick and settled) or (restart and again),
             guard_released=old.guard_released and not (sick or restart),
-            held=old.held and not restart,
             paused=sick,
             known_before=True,
             **said,
@@ -161,37 +160,32 @@ def advance(
     return out
 
 
-def came_back(
-    old: Mapping[TorrentKey, Watch], holds: Iterable[TrackerHold], hold_days: int | None, now: datetime
-) -> set[TorrentKey]:
-    """U5: torrents that were held and are not any more, because enough of the others work again. Their streaks start
-    again. Not the ones that the owner released or that were let go by time."""
-    still = {k for h in holds for k in h.keys}
-    return {
-        k
-        for k, w in old.items()
-        if w.held
-        and k not in still
-        and not w.guard_released
-        and w.since is not None
-        and (hold_days is None or now < w.since + timedelta(days=hold_days))
-    }
+def let_go(watches: Mapping[TorrentKey, Watch], keys: AbstractSet[TorrentKey]) -> dict[TorrentKey, Watch]:
+    """U5: what time let go counts as released, so that it is not held again when the owner changes the setting."""
+    return {k: dataclasses.replace(w, guard_released=True) if k in keys else w for k, w in watches.items()}
 
 
-def mark_held(
-    watches: Mapping[TorrentKey, Watch], holds: Iterable[TrackerHold], hold_days: int | None, now: datetime
-) -> dict[TorrentKey, Watch]:
-    """After a scan: who is in a share or burst hold now. While a tracker has problems (U5b) nothing changes. One
-    that was let go by time counts as released, so that it is not held again when the owner changes the setting."""
-    held = {k for h in holds if h.kind != "unhealthy" for k in h.keys}
-    sick = {k for h in holds if h.kind == "unhealthy" for k in h.keys}
+def load_holds(db: Session) -> dict[str, c.OutageHold]:
+    """U5: the holds of the last scan by tracker host. Torrents of a client that was deleted do not count."""
+    clients = set(db.scalars(select(models.DownloadClient.id)))
     out = {}
-    for k, w in watches.items():
-        if k not in sick:
-            over = w.held and hold_days is not None and w.since and now >= w.since + timedelta(days=hold_days)
-            w = dataclasses.replace(w, held=k in held, guard_released=w.guard_released or bool(over))
-        out[k] = w
+    for r in db.scalars(select(models.TrackerHostState)):
+        x = r.hold_state
+        if not x:
+            continue
+        held = frozenset((cid, h) for cid, h in x["held"] if cid in clients)
+        if held:
+            trouble = {(cid, h): datetime.fromisoformat(at) if at else None for cid, h, at in x["trouble"]}
+            out[r.tracker_host] = c.OutageHold(trouble, x["size"], held)
     return out
+
+
+def _hold_json(x: c.OutageHold) -> dict[str, Any]:
+    return {
+        "size": x.size,
+        "held": sorted([cid, h] for cid, h in x.held),
+        "trouble": [[*k, at.isoformat() if at else None] for k, at in sorted(x.trouble.items(), key=lambda e: e[0])],
+    }
 
 
 def hosts_of(t: c.TorrentInfo) -> set[str]:
@@ -203,7 +197,12 @@ def on_hosts(snapshot: c.ScanSnapshot, hosts: AbstractSet[str]) -> set[TorrentKe
 
 
 def store_hosts(
-    db: Session, health: Iterable[TrackerHealth], holds: Iterable[TrackerHold], now: datetime, run_id: int
+    db: Session,
+    health: Iterable[TrackerHealth],
+    holds: Iterable[TrackerHold],
+    states: Mapping[str, c.OutageHold],
+    now: datetime,
+    run_id: int,
 ) -> None:
     """U5b: what the owner sees per tracker, and one audit entry when a hold starts, ends or changes its kind."""
     rows = {r.tracker_host: r for r in db.scalars(select(models.TrackerHostState))}
@@ -243,6 +242,7 @@ def store_hosts(
             db.add(row)
         row.working, row.problems, row.unregistered, row.silent = h.working, h.problems, h.unregistered, h.silent
         row.healthy = h.healthy
+        row.hold_state = _hold_json(states[h.host]) if h.host in states else None
         hold = held.get(h.host)
         kind = hold.kind if hold is not None and hold.keys else None
         n = len(hold.keys) if hold is not None else 0
@@ -257,7 +257,13 @@ def store_hosts(
         if host not in seen:  # no torrent of this tracker is left
             if row.hold is not None:
                 note("tracker_hold_ended", row, row.hold, row.held)
-            db.delete(row)
+            if host not in states:
+                db.delete(row)
+                continue
+            # its held torrents are on a client that is switched off: the hold goes on when it is read again
+            row.working = row.problems = row.unregistered = row.silent = row.held = 0
+            row.healthy = row.hold = row.hold_since = row.hold_until = None
+            row.hold_state = _hold_json(states[host])
 
 
 def store(db: Session, new: Mapping[TorrentKey, Watch], read_clients: set[int]) -> None:
@@ -283,17 +289,19 @@ def engine_input(
     settings: dict[str, Any],
     choices: Mapping[TorrentKey, bool],
     listings: Mapping[TorrentKey, tuple[ListingCheck, ...]] | None = None,
+    holds: Mapping[str, c.OutageHold] | None = None,
 ) -> c.UnregisteredInput:
     return c.UnregisteredInput(
         min_scans=int(settings["unregistered_min_scans"]),
         min_age=timedelta(hours=int(settings["unregistered_min_hours"])),
         marks=marks_,
         watches={
-            k: c.TrackerWatch(w.since, w.scans, w.baseline, w.guard_released, w.paused, w.held)
+            k: c.TrackerWatch(w.since, w.scans, w.baseline, w.guard_released, w.paused)
             for k, w in watches.items()
             if w.scans > 0 and w.since is not None
         },
         delete_choices=dict(choices),
+        holds=dict(holds or {}),
         hold_days=int(settings["outage_hold_days"]) if settings.get("outage_hold_expires") is True else None,
         # only what was found in the current streak (SPEC 5.9 P5)
         listings={

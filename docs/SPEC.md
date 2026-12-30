@@ -161,7 +161,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
 | rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON, `hit_and_run` (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `pending_due_at`, `attempts`, `next_attempt_at`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token_hash` = sha256, `status`, `created_at`, `expires_at`, `requested_by`, `requested_at`, `items` / `orders` / `results` JSON, `run_id`, `message`, `next_id`; 6.8). Additive only |
 | 2.1, migration 0012 | | `torrent.seeders`, `rule.rare_max_seeders`, `candidate`: `seeders`, `rare`, `auto_removal` JSON (5.10, 6.9). New tables `would_remove` (5.10 A2), `prowlarr` (one row; `url`, `api_key` secret, `enabled`, `verify_tls`, `timeout_s`, `searches_per_day`, `last_ok_at`, `last_error`), `indexer_pair` (PK `tracker_host`; 5.9 P2), `listing_search` (5.9 P6), `log_target` (one row; 11.1). Additive only |
-| 2.1.0-rc.2, migration 0013 | | `unregistered_watch.held` (5.7 U5). Torrents held at the upgrade stay held. Additive only |
+| 2.1.0-rc.2, migration 0013 | | `tracker_host_state.hold_state` JSON (5.7 U5). Torrents held at the upgrade stay held. Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -756,16 +756,31 @@ to one. A hold starts with `UNREGISTERED_TRACKER_HOLD` when
 - *burst*: streaks (without baseline) that lie close together: at least 10 and at least 5 % of the host's torrents
   within 72 h, or at least 25 within 24 h whatever the share. The others within the window are held with it.
 
-*Does it go on?* A held torrent (`unregistered_watch.held`) stays held as long as the held ones of its host still meet
-the share or the burst condition, **however long ago they turned**. A hold ends
-- when enough of the others work again that the condition is no longer met. Then the streaks of the ones that were held
-  start again (48 h, required scans), as after U5b: a tracker that lost its database, or answered "unregistered" by
-  mistake, looks exactly like this. Unregistered torrents that were not held keep their streak;
-- when the owner releases it;
-- by time, only if the owner wants that: with `outage_hold_expires` on, each torrent is let go `outage_hold_days`
-  (default 14, 2 to 365) after its streak began, without starting again. It counts as released from then on, so changing
-  the setting later does not hold it again. This applies to every share and burst hold, also when nothing on the tracker
-  works. **Off (default): never by time alone.**
+*Does it go on?* A held torrent stops being held for exactly three reasons, besides its own answer becoming OK:
+- **(a) the tracker recovered.** What had trouble is kept per host (`tracker_host_state.hold_state`): `trouble`, the
+  torrents that were the evidence when the hold was found (for *share* with the ones that reported errors then), and
+  `size`, how many torrents reported then. A torrent leaves `trouble` **only by working again**, seen in one scan. One
+  that leaves the client, is removed, let go or released stays in it, and torrents added later do not raise `size`. The
+  tracker has recovered in the scan in which `trouble` is below 10 % of `size` and holds no burst (same numbers as
+  above, whatever their age). Then the streaks of the held ones that are left start again (48 h, required scans), as
+  `baseline`, so that starting together does not look like a burst: a tracker that lost its database, or answered
+  "unregistered" by mistake, looks exactly like this. The 48 h are the time for the last ones to announce again;
+- **(b) the owner released it;**
+- **(c) its own days are over**, only if the owner wants that: with `outage_hold_expires` on, each torrent is let go
+  `outage_hold_days` (default 14, 2 to 365) after its own streak began. That changes neither the hold nor the start of
+  another. It counts as released from then on, so changing the setting later does not hold it again. This applies to every
+  share and burst hold, also when nothing on the tracker works. **Off (default): never by time alone.**
+
+While a hold goes on, a torrent that turns unregistered on this tracker is held with it (it is no evidence of its own
+unless the scan looks like an outage again; then `trouble` and `size` grow). The hold is over when no held torrent is left.
+While the tracker has problems (U5b) nothing is decided: the hold is there again afterwards, only the streaks start again.
+A held torrent whose client is switched off is still held when the client is read again.
+
+*After a real recovery* a few deleted torrents do not keep the hold: below a tenth they are offered 48 h later. A tenth
+or more of the torrents are as suspicious as on the first day (on a tracker with up to 10 torrents every single one) and
+wait for the owner's release. The same goes for the rare case in which he removed a tenth or more of the torrents during the
+hold: whether those were right nobody can tell. Permanent tests: `test_hold_properties.py` (random histories; the reasons
+are worked out again without the engine), `test_outage_hold.py`.
 
 What is let go or released is offered as usual: 48 h, a healthy tracker, Prowlarr (5.9) and the owner's approval are
 unchanged. A tracker with problems (U5b) is not affected by the setting.
@@ -781,7 +796,7 @@ third or all torrents of a tracker with 5, 12 or 40. Then the days until really 
 
 | | off (default) | 2 days | 8 days (as before) | 14 days | 30 days |
 |---|---|---|---|---|---|
-| wrong, 1 to 7 days (torrents) | 17 (29) | 99 (2,047) | 17 (29) | 17 (29) | 17 (29) |
+| wrong, 1 to 7 days (torrents) | 17 (29) | 99 (2,053) | 17 (29) | 17 (29) | 17 (29) |
 | wrong, 10 / 16 / 25 / 40 days | 3 / 3 / 2 / 4 | 23 / 22 / 25 / 25 | 22 / 22 / 25 / 25 | 3 / 21 / 25 / 25 | 3 / 3 / 2 / 25 |
 | 3 of 100 deleted; 1 of 12; one a month on a tracker with 40 | 2 | 2 | 2 | 2 | 2 |
 | 1 of 10 deleted | when released | 2 | 8 | 14 | 30 |

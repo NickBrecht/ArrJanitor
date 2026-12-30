@@ -613,7 +613,17 @@ class TrackerWatch:
     baseline: bool = False  # not news (U4): never read before, or unregistered before a blank; no part of a burst
     guard_released: bool = False  # the owner released it from the U5 hold (not from an "unhealthy" one)
     paused: bool = False  # U5b: its tracker has problems; the streak does not count and starts again afterwards
-    held: bool = False  # in a share or burst hold after the last scan: a hold goes on although its start is long ago
+
+
+@dataclass(frozen=True, slots=True)
+class OutageHold:
+    """A suspected outage of one tracker that goes on (SPEC 5.7 U5), as the last scan left it."""
+
+    # The evidence: torrents that had trouble in this hold and have not WORKED since. One leaves only by working again,
+    # never by leaving the client, being removed, let go or released. The time counts for bursts; None = not news
+    trouble: Mapping[tuple[int, str], datetime | None]
+    size: int  # torrents that reported when the hold was last found; torrents added later do not make it smaller
+    held: frozenset[tuple[int, str]]  # torrents that are held; the hold is over when none is left
 
 
 @dataclass(frozen=True, slots=True)
@@ -632,6 +642,8 @@ class UnregisteredInput:
     # SPEC 5.7 U5: share and burst holds end for a torrent this many days after its streak began (setting
     # outage_hold_expires). None = never by time alone
     hold_days: int | None = None
+    # SPEC 5.7 U5: share and burst holds after the last scan, by tracker host
+    holds: Mapping[str, OutageHold] = field(default_factory=dict)
     # SPEC 5.10: fill ``CandidateDecision.auto_removal``
     auto_show: bool = False
 

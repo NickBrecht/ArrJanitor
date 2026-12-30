@@ -264,13 +264,14 @@ def test_guard_limits(total, n, kind) -> None:
     assert [x.kind for x in holds] == ([] if kind is None else [kind])
 
 
-def test_burst_ends_eight_days_after_its_newest_start() -> None:
+def test_a_burst_starts_a_hold_for_eight_days_after_its_newest_start() -> None:
+    """Later it is no news. A hold that has begun goes on: test_tracker_outage.py, test_hold_properties.py."""
     rows = tracker("a.example", 200, (6, watch(3)), (6, watch(2.5)))
     (hold,) = guard(rows)
-    assert hold.kind == "burst" and hold.until == NOW + timedelta(days=5.5)
+    assert hold.kind == "burst" and hold.until is None
     assert hold.since == NOW - timedelta(days=2.5)
-    assert len(guard(rows, now=hold.until - timedelta(seconds=1))) == 1
-    assert guard(rows, now=hold.until) == []
+    assert len(guard(rows, now=NOW + timedelta(days=5.4))) == 1
+    assert guard(rows, now=NOW + timedelta(days=5.5)) == []
 
 
 def test_burst_window_is_three_days_and_ignores_baseline() -> None:
@@ -282,14 +283,12 @@ def test_burst_window_is_three_days_and_ignores_baseline() -> None:
     assert len(hold.keys) == 10
 
 
-def test_a_dead_part_does_not_hold_a_tracker_for_ever() -> None:
+def test_a_dead_part_is_no_sign_of_an_outage_after_eight_days() -> None:
     dead = watch(8.1, baseline=True)
     assert guard(tracker("a.example", 100, (30, dead))) == []  # a week and a day after we first saw them
     (hold,) = guard(tracker("a.example", 100, (30, watch(7, baseline=True))))
-    assert hold.kind == "share" and hold.until == NOW + timedelta(days=1)
-    (hold,) = guard(tracker("a.example", 100, (60, dead)))  # most of the tracker: two weeks
-    assert hold.kind == "share" and hold.until == NOW + timedelta(days=14 - 8.1)
-    assert guard(tracker("a.example", 100, (60, watch(14)))) == []
+    assert hold.kind == "share" and hold.until is None
+    assert guard(tracker("a.example", 100, (60, dead))) == []
     (hold,) = guard(tracker("a.example", 60, (60, watch(400))))  # nothing works: until the owner releases it
     assert hold.until is None and len(hold.keys) == 60
     assert guard(tracker("a.example", 60, (60, watch(400, guard_released=True)))) == []

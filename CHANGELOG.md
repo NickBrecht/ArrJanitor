@@ -83,10 +83,13 @@ Database migration 0013 runs at the first start, after a verified backup.
 - **Torrents that are held now stay held**, with the start they have. With 2.1.0-rc.1 they would have been offered after
   8 or 14 days; now release them, or switch the setting on. Approvals and torrents that are offered already are not
   affected.
-- Real deletions that come in one by one never add up to a hold; that has not changed.
+- Real deletions that come in one by one never add up to a hold; that has not changed. While a tracker is held, though,
+  others that it reports are held as well.
 
 ### Fixed
 
+- Only torrents that had trouble and work again end a hold early. Removing one of the held torrents, letting one go or
+  adding new ones does not free the others.
 - When a hold ends because the tracker works again, only the torrents that were held start their waiting time again, not
   every unregistered torrent of that tracker.
 

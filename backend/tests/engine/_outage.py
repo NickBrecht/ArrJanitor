@@ -23,7 +23,7 @@ from arrjanitor.contracts.models import (
     UnregisteredInput,
 )
 from arrjanitor.contracts.prowlarr import ListingCheck
-from arrjanitor.engine import classify_trackers, detect, evaluate, tracker_health, tracker_holds
+from arrjanitor.engine import classify_trackers, detect, evaluate, hold_progress, tracker_health
 
 from ._world import T0, World, h, policy
 
@@ -53,12 +53,13 @@ class Clock:
         self.auto_show = False
         self.torrents = torrents(n)
         self.watches: dict[tuple[int, str], TrackerWatch] = {}
+        self.holds: dict = {}  # as the last scan left them
         self.seen: set[tuple[int, str]] = set()
         self.healthy: bool | None = None
 
     def snapshot(self, hour: float, says: Callable[[int], TrackerStatus]) -> ScanSnapshot:
         now = T0 + timedelta(hours=hour)
-        ts = tuple(dataclasses.replace(t, tracker_status=(says(i),)) for i, t in enumerate(self.torrents))
+        ts = tuple(dataclasses.replace(t, tracker_status=(says(int(t.hash, 16)),)) for t in self.torrents)
         return ScanSnapshot((), (ClientSnapshot(1, ClientKind.DELUGE, "c", now, ts),), unregistered=self.input())
 
     def input(self) -> UnregisteredInput:
@@ -70,6 +71,7 @@ class Clock:
             listings=dict(self.listings),
             auto_show=self.auto_show,
             hold_days=self.hold_days,
+            holds=self.holds,
         )
 
     def scan(self, hour: float, says: Callable[[int], TrackerStatus]) -> set[int]:
@@ -79,25 +81,24 @@ class Clock:
         obs = classify_trackers(snap, ())
         (health,) = tracker_health(obs, snap)
         self.healthy = health.healthy
-        held = {k for x in tracker_holds(snap, now) for k in x.keys}  # from the streaks of the last scan
-        # A hold that ends, but not by time, ends because the others came back: the rest starts again.
+        # When the tracker recovers, the ones that are left start again.
+        recovered = hold_progress(obs, snap, now).recovered
+        present = {o.key for o in obs}
+        self.watches = {k: w for k, w in self.watches.items() if k in present}
         for o in obs:
-            w = self.watches.get(o.key)
-            again = w is not None and w.held and o.key not in held and not self._over(w, now)
-            self._step(o.key, o.overall, now, sick=health.healthy is False, again=again)
-        after = tracker_holds(dataclasses.replace(snap, unregistered=self.input()), now)
-        held = {k for x in after if x.kind != "unhealthy" for k in x.keys}
-        sick = {k for x in after if x.kind == "unhealthy" for k in x.keys}
-        self.watches = {k: w if k in sick else dataclasses.replace(w, held=k in held) for k, w in self.watches.items()}
+            self._step(o.key, o.overall, now, sick=health.healthy is False, again=o.key in recovered)
+        after = hold_progress(obs, dataclasses.replace(snap, unregistered=self.input()), now)
+        self.watches = {
+            k: dataclasses.replace(w, guard_released=True) if k in after.let_go else w for k, w in self.watches.items()
+        }
         ripe = [k for k, w in self.watches.items() if w.scans >= MIN_SCANS and now - w.since >= MIN_AGE]
+        judged = dataclasses.replace(snap, unregistered=self.input())  # with the holds of the last scan, as the runner
+        self.holds = dict(after.holds)
         if not ripe:
             return set()
-        snap = dataclasses.replace(snap, unregistered=self.input())
+        snap = judged
         ds = evaluate(detect(snap, now), snap, policy(), now)
         return {int(d.assessment.key[1], 16) for d in ds if d.status is DecisionStatus.ELIGIBLE}
-
-    def _over(self, w: TrackerWatch, now) -> bool:
-        return self.hold_days is not None and now >= w.since + timedelta(days=self.hold_days)
 
     def _step(self, key, overall, now, *, sick: bool, again: bool) -> None:
         old = self.watches.get(key)
@@ -110,9 +111,9 @@ class Clock:
             self.watches[key] = TrackerWatch(now, 1, baseline=first, paused=sick)
         elif sick:
             settled = not old.paused and old.scans >= MIN_SCANS and now - old.since >= MIN_AGE
-            self.watches[key] = TrackerWatch(old.since, old.scans, old.baseline or settled, paused=True, held=old.held)
+            self.watches[key] = TrackerWatch(old.since, old.scans, old.baseline or settled, paused=True)
         elif old.paused or (again and not old.guard_released):
-            self.watches[key] = TrackerWatch(now, 1, old.baseline)
+            self.watches[key] = TrackerWatch(now, 1, old.baseline or again)
         else:
             self.watches[key] = dataclasses.replace(old, scans=old.scans + 1)
 

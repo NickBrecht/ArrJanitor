@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import timedelta
 
@@ -104,6 +105,32 @@ def test_the_others_work_again(rh: Harness) -> None:  # noqa: F811
     assert m.cand(ts[0].hash)["status"] == "pending_approval"
 
 
+def test_one_that_leaves_and_new_ones_free_nobody(rh: Harness) -> None:  # noqa: F811
+    m, ts = small(rh, dead=2, alive=18)
+    assert tracker(rh)["held"] == 2
+    del rh.world.clients[m.cid].torrents[ts[0].hash]
+    put(rh, m.cid, *[tr(n, m.cid, HOST) for n in range(100, 200)])
+    later(m, 20)
+    later(m, 20)
+    assert m.cand(ts[1].hash)["status"] == "waiting" and tracker(rh)["held"] == 1
+    says(rh, m.cid, ts[1], None)
+    later(m, 0.1)
+    assert tracker(rh)["hold"] is None
+
+
+def test_a_client_that_is_switched_off_for_a_while(rh: Harness) -> None:  # noqa: F811
+    """Its torrents were not seen working meanwhile, so they are still held, and nothing is shown for the tracker."""
+    m, ts = small(rh)
+    path = f"/api/v1/download-clients/{m.cid}"
+    for on in (False, True):
+        assert rh.patch(path, {"enabled": on}).status_code == 200
+        later(m, 10)
+        later(m, 10)
+        shown = [x["tracker_host"] for x in rh.client.get("/api/v1/unregistered/trackers").json()]
+        assert (HOST in shown) is on
+    assert tracker(rh)["held"] == 2 and m.cand(ts[0].hash)["status"] == "waiting"
+
+
 @pytest.mark.parametrize("held", [True, False])
 def test_upgrade_from_0012(env: EnvConfig, held: bool) -> None:
     from alembic import command
@@ -124,6 +151,18 @@ def test_upgrade_from_0012(env: EnvConfig, held: bool) -> None:
             " known_before, message_scans, message_baseline) values (1, 'aa', '2026-12-20', 9, 0, 0, 0, 1, 9, 0)"
         )
         conn.exec_driver_sql(
+            "insert into torrent (client_id, hash, name, size_bytes, content_path, save_path, tracker_hosts, state,"
+            " progress, tags, arr_instance_ids, superseded, headline_reason, reasons, cross_seed_parents,"
+            " tracker_status, first_seen_at, last_seen_at)"
+            " values (1, 'aa', 'x', 1, '', '', '[\"t.example.org\"]', 'seeding',"
+            " 1, '[]', '[]', 0, 'x', '[]', '[]', '[]', '2026-01-01', '2026-01-01')"
+        )
+        conn.exec_driver_sql(
+            "insert into tracker_host_state (tracker_host, working, problems, unregistered, silent, hold, held)"
+            " values ('t.example.org', 30, 0, 1, 0, ?, ?)",
+            ("share" if held else None, int(held)),
+        )
+        conn.exec_driver_sql(
             "insert into candidate (client_id, hash, name, size_bytes, reclaimable_bytes, status, decision, kind,"
             " superseded_at, delete_data, shares_data_with, instance_ids, media, reasons, created_at, updated_at)"
             " values (1, 'aa', 'x', 1, 0, ?, 'waiting', 'unregistered', '2026-01-01', 0, '[]', '[]', '[]', ?,"
@@ -132,7 +171,10 @@ def test_upgrade_from_0012(env: EnvConfig, held: bool) -> None:
         )
     assert migrate(eng, backup_dir=env.backup_dir) == "0013"
     con = sqlite3.connect(env.db_path)
-    assert con.execute("select since, scans, held from unregistered_watch").fetchone() == ("2026-12-20", 9, int(held))
+    assert con.execute("select since, scans from unregistered_watch").fetchone() == ("2026-12-20", 9)
+    (state,) = con.execute("select hold_state from tracker_host_state").fetchone()
+    want = {"size": 10, "held": [[1, "aa"]], "trouble": [[1, "aa", "2026-12-20T00:00:00+00:00"]]}
+    assert (json.loads(state) if state else None) == (want if held else None)
     con.close()
 
 
@@ -141,6 +183,7 @@ def test_a_hold_from_before_the_upgrade_goes_on(rh: Harness) -> None:  # noqa: F
     m, ts = small(rh, dead=5, alive=4)
     later(m, 13)
     with rh.client.app.state.sessionmaker() as db:
-        assert db.query(models.UnregisteredWatch).filter(models.UnregisteredWatch.held.is_(True)).count() == 5
+        state = db.get(models.TrackerHostState, HOST).hold_state
+        assert len(state["held"]) == len(state["trouble"]) == 5 and state["size"] == 9
     later(m, 5)
     assert {m.cand(t.hash)["status"] for t in ts[:5]} == {"waiting"}

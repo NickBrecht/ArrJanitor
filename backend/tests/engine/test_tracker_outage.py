@@ -12,6 +12,7 @@ from arrjanitor.contracts.models import (
     DecisionStatus,
     MessageMeaning,
     Mode,
+    OutageHold,
     ReasonCode,
     TorrentState,
     TrackerState,
@@ -150,15 +151,15 @@ def test_limits(groups, healthy, kind) -> None:
 
 def test_the_only_torrent_of_a_tracker() -> None:
     """Nothing shows whether its tracker works, so it is held until the owner releases it, or as long as he chose."""
-    for w in (watch(5), watch(500, held=True)):
-        (d,) = decisions(world((1, NOT_FOUND, w)))
+    for snap in (world((1, NOT_FOUND, watch(5))), going_on(world((1, NOT_FOUND, HELD)), 1)):
+        (d,) = decisions(snap)
         assert d.status is DecisionStatus.WAITING and d.eligible_at is None
         assert "we cannot tell a deleted torrent from a tracker problem" in d.reasons[0].message
         assert "until the tracker's other torrents work again, or until you release" in d.reasons[0].message
     (d,) = decisions(world((1, NOT_FOUND, watch(5, guard_released=True))))
     assert d.status is DecisionStatus.ELIGIBLE
     for days, waits in ((6, True), (5, False)):
-        (d,) = decisions(limited(world((1, NOT_FOUND, watch(5, held=True))), days))
+        (d,) = decisions(limited(world((1, NOT_FOUND, watch(5))), days))
         assert (d.status is DecisionStatus.WAITING) is waits
         assert not waits or d.eligible_at == NOW + timedelta(days=1)
 
@@ -167,31 +168,45 @@ def limited(snap, days: int | None):
     return dataclasses.replace(snap, unregistered=dataclasses.replace(snap.unregistered, hold_days=days))
 
 
-HELD = watch(100, held=True)
+HELD = watch(100, 77)
+
+
+def going_on(snap, size: int, lost: int = 0):
+    """The torrents with HELD are held since long, by a hold found among ``size``; ``lost`` more of it were removed."""
+    held = {k: w.since for k, w in snap.unregistered.watches.items() if w is HELD}
+    trouble = held | {(1, f"{i:040x}"): HELD.since for i in range(10**6, 10**6 + lost)}
+    holds = {"tracker.example.org": OutageHold(trouble, size, frozenset(held))}
+    return dataclasses.replace(snap, unregistered=dataclasses.replace(snap.unregistered, holds=holds))
 
 
 @pytest.mark.parametrize(
-    ("groups", "held"),
+    ("groups", "size", "lost", "held"),
     [
-        # the held ones go on, however old
-        (((8, NOT_FOUND, HELD), (50, OK)), 8),
-        (((8, NOT_FOUND, HELD), (100, OK)), 0),  # enough others work
-        (((12, NOT_FOUND, HELD), (200, OK)), 12),  # a burst of 5 %, all on one day
-        (((26, NOT_FOUND, HELD), (1000, OK)), 26),
-        (((9, NOT_FOUND, HELD), (200, OK)), 0),
+        # the held ones go on, however old and however many torrents were added
+        (((8, NOT_FOUND, HELD), (50, OK)), 58, 0, 8),
+        (((8, NOT_FOUND, HELD), (500, OK)), 58, 0, 8),
+        (((12, NOT_FOUND, HELD), (200, OK)), 212, 0, 12),  # a burst of 5 %, all on one day
+        (((26, NOT_FOUND, HELD), (1000, OK)), 1026, 0, 26),
+        # enough others work again, but not when the others are only gone
+        (((8, NOT_FOUND, HELD), (100, OK)), 108, 0, 0),
+        (((8, NOT_FOUND, HELD), (100, OK)), 108, 3, 8),
+        (((1, NOT_FOUND, HELD), (18, OK)), 20, 1, 1),
         # ones that were never held are not pulled in, neither by old age nor by a few errors of others
-        (((1, NOT_FOUND, OLD), (3, OK)), 0),
-        (((1, NOT_FOUND, OLD), (1, TIMEOUT), (17, OK)), 0),
-        # a new one next to held ones is held only if the new ones are many on their own
-        (((8, NOT_FOUND, HELD), (1, NOT_FOUND, watch(1)), (50, OK)), 8),
-        (((8, NOT_FOUND, HELD), (7, NOT_FOUND, watch(1)), (50, OK)), 15),
+        (((1, NOT_FOUND, OLD), (3, OK)), 0, 0, 0),
+        (((1, NOT_FOUND, OLD), (1, TIMEOUT), (17, OK)), 0, 0, 0),
+        (((8, NOT_FOUND, HELD), (2, NOT_FOUND, OLD), (50, OK)), 58, 0, 8),
+        # one that is reported while the hold goes on is held, too
+        (((8, NOT_FOUND, HELD), (1, NOT_FOUND, watch(1)), (50, OK)), 58, 0, 9),
+        (((8, NOT_FOUND, HELD), (1, NOT_FOUND, watch(1)), (100, OK)), 108, 0, 0),
         # most of them: then the old ones as well
-        (((3, NOT_FOUND, OLD), (6, NOT_FOUND, NEW), (6, OK)), 9),
+        (((3, NOT_FOUND, OLD), (6, NOT_FOUND, NEW), (6, OK)), 0, 0, 9),
     ],
 )
-def test_who_is_held(groups, held) -> None:
-    assert sum(len(x.keys) for x in tracker_holds(world(*groups), NOW)) == held
-    short = tracker_holds(limited(world(*groups), 2), NOW)
+def test_who_is_held(groups, size, lost, held) -> None:
+    snap = world(*groups)
+    snap = going_on(snap, size, lost) if size else snap
+    assert sum(len(x.keys) for x in tracker_holds(snap, NOW)) == held
+    short = tracker_holds(limited(snap, 2), NOW)
     assert sum(len(x.keys) for x in short) <= sum(g[0] for g in groups if len(g) > 2 and g[2] in (NEW, watch(1)))
 
 

@@ -57,11 +57,15 @@ torrents when many of them are reported as deleted, or when you have too few the
 - at least 3, and at least half of all you have there, are reported as deleted (or all, if you have 2 or more); or
 - at least 10 (and 5 % of what you have there) were first reported within 3 days, or 25 within one day.
 
-Deletions that come in one by one over weeks or months are not counted together.
+Deletions that come in one by one over weeks or months are not counted together. While a tracker is held, though, others
+that it reports are held as well.
 
 **How a hold ends:**
 
-- **The other torrents work again.** Then the waiting time of the ones that were held starts from the beginning.
+- **The tracker works again.** ArrJanitor sees that when the torrents that had trouble work again and those that still do
+  not are fewer than one in ten. The ones that are left wait another 48 hours and are then offered. If one in ten or more
+  is left, they stay held until you release them. A torrent that you remove, or new ones that you add, are no sign that the
+  tracker works, so they do not end the hold for the others.
 - **You release it.** If you know that the tracker really deleted them, press **Release hold** under **Candidates >
   Trackers** or on the torrent. They go back to the normal checks, and each still needs your approval.
 - **By time, only if you want that:** the setting **Let go of torrents after a suspected outage** lets each torrent go a

@@ -1800,6 +1800,7 @@ class RunManager:
                 if req is not None:
                     choices |= force.choices(req)
                 watches: dict[TorrentKey, unregistered.Watch] = {}
+                old_holds: dict[str, c.OutageHold] = {}  # as the last scan left them
                 observations: list[TrackerObservation] = []
                 marks = unregistered.marks(db) if track else ()
                 prowlarr = listings.get(db) if track else None
@@ -1811,32 +1812,26 @@ class RunManager:
                 checks: dict[TorrentKey, tuple[ListingCheck, ...]] = {}
 
                 def tracker_input(w: dict[TorrentKey, unregistered.Watch]) -> c.UnregisteredInput:
-                    return unregistered.engine_input(w, marks, settings, choices, checks)
+                    return unregistered.engine_input(w, marks, settings, choices, checks, old_holds)
 
                 def next_watches(snap: c.ScanSnapshot, seen: list[TrackerObservation]) -> dict:
                     """SPEC 5.7 U4. The trackers are judged with the streaks as they were before this scan: they tell
                     old news from new."""
                     snap = dataclasses.replace(snap, unregistered=tracker_input(old))
                     sick = {h.host for h in eng.tracker_health(seen, snap) if h.healthy is False}
-                    again = unregistered.came_back(
-                        old,
-                        eng.tracker_holds(snap, now),
-                        snap.unregistered.hold_days if snap.unregistered else None,
-                        now,
-                    )
                     return unregistered.advance(
                         old,
                         seen,
                         read_before,
                         now,
                         unregistered.on_hosts(snap, sick) if sick else frozenset(),
-                        again,
+                        eng.hold_progress(seen, snap, now).recovered,
                         min_scans=int(settings["unregistered_min_scans"]),
                         min_age=timedelta(hours=int(settings["unregistered_min_hours"])),
                     )
 
                 if track:
-                    old = unregistered.load(db)
+                    old, old_holds = unregistered.load(db), unregistered.load_holds(db)
                     snapshot = self._read_trackers(
                         db, snapshot, adapters, settings, {k for k, w in old.items() if w.scans}
                     )
@@ -1970,15 +1965,16 @@ class RunManager:
                         objections.append(("", "you changed a candidate or a setting while the scan was running"))
                     db.commit()  # as above: removals are confirmed with pauses
                     results, confirmed = self._execute(plan, snapshot, live)
-                holds, health = [], []
+                holds, health, hold_states = [], [], {}
                 if track and not failures:  # what is stored and shown is the last word of this run
                     observations = list(eng.classify_trackers(snapshot, marks))
                     health = list(eng.tracker_health(observations, snapshot))
                     watches = next_watches(snapshot, observations)
                     snapshot = dataclasses.replace(snapshot, unregistered=tracker_input(watches))
                     holds = list(eng.tracker_holds(snapshot, now))
-                    given = snapshot.unregistered
-                    watches = unregistered.mark_held(watches, holds, given.hold_days if given else None, now)
+                    progress = eng.hold_progress(observations, snapshot, now)
+                    hold_states = progress.holds
+                    watches = unregistered.let_go(watches, progress.let_go)
             finally:
                 for adapter in adapters.values():
                     _close(adapter)
@@ -2024,7 +2020,7 @@ class RunManager:
                 for h in holds
             ]
             if track and not failures:
-                unregistered.store_hosts(db, health, holds, now, run_id)
+                unregistered.store_hosts(db, health, holds, hold_states, now, run_id)
             self._persist_trackers(
                 db,
                 snapshot,

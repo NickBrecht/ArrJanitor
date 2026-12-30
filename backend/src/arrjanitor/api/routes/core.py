@@ -907,7 +907,9 @@ def list_would_remove(
 @unregistered.get("/trackers", response_model=list[TrackerHealthOut], summary="Every tracker in the last scan")
 def list_trackers(_: Auth, db: Db) -> list[TrackerHealthOut]:
     """How each tracker answered, and whether its unregistered torrents are held back. Held ones first."""
-    rows = db.scalars(select(models.TrackerHostState))
+    rows = [
+        r for r in db.scalars(select(models.TrackerHostState)) if r.working + r.problems + r.unregistered + r.silent
+    ]
     released = _released_hosts(db)
     out = [
         TrackerHealthOut(
