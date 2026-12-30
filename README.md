@@ -73,16 +73,15 @@ docker run -d --name arrjanitor \
   -e PUID=1000 -e PGID=1000 -e UMASK=022 -e TZ=Etc/UTC \
   --security-opt no-new-privileges \
   --restart unless-stopped \
-  ghcr.io/nickbrecht/arrjanitor:rc
+  ghcr.io/nickbrecht/arrjanitor:latest
 ```
 
-`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.1.0-rc.2`
-instead. Release candidates are never tagged `latest`; see [image tags](docs/user/install.md#image-tags). If you open
+`:latest` follows the final releases. To upgrade only when you choose, pin a version such as `:2.1.0` instead. `:rc` is for
+testing new versions early; see [image tags](docs/user/install.md#image-tags). If you open
 the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
 always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
 
-**Unraid:** use the template [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml). It follows `:rc` and is marked Beta
-while ArrJanitor is a release candidate. See [Install: Unraid](docs/user/install.md#unraid) and
+**Unraid:** use the template [`unraid/arrjanitor.xml`](unraid/arrjanitor.xml). It follows `:latest`. See [Install: Unraid](docs/user/install.md#unraid) and
 [Unraid template](docs/user/unraid.md).
 
 ### First run in five lines
@@ -130,19 +129,19 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 - [All documentation](docs/README.md), [CHANGELOG](CHANGELOG.md), [Contributing](CONTRIBUTING.md),
   [Security policy](SECURITY.md)
 
-## Status: release candidate
+## Status
 
-2.1.0-rc.2 is a release candidate. What has been verified and what has not:
+2.1.0 is the first final release of ArrJanitor 2. What has been verified and what has not:
 
-- **Tested:** the backend has more than 1,100 unit, integration and end-to-end tests, run against mock Sonarr,
-  Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the
+- **Tested:** about 3,000 backend tests, 750 of them end to end, run against mock Sonarr, Radarr, Deluge,
+  qBittorrent, Transmission, Plex and Prowlarr servers. The frontend has its own tests. CI runs lint, the
   tests and a container smoke test on GitHub.
 - **Container:** CI builds the image for amd64 and arm64 and publishes it to ghcr.io when a release is tagged. An amd64
-  image of 2.0.0-rc.6 also passed the end-to-end suite inside the image, and upgrade and recovery tests from
-  2.0.0-rc.1, rc.4 and rc.5. The **arm64 image is built but has not been run** on arm64 hardware.
-- **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2 and Plex. It ran 2.0.0-rc.4 in
-  manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand. What is new since
-  then (unregistered torrents, approving in advance, forced removal) is tested against mock servers only.
+  image of 2.1.0-rc.2, which has the same code, also passed the end-to-end suite inside the image and the upgrade from
+  2.1.0-rc.1; upgrades from the 2.0 candidates were tested with 2.1.0-rc.1. The **arm64 image is built but has not been run** on arm64 hardware.
+- **Real services:** one installation so far, with Sonarr 4, Radarr 7, Deluge 2.2, Plex and Prowlarr. It has been in use
+  since 2.0.0-rc.4 in manual-approval mode with cross-seed cleanup on, and its first real removals were checked by hand.
+  No real tracker outage has been seen yet; how they are handled rests on simulations.
 - **Not verified against real services:** **qBittorrent and Transmission**. They are tested only against our mock
   servers and their API documentation. Reports from real installations are welcome.
 - **Not included yet:** Jellyfin/Emby, Usenet clients, orphaned-file cleanup, notifications, and multiple users.

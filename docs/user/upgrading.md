@@ -9,12 +9,12 @@ log once.
 1. Read the release notes in [CHANGELOG.md](../../CHANGELOG.md).
 2. Check that `/config` has enough [free space](#free-space).
 3. Get the new image and recreate the container.
-   - On the moving tag `:rc` (the Unraid template's default): Unraid shows *update ready* on the Docker tab; click
+   - On a moving tag such as `:latest` (the Unraid template's default): Unraid shows *update ready* on the Docker tab; click
      it, or pull the image and recreate the container.
-   - On a pinned version such as `:2.1.0-rc.2`: change the tag to the new version (Unraid: edit the container,
+   - On a pinned version such as `:2.1.0`: change the tag to the new version (Unraid: edit the container,
      change *Repository*, **Apply**).
 
-   Release candidates are never tagged `latest`. The tags are explained in [Install](install.md#image-tags).
+   From `:rc` you can change to `:latest` at any time while the newest version is a final release. The tags are explained in [Install](install.md#image-tags).
 4. Watch the log for the first start. If the database needs a migration you see
    `database backed up to /config/backups/... before migration` and then `database migrated <old> -> <new>`.
 
@@ -82,10 +82,10 @@ Otherwise the log names the reason and these steps:
 
    ```bash
    docker run --rm -u 99:100 -v /mnt/user/appdata/arrjanitor:/config --entrypoint arrjanitor \
-     ghcr.io/nickbrecht/arrjanitor:rc restore-backup
+     ghcr.io/nickbrecht/arrjanitor:latest restore-backup
    ```
 
-   Use the same image tag as your container (`:rc`, or the version you pinned).
+   Use the same image tag as your container (`:latest`, or the version you pinned).
 
 4. Restore the newest backup marked `ok` of the revision you upgraded from (the file name holds the revision,
    `arrjanitor-<revision>-<UTC time>.db`): the same command with the path at the end, for example
@@ -109,7 +109,7 @@ The app does not downgrade its database. To roll back:
    `/config/arrjanitor.db`, `arrjanitor.db-wal` and `arrjanitor.db-shm` out of the way (keep them; never leave an
    old `-wal` file next to a restored database), delete `/config/arrjanitor.db.migrating` if it exists, and copy the
    backup to `/config/arrjanitor.db`.
-3. Start the older image. A moving tag such as `:rc` points at the new version, so pin the older version's tag
-   (for example `:2.0.0-rc.3`; Unraid: change *Repository*).
+3. Start the older image. A moving tag such as `:latest` points at the new version, so pin the older version's tag
+   (for example `:2.1.0-rc.2`; Unraid: change *Repository*).
 
 Changes made after the upgrade (settings, decisions, Activity entries) are not in the backup.

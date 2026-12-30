@@ -1,6 +1,6 @@
 [project]
 name = "arrjanitor"
-version = "2.1.0rc2"
+version = "2.1.0"
 description = "Removes superseded Sonarr/Radarr torrents from download clients once private-tracker seeding rules are met."
 requires-python = ">=3.12"
 license = { text = "MIT" }

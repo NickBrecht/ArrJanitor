@@ -1,6 +1,6 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.1.0-rc.2, 2026-12-30 (what is new in 2.1, and was in 2.0.0-rc.5 and rc.6, is marked). This
+Status: 2.1.0, 2026-12-30 (what is new in 2.1, and was in 2.0.0-rc.5 and rc.6, is marked). This
 document is the source of requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This
 document plus the committed code it points to is the contract. Where code and prose disagree, the **code in
 `backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug:

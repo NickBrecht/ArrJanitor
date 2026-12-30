@@ -8,9 +8,10 @@ The image is `ghcr.io/nickbrecht/arrjanitor` (linux/amd64 and linux/arm64; arm64
 
 | Tag | Follows | Use it when |
 |---|---|---|
-| `rc` | the newest release candidate, and later every final release | you want each new release candidate (the Unraid template uses this) |
-| `2.1.0-rc.2` | exactly this version, never moves | you want to choose when to upgrade |
-| `latest` | final releases only | from 2.0.0 on; no final release exists yet |
+| `latest` | the newest final release | normally (the Unraid template uses this) |
+| `2.1.0` | exactly this version, never moves | you want to choose when to upgrade |
+| `2.1`, `2` | the newest final release of 2.1, or of 2 | you want fixes, but no new minor or major version |
+| `rc` | the newest test version (release candidate), and every final release | you want to try new versions early |
 
 Before upgrading, read the release notes in the [CHANGELOG](../../CHANGELOG.md) and [Upgrading](upgrading.md).
 You can also [build the image yourself](#building-the-image-yourself).
@@ -37,7 +38,7 @@ The image has a `HEALTHCHECK` on `/api/v1/health`. `docker ps` shows `healthy` w
 
 ## Unraid
 
-The template is `unraid/arrjanitor.xml`; it uses the tag `:rc` (details: [Unraid template](unraid.md)). Until
+The template is `unraid/arrjanitor.xml`; it uses the tag `:latest` (details: [Unraid template](unraid.md)). Until
 ArrJanitor is listed in Community Applications:
 
 1. Copy the file to the flash drive: `/boot/config/plugins/dockerMan/templates-user/my-ArrJanitor.xml`.
@@ -65,17 +66,17 @@ docker run -d --name arrjanitor \
   -e PUID=1000 -e PGID=1000 -e TZ=Europe/London \
   --security-opt no-new-privileges \
   --restart unless-stopped \
-  ghcr.io/nickbrecht/arrjanitor:rc
+  ghcr.io/nickbrecht/arrjanitor:latest
 ```
 
-To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2`.
+To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.1.0`.
 
 Compose:
 
 ```yaml
 services:
   arrjanitor:
-    image: ghcr.io/nickbrecht/arrjanitor:rc      # or pin :2.1.0-rc.2
+    image: ghcr.io/nickbrecht/arrjanitor:latest      # or pin :2.1.0
     container_name: arrjanitor
     ports:
       - "8484:8484"            # use "127.0.0.1:8484:8484" if only a local reverse proxy should reach it

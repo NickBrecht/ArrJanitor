@@ -7,27 +7,29 @@ conventions the template is checked against.
 ## Which tag the template follows
 
 Unraid offers an update only when the image behind the **same** tag changes. A template pinned to one version (for
-example `:2.1.0-rc.2`) would therefore never offer the next one. The template uses a moving tag instead:
+example `:2.1.0`) would therefore never offer the next one. The template uses a moving tag instead:
 
 | ArrJanitor version | Repository in the template | Marked Beta |
 |---|---|---|
-| Release candidate (`2.0.0-rc.N`) | `ghcr.io/nickbrecht/arrjanitor:rc` | yes (`<Beta>true</Beta>`) |
-| Final release (2.0.0 and later) | `ghcr.io/nickbrecht/arrjanitor:latest` | no |
+| Final release (2.1.0 and later) | `ghcr.io/nickbrecht/arrjanitor:latest` | no |
+| Release candidate (`X.Y.Z-rc.N`) | `ghcr.io/nickbrecht/arrjanitor:rc` | yes (`<Beta>true</Beta>`) |
 
-`:rc` follows every release candidate and also moves to each final release, so a container on `:rc` lands on
-2.0.0 instead of staying on the last candidate. `:latest` is never given to a release candidate.
+`:latest` is never given to a release candidate. `:rc` follows every release candidate and also moves to each final
+release, so a container on `:rc` got 2.1.0 as well.
 
 ## Updates
 
-- **On `:rc`** (the default): when a new version is published, the Docker tab shows *update ready* for ArrJanitor.
+- **On `:latest`** (the default): when a new version is published, the Docker tab shows *update ready* for ArrJanitor.
   Read the release notes in the [CHANGELOG](../../CHANGELOG.md) (also shown under *Changes* in the template), then
   apply the update. Database migrations run at the first start after a verified backup; see
   [Upgrading](upgrading.md).
 - **Pinned to a version**: edit the container and set *Repository* to the version you want, for example
-  `ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2`. Unraid will not offer updates for a pinned tag. Pinning is also how
+  `ghcr.io/nickbrecht/arrjanitor:2.1.0`. Unraid will not offer updates for a pinned tag. Pinning is also how
   you go back to an older version ([Upgrading: going back](upgrading.md#going-back-to-an-older-version)).
-- **Installed from an earlier template** that pinned a version (2.0.0-rc.1 to rc.3): change *Repository* to
-  `ghcr.io/nickbrecht/arrjanitor:rc` once to follow new release candidates.
+- **Installed while ArrJanitor was a release candidate:** Unraid keeps the *Repository* you installed with. On `:rc` you
+  get final releases and every future test version. To get final releases only, change *Repository* once to
+  `ghcr.io/nickbrecht/arrjanitor:latest`. The first candidates (2.0.0-rc.1 to rc.3) were pinned to their version and get
+  no updates until you do.
 
 Unraid's own template settings (port, `/config` path, PUID/PGID and so on) are kept when you change the tag.
 

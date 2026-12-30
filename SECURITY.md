@@ -22,7 +22,7 @@ unless you prefer otherwise.
 | Version | Supported |
 |---|---|
 | Latest 2.x release or release candidate | yes |
-| Older 2.x release candidates | no, please upgrade |
+| Release candidates of an older version | no, please upgrade |
 | The 2020 script in `legacy/` | no |
 
 ## Design and known limits

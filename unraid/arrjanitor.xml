@@ -1,12 +1,11 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>ArrJanitor</Name>
-  <Repository>ghcr.io/nickbrecht/arrjanitor:rc</Repository>
+  <Repository>ghcr.io/nickbrecht/arrjanitor:latest</Repository>
   <Registry>https://github.com/NickBrecht/ArrJanitor/pkgs/container/arrjanitor</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Beta>true</Beta>
   <License>MIT</License>
   <ExtraSearchTerms>sonarr radarr deluge qbittorrent transmission plex seeding cleanup torrent cross-seed</ExtraSearchTerms>
   <ReadMe>https://github.com/NickBrecht/ArrJanitor/blob/master/README.md</ReadMe>
@@ -17,6 +16,8 @@
   <Project>https://github.com/NickBrecht/ArrJanitor</Project>
   <Overview>ArrJanitor removes torrents that Sonarr or Radarr have upgraded (superseded) from your download client, but only once your private-tracker seeding rules allow it: minimum seed time, minimum ratio and a grace period counted from the moment the torrent was replaced. Season packs are kept while any episode still uses them, and cross-seeded data is never deleted out from under another torrent. Starts in report-only mode, so nothing is removed until you choose manual approval or automatic mode. Supports any number of Sonarr/Radarr instances and Deluge, qBittorrent and Transmission clients. Web UI and REST API on port 8484; all state lives in /config. Optional Plex check: a torrent is never removed while Plex still lists a file that came from it. First start: the one-time setup token is printed in the container log and stored in /config/setup-token.</Overview>
   <Changes>
+### 2.1.0 (2026-12-30)
+First final release of ArrJanitor 2. The template now follows the tag :latest. A container on :rc gets this version as well; change Repository to ghcr.io/nickbrecht/arrjanitor:latest to receive final releases only. New since 2.0.0-rc.6: Prowlarr as a second opinion on torrents that their tracker reports as deleted, one full scan a day with a quick check in between, asking before rare torrents are removed, log events for a log server, and suspected tracker outages that are held until the tracker works again or you release them. Database migrations run at the first start, after a verified backup. See CHANGELOG.md.
 ### 2.1.0-rc.2 (2026-12-30)
 Unregistered torrents held because of a suspected tracker outage no longer turn up by themselves after 8 or 14 days: they stay held until the tracker works again or you release them. New setting, off by default: let them go after a number of days (14). First run: switch it on with 2 days, go through what turns up, then choose 14 days or switch it off. Database migration 0013 runs at the first start, after a verified backup. See CHANGELOG.md.
 ### 2.1.0-rc.1 (2026-12-30)

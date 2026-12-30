@@ -128,13 +128,13 @@ Do these in the GitHub web UI as the repository owner. Each one is needed once, 
    minutes instead of 14).
 4. **Tag that commit** and push the tag:
    ```bash
-   git tag -a v2.1.0-rc.2 -m "ArrJanitor 2.1.0-rc.2" <commit on master>
-   git push origin v2.1.0-rc.2
+   git tag -a v2.1.0 -m "ArrJanitor 2.1.0" <commit on master>
+   git push origin v2.1.0
    ```
 5. **Wait for the tag's run.** The `image` job's summary shows the index digest.
 6. **Verify what was published,** anonymously, as a user gets it:
    ```bash
-   docker/dev/verify-published.sh 2.1.0-rc.2 sha256:<index digest from the run summary>
+   docker/dev/verify-published.sh 2.1.0 sha256:<index digest from the run summary>
    ```
    The script checks:
    - the tag resolves without a login, and both platforms are in the index;
@@ -152,10 +152,10 @@ Do these in the GitHub web UI as the repository owner. Each one is needed once, 
 The digest of the multi-arch index identifies the release exactly. Tags can move, digests cannot.
 
 ```bash
-docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2        # "Digest:" = index digest
+docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0        # "Digest:" = index digest
 docker pull ghcr.io/nickbrecht/arrjanitor@sha256:<index digest>                     # pull exactly that image
-docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2 --format '{{json .Provenance}}'
-docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2 --format '{{json .SBOM}}'
+docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0 --format '{{json .Provenance}}'
+docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0 --format '{{json .SBOM}}'
 ```
 
 - The digest must equal the one in the tag run's summary, and the one appended to the GitHub Release notes.

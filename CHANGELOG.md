@@ -10,10 +10,10 @@ equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/
 
 ### Known limits
 
-These are true for the current release (2.1.0-rc.2). The FAQ explains each of them in more detail:
+These are true for the current release (2.1.0). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).
 
-- **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex) has been
+- **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex, Prowlarr) has been
   used so far. **qBittorrent and Transmission** are tested only against mock servers and their API documentation.
   The **arm64 image** is built by CI but has not been run on arm64 hardware.
 - **Plex is the only media server.** Jellyfin and Emby are not supported. Files still in Plex's trash keep their
@@ -62,6 +62,36 @@ These are true for the current release (2.1.0-rc.2). The FAQ explains each of th
   removal alone. In a test one of 24 healthy torrents was missing from an answer that looked complete.
 - **Seeder numbers are as old as the client's last announce.** Log events can be lost, above all over UDP; Activity is
   the complete record.
+
+## 2.1.0 - 2026-12-30
+
+**The first final release of ArrJanitor 2.** The code is that of 2.1.0-rc.2. This section says what is new since
+2.0.0-rc.6; the sections of the release candidates below have the details. There was no final 2.0.0.
+
+### Upgrade notes
+
+- **Image tag:** `:latest` now exists and is the normal tag. Containers on `:rc` get this version as well; change to
+  `:latest` if you do not want future test versions. See [Image tags](docs/user/install.md#image-tags).
+- **From 2.0.0-rc.6 or older** migrations run at the first start, after a verified backup. Everything new is off after
+  an upgrade, and your scan interval stays. From 2.1.0-rc.2 there is no migration and no change.
+- **From 2.0.0-rc.5, rc.6 or 2.1.0-rc.1, with unregistered torrents on:** torrents that are held because of a suspected
+  outage stay held. They no longer turn up by themselves after 8 or 14 days. Release them, or switch on *Let go of
+  torrents after a suspected outage*.
+
+### New since 2.0.0-rc.6
+
+- **Prowlarr as a second opinion.** When a tracker says that a torrent is gone, ArrJanitor can look for it on the
+  tracker's own site. Still listed there: it is held back. If Prowlarr does not answer, everything works as without it.
+  See [Prowlarr](docs/user/prowlarr.md).
+- **"Show only"** for unregistered torrents: which ones a later version could remove without asking, and what became of
+  them. This version removes none of them without your approval.
+- **One full scan a day and a quick check every 3 hours.** The quick check looks at the torrents already on the list, asks
+  only the download clients and never removes anything. New installations start with both.
+- **Rare torrents:** ask before a torrent with few seeders is removed, for all trackers or per rule.
+- **Suspected tracker outages** are held until the tracker works again or you release them; by time only if you switch
+  that on. **For the first run switch it on with 2 days**, go through the list, then choose 14 days or switch it off.
+- **Log events for a log server** (GELF or syslog), without torrent names unless you want them, and JSON lines on the
+  container output.
 
 ## 2.1.0-rc.2 - 2026-12-30
 
