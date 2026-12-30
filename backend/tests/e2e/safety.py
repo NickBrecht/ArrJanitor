@@ -7,6 +7,7 @@ Every test asserts on ``removes(s)``: what the client was told to do, hash and d
 from __future__ import annotations
 
 import importlib
+import json
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -190,7 +191,7 @@ def turn_on(s: Stack, r: dict[str, str], **settings: Any) -> tuple[Stack, dict[s
 
 def company(w: Any, host: str, *, client: str = "deluge", n: int = 40) -> None:
     """``n`` working torrents on ``host``, once. A tracker needs more than 10 answering torrents per deleted one,
-    otherwise the deleted one waits 8 days (SPEC 5.7 U5); this is what an ordinary tracker looks like."""
+    otherwise the deleted one is held (SPEC 5.7 U5); this is what an ordinary tracker looks like."""
     if n and f"company-{host}-0" not in w.roles:
         for i in range(n):
             lone(w, f"company-{host}-{i}", client=client, status="Announce OK", host=host, company_size=0)
@@ -233,6 +234,13 @@ def age(s: Stack, delta: timedelta) -> None:
                     if value is not None:
                         new = (datetime.fromisoformat(value) - delta).strftime("%Y-%m-%d %H:%M:%S.%f")
                         con.execute(f"update {table} set {col} = ? where rowid = ?", (new, rowid))  # noqa: S608
+        if any(r[1] == "hold_state" for r in con.execute("pragma table_info(tracker_host_state)")):  # 2.1.0-rc.2
+            held = "select rowid, hold_state from tracker_host_state where hold_state is not null"
+            for rowid, value in con.execute(held).fetchall():
+                state = json.loads(value)
+                for x in state["trouble"]:
+                    x[2] = (datetime.fromisoformat(x[2]) - delta).isoformat() if x[2] else None
+                con.execute("update tracker_host_state set hold_state = ? where rowid = ?", (json.dumps(state), rowid))
 
 
 def settle(s: Stack, delta: timedelta = 2 * HOUR) -> None:

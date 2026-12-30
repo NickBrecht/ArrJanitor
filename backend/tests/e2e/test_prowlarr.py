@@ -748,13 +748,13 @@ def test_not_ready_and_why(stack, mocks_mod):
 
 
 def test_show_only_needs_a_tracker_that_works(stack, mocks_mod):
-    """Four other torrents work there: after the eight days of 5.7 it is offered, but automatic mode would ask."""
+    """Four other torrents work there: once the hold of 5.7 is over it is offered, but automatic mode would ask."""
     w, (h,) = site(mocks_mod, living=4)
     other_releases(w, 3)
     s, _ = begin(stack, w)
     s.scan()
     connect(s)
-    switch(s, unregistered_auto="show_only")
+    switch(s, unregistered_auto="show_only", outage_hold_expires=True, outage_hold_days=8)
     settle(s, 9 * DAY)
     next_day(s)
     next_day(s)

@@ -10,7 +10,8 @@ waiting. On NEW: the same after three scans, nothing approved, nothing removed. 
 service is asked. Then one approval in advance: only that torrent goes, at the next check. From 2.1 on everything new is
 then switched on at once (both schedules, Prowlarr with "Show only", rare at 3, GELF): two days of rechecks and daily
 scans remove nothing without an approval, automatic mode removes only what needs none, and no name or key reaches the log
-receiver. Containers aj-owner-<pid>*, ports on 127.0.0.1.
+receiver. With OLD 2.1.0-rc.1 or later everything new is on before the upgrade, with outage holds of 13, 9 and 7 days:
+they stay held afterwards, without an end, until released. Containers aj-owner-<pid>*, ports on 127.0.0.1.
 """
 
 import json
@@ -129,12 +130,12 @@ class Owner:
         with open(self.tmp + "/clock", "w") as f:  # rewritten in place: the bind mount follows the file
             f.write(repr(delta.total_seconds()))
 
-    def app(self, image, clock=False):
+    def app(self, image, clock=False, at=timedelta(0)):
         docker("stop", self.n, ok=False)
         docker("rm", self.n, ok=False)
         extra = []
         if clock:
-            self.offset(timedelta(0))
+            self.offset(at)
             extra = ["-v", f"{os.path.abspath(self.clock_dir)}:/clock:ro", "-v", f"{self.tmp}:/tick:ro"]
             extra += ["-e", "PYTHONPATH=/clock", "-e", "AJ_E2E_CLOCK=/tick/clock"]
         run = ["run", "-d", "--name", self.n, "--network", self.n, "-v", f"{self.n}:/config", *extra]
@@ -240,6 +241,8 @@ c.commit()"""
         want = {"superseded done": 12, "unregistered pending_approval": 6, "unregistered waiting": 38}
         before, sent, settings = self.counts(), self.removals(), self.get("/settings")
         self.check(f"{self.old}: the owner's state", before == want and len(sent) == 12, before)
+        if "unregistered_auto" in settings:
+            return self.from_21(sent)
         self.app(self.new, clock=self.clock_dir is not None)
         for n in range(3):
             self.scan()
@@ -312,8 +315,91 @@ c.commit()"""
         d = self.get("/dashboard")
         return min(datetime.fromisoformat(d[k]) for k in ("next_run_at", "next_recheck_at"))
 
-    def everything_on(self):
-        self.ok(self.c.patch("/settings", json={"scheduler_enabled": True}))
+    def says(self, hosts):
+        """``{host: n}``: the first ``n`` torrents of the host turn unregistered; returns their hashes."""
+        from arrjanitor_mocks import MockWorld
+
+        w, out = MockWorld.model_validate(self.mock("world")), {}
+        for host, n in hosts.items():
+            out[host] = [t.hash for t in w.clients["deluge"].torrents if f"/{host}/" in str(t.trackers)][:n]
+            for h in out[host]:
+                w.set_tracker_status("deluge", h, "Error: Unregistered torrent")
+        self.ok(self.httpx.put(f"{self.ctl}/world", json=w.model_dump(mode="json"), trust_env=False, timeout=60))
+        return out
+
+    def from_21(self, sent):
+        """OLD is 2.1.0-rc.1 or later: everything new is on, and outage holds of 13, 9 and 7 days are there."""
+        self.app(self.old, clock=True)
+        self.ok(self.c.patch("/settings", json={"scheduler_enabled": False}))
+        g, key = self.configure()
+        most, nine, seven = (f"tracker-{n}.example" for n in (1, 2, 3))
+        at, dead = timedelta(0), {}
+        for hosts, days in (({most: 5}, 4), ({nine: 1}, 2), ({seven: 1}, 7)):
+            dead |= self.says(hosts)
+            for _ in range(3):
+                self.scan()
+            at += days * DAY
+            self.offset(at)
+        for _ in range(2):
+            self.scan()
+
+        def state():
+            c = self.candidates()
+            return {h: (x["status"], x["planned_action"], x["delete_data"]) for h, x in c.items()}
+
+        def of(host):
+            return sorted({state()[h][0] for h in dead[host]})
+
+        before, settings = state(), self.get("/settings")
+        old = (of(most), of(nine), of(seven))
+        self.check(
+            f"{self.old}: 13 days held, 9 offered, 7 held", old == (["waiting"], ["pending_approval"], ["waiting"]), old
+        )
+        kept = {p: self.get(p) for p in ("/prowlarr", "/prowlarr/pairs", "/logging", "/rules")}
+        self.app(self.new, clock=True, at=at)
+        now = self.get("/settings")
+        self.check("settings kept", all(now[k] == v for k, v in settings.items()))
+        self.check("let go by time: off", (now["outage_hold_expires"], now["outage_hold_days"]) == (False, 14))
+        same = {p: self.get(p) for p in kept}
+        for x in (kept, same):
+            x["/logging"] = x["/logging"]["remote"]
+        self.check("Prowlarr, pairs, log server and rules kept", same == kept)
+        for n in range(3):
+            self.scan()
+            diff = {h: (v, state().get(h)) for h, v in before.items() if state().get(h) != v}
+            self.check(
+                f"{self.new}, scan {n + 1}: the same", not diff and len(state()) == len(before), list(diff.items())[:3]
+            )
+        holds = {x["tracker_host"]: x for x in self.get("/dashboard")["tracker_holds"]}
+        self.check(
+            "both holds shown, without an end",
+            {k: x["until"] for k, x in holds.items()} == {most: None, seven: None},
+            holds,
+        )
+        for _ in range(4):
+            at += 6 * DAY
+            self.offset(at)
+            self.scan()
+        self.check("24 days later: still held", (of(most), of(seven)) == (["waiting"], ["waiting"]))
+        self.ok(self.c.post("/unregistered/holds/release", json={"tracker_host": seven}))
+        self.scan()
+        self.check("released: offered, the other one not", (of(seven), of(most)) == (["pending_approval"], ["waiting"]))
+        self.ok(self.c.patch("/settings", json={"outage_hold_expires": True}))
+        self.scan()
+        self.check("switched on with 14 days: offered", of(most) == ["pending_approval"], of(most))
+        self.ok(self.c.patch("/settings", json={"mode": "auto"}))
+        self.scan()
+        self.check(
+            "automatic mode too: nothing removed without approval",
+            self.removals() == sent,
+            self.removals()[len(sent) :],
+        )
+        self.receiver(g, key)
+        print("FAIL " + ", ".join(self.bad) if self.bad else f"PASS owner state {self.old} -> {self.new}")
+        return bool(self.bad)
+
+    def configure(self):
+        """Everything of 2.1 on. Returns the container that receives the log events and Prowlarr's key."""
         code = """import base64, socket
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.bind(("", 12201))
@@ -329,6 +415,11 @@ while True:
         self.ok(self.c.put("/prowlarr/pairs/tracker-a.example.org", json={"indexer_id": site["id"]}))
         new = {"unregistered_auto": "show_only", "protect_rare": True, "full_scan_daily": True, "recheck_enabled": True}
         self.ok(self.c.patch("/settings", json=new))
+        return g, key
+
+    def everything_on(self):
+        self.ok(self.c.patch("/settings", json={"scheduler_enabled": True}))
+        g, key = self.configure()
         before, base = self.removals(), len(self.get("/runs", page_size=500)["items"])
         few, many, unknown = self.replace_films()
         ends = datetime.fromisoformat(self.get("/dashboard")["next_run_at"]) + timedelta(hours=25)
@@ -355,9 +446,9 @@ while True:
         self.scan()
         got = self.removals()[len(before) :]
         self.check("automatic mode: only the film with many seeders", [h for h, _ in got] == [many], got)
-        self.receiver(g, key)
+        self.receiver(g, key, ("run_finished", "action", "listing_check"))
 
-    def receiver(self, g, key):
+    def receiver(self, g, key, want=("run_finished", "listing_check")):
         import base64
         import gzip
 
@@ -375,7 +466,7 @@ while True:
         kinds = {json.loads(x)["_aj_event"] for x in texts}
         text = "\n".join(texts).lower()
         self.check(
-            f"{len(texts)} log events arrived", {"run_finished", "action", "listing_check"} <= kinds, sorted(kinds)
+            f"{len(texts)} log events arrived", set(want) <= kinds, sorted(kinds)
         )
         with open(self.world) as f:
             torrents = json.load(f)["clients"]["deluge"]["torrents"]

@@ -11,14 +11,14 @@
 # Cases: interrupted, twice, rc2-half, half-restore, changed-settings, changed-history, backup-missing, backup-corrupt,
 #   kill-retry, restart-loop, guard-loop, restore-cli, stale-marker, fresh, user-objects, hand-restored,
 #   marker-variants, rollback-forgot-marker, foreign-marker, rc2-clean-stop, last-release (default: all).
-# last-release: the upgrade from the last published release (AJ_LAST_IMAGE, default the published 2.0.0-rc.6) stopped at
+# last-release: the upgrade from the last published release (AJ_LAST_IMAGE, default the published 2.1.0-rc.1) stopped at
 #   several points of the newest migration, the last one right before its version stamp.
 #   Publishes on 127.0.0.1 only; throwaway volumes named aj-rec-<pid>-*; talks to no service.
 set -eu
 OLD="${1:?old image}"
 NEW="${2:?new image}"
 RC2="${AJ_RC2_IMAGE:-arrjanitor:2.0.0-rc.2}"
-LAST="${AJ_LAST_IMAGE:-ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.6}"
+LAST="${AJ_LAST_IMAGE:-ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.1}"
 shift 2
 CASES="${*:-interrupted twice rc2-half half-restore changed-settings changed-history backup-missing backup-corrupt kill-retry restart-loop guard-loop restore-cli stale-marker fresh user-objects hand-restored marker-variants rollback-forgot-marker foreign-marker rc2-clean-stop last-release}"
 P="aj-rec-$$"
@@ -587,7 +587,7 @@ json.dump({'from_rev': '0006', 'to_rev': '$HEAD', 'backup': f, 'attempt': 1, 'st
 		logs | grep -q "database migrated $from -> $HEAD" || fail "$c: no migration $from -> $HEAD"
 		docker stop "$P" >/dev/null
 		REF_TABLES="$(digest_tables "$V-ref")"
-		for at in ${AJ_LAST_STOPS:-create_table: create_index:ix_listing_search_indexer batch_alter_table:torrent batch_alter_table:candidate stamp:$HEAD}; do
+		for at in ${AJ_LAST_STOPS:-batch_alter_table:tracker_host_state stamp:$HEAD}; do
 			v="$V-$(echo "$at" | tr -c 'a-z0-9\n' '-')"
 			copy_vol "$V-from" "$v"
 			inject_start "$NEW" "$v" "$at"

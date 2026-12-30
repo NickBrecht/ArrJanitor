@@ -95,7 +95,7 @@ def test_mixed_outage(on, mocks_mod, client, missing):
     s.scan()
     days(s, 3)
     nothing_offered(s, h["broken"])
-    age(s, 7 * DAY)  # a burst hold ends after a week; the tracker still has problems
+    age(s, 7 * DAY)  # the tracker still has problems
     s.scan()
     nothing_offered(s, h["broken"])
 
@@ -241,8 +241,8 @@ def test_hold_is_shown_audited_and_cannot_be_released(on, mocks_mod):
 
 
 def test_two_of_two_are_held(on, mocks_mod):
-    """With so few torrents an outage and a deletion look the same. The only torrent of a tracker waits 8 days; if
-    several are there and nothing works, there is no end until something works or the owner releases them."""
+    """With so few torrents an outage and a deletion look the same: the only torrent of a tracker, or all of several,
+    stay held until something works or the owner releases them."""
     w, h = library(mocks_mod, broken=2)
     one = lone(w, "alone", status=OK, company_size=0)
     s = on(w)
@@ -251,15 +251,13 @@ def test_two_of_two_are_held(on, mocks_mod):
     s.scan()
     days(s, 3)
     assert offered(s) == set()
-    age(s, 5 * DAY)
-    s.scan()
-    assert offered(s) == {one}
-    age(s, 30 * DAY)
-    s.scan()
-    assert offered(s) == {one}
+    for _ in range(3):
+        age(s, 20 * DAY)
+        s.scan()
+        assert offered(s) == set()
     assert s.api.post("/unregistered/holds/release", {"tracker_host": BROKEN})["released"] == 2
     s.scan()
-    assert offered(s) == {one, *h["broken"]}
+    assert offered(s) == set(h["broken"])
     assert not offered(s) & {x for x, _ in removes(s)}
 
 

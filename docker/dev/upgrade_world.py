@@ -247,6 +247,7 @@ def snap(out, do_scan):
 
 # 2.1: everything off, nothing set up, no torrent marked
 V21 = {"unregistered_auto": "off", "protect_rare": False, "rare_max_seeders": 3}
+V21 |= {"outage_hold_expires": False, "outage_hold_days": 14}  # 2.1.0-rc.2
 V21 |= {"full_scan_daily": False, "recheck_enabled": False, "recheck_interval_minutes": 180}
 
 
@@ -279,7 +280,13 @@ def compare(pa, pb, d=None):
     if b["rc6"] not in ({}, {"daily_check_enabled": True, "daily_check_time": "04:00"}) or b["in_advance"]:
         print("DIFF daily check", b["rc6"], "approved in advance", b["in_advance"])
         diff += 1
-    if b["v21"] not in ({}, a["v21"]) and b["v21"] != {**V21, "prowlarr": None, "rule limits": [], "marked": []}:
+    if b["v21"] not in ({}, a["v21"]) and b["v21"] != {
+        **V21,
+        "prowlarr": None,
+        "rule limits": [],
+        "marked": [],
+        **a["v21"],
+    }:
         print("DIFF 2.1", b["v21"])
         diff += 1
     returned = json.load(open(os.path.join(d, "expect.json")))["returned"] if d else None

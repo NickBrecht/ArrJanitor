@@ -297,7 +297,7 @@ def test_whole_tracker_unregistered_at_once(unreg, mocks_mod):
     on_b = {t.hash for t in w.clients["deluge"].torrents if TRACKER_B in str(t.trackers)}
     assert len(on_b) == 13
     s, _ = unreg(w, mode="auto")
-    settle(s, 30 * DAY)  # a share hold does not expire
+    settle(s, 30 * DAY)  # time alone does not end it
     c = s.candidates()
     for h in on_b:
         assert c[h]["status"] == "waiting" and "unregistered_tracker_hold" in codes(c[h]), c[h]
@@ -326,7 +326,7 @@ def test_burst_on_a_large_tracker(unreg, mocks_mod, bad, is_held):
     """10 of 200 at once: below the 10 % of the share guard, but nobody deletes ten torrents in one day."""
     w = base(mocks_mod, protector=False)
     hs = [lone(w, f"b{n}", status="Announce OK", host=TRACKER_B, company_size=0) for n in range(200)]
-    s, _ = unreg(w, mode="auto")
+    s, _ = unreg(w, mode="auto", outage_hold_expires=True, outage_hold_days=8)
     s.scan()  # baseline run with a healthy tracker
     for h in hs[:bad]:
         tracker(s, h, UNREGISTERED)
@@ -335,7 +335,7 @@ def test_burst_on_a_large_tracker(unreg, mocks_mod, bad, is_held):
     assert {c[h]["status"] for h in hs[:bad]} == {"waiting" if is_held else "pending_approval"}
     holds = s.api.get("/dashboard")["tracker_holds"]
     assert [(h["kind"], h["unregistered"], h["total"]) for h in holds] == ([("burst", 10, 200)] if is_held else [])
-    if is_held:  # ends 8 days after the newest streak started
+    if is_held:  # each is let go 8 days after its streak started
         for wait, status in ((6 * DAY, "waiting"), (1 * DAY, "waiting"), (1 * DAY, "pending_approval")):
             age(s, wait)
             s.scan()
@@ -404,15 +404,17 @@ def test_ordinary_first_use_does_not_trip_the_guard(unreg, mocks_mod):
     assert not set(bad) & {h for h, _ in removes(s)}
 
 
-# ------------------------------------------------------------------------- U5: small trackers wait eight days
+# ------------------------------------------------------------------------- U5: small trackers
 
 
-def small_tracker(unreg: Any, mocks_mod: Any, others: int, *, dead: int = 1) -> tuple[Stack, list[str]]:
+def small_tracker(
+    unreg: Any, mocks_mod: Any, others: int, *, dead: int = 1, **settings: Any
+) -> tuple[Stack, list[str]]:
     """``dead`` deleted torrents on a tracker where ``others`` work, with the default 3 scans and 48 hours."""
     w = base(mocks_mod, protector=False)
     hs = [lone(w, f"dead{n}", status="Announce OK", company_size=0) for n in range(dead)]
     company(w, LONE, n=others)
-    s, _ = unreg(w, mode="auto", unregistered_min_scans=3, unregistered_min_hours=48)
+    s, _ = unreg(w, mode="auto", unregistered_min_scans=3, unregistered_min_hours=48, **settings)
     s.scan()
     for h in hs:
         tracker(s, h, UNREGISTERED)
@@ -427,8 +429,8 @@ def hold_of(s: Stack, host: str = LONE) -> dict[str, Any] | None:
 
 @pytest.mark.parametrize(("others", "waits"), [(0, True), (9, True), (10, False)])
 def test_eight_days_on_a_small_tracker(unreg, mocks_mod, others, waits):
-    """1 of 10 answers "deleted": 8 days or a release. From 11 on (and never for the ordinary case) it is 48 hours."""
-    s, (h,) = small_tracker(unreg, mocks_mod, others)
+    """1 of 10 answers "deleted": held, here for the 8 days the owner chose. From 11 on it is 48 hours."""
+    s, (h,) = small_tracker(unreg, mocks_mod, others, outage_hold_expires=True, outage_hold_days=8)
 
     def status() -> str:
         return s.candidates()[h]["status"]
@@ -460,7 +462,7 @@ def test_eight_days_on_a_small_tracker(unreg, mocks_mod, others, waits):
 
 
 def test_releasing_a_small_tracker(unreg, mocks_mod):
-    """A release skips the 8 days, not the 48 hours and not the approval; a torrent deleted later is held again."""
+    """A release ends the hold, not the 48 hours and not the approval; a torrent deleted later is held again."""
     s, (first, later) = small_tracker(unreg, mocks_mod, 5, dead=2)
     tracker(s, later, "Announce OK")
     s.scan()
