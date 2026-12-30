@@ -25,7 +25,6 @@ from arrjanitor.engine import (
     judge_search,
     search_target,
     tracker_health,
-    tracker_holds,
 )
 
 from ._outage import MIN_AGE, MIN_SCANS, OK, Clock, Outage
@@ -46,6 +45,7 @@ class Site:
     hashes: bool = True
     empty: float = 0.0  # share of titles with an empty answer
     cut: float = 0.0  # share of titles with a cut-off answer
+    narrow_helps: bool = False  # the narrower query then gives a complete answer
     false_absent: float = 0.0
     sticky: bool = False
     stale: int = 0  # hours for which a deleted torrent still shows
@@ -63,7 +63,7 @@ class Shown:
     def _drawn(self, what: str, i: int, share: float, sticky: bool = True) -> bool:
         return (Random(f"{self.seed} {what} {i}") if sticky else self.rng).random() < share
 
-    def search(self, i: int, t: TorrentInfo, hour: float) -> SearchAnswer:
+    def search(self, i: int, t: TorrentInfo, hour: float, narrow: bool = False) -> SearchAnswer:
         s = self.site
         if s.status is not SearchStatus.OK:
             return SearchAnswer(s.status)
@@ -75,8 +75,8 @@ class Shown:
         others = [
             self._entry(f"Title.{i}.x.2001.720p.OTHER{k}", 7_000_000 + k, h(f"0f{i:05x}{k:03x}")) for k in range(3)
         ]
-        if kind < s.empty + s.cut:
-            others += [self._entry(f"Something.{k}.2001", 5_000_000 + k, h(f"0e{k:05x}")) for k in range(97)]
+        if kind < s.empty + s.cut and not (narrow and s.narrow_helps):
+            others += [self._entry("Something.else.2001", 5_000_000 + k, "e" * 40) for k in range(97)]
             return SearchAnswer(SearchStatus.OK, tuple(others), False)
         there = i not in self.gone or hour < self.gone[i] + s.stale
         if there and not (i not in self.gone and self._drawn("absent", i, s.false_absent, s.sticky)):
@@ -101,10 +101,14 @@ class Checker:
         return len(self.sent) < self.per_day
 
     def _judge(self, i: int, t: TorrentInfo, hour: float, now: datetime, control: bool | None) -> ListingResult:
-        self.sent.append(now)
         target = search_target(t)
-        assert target is not None
-        return judge_search(target, self.shown.search(i, t, hour), control)
+        assert target is not None and target.narrow_query is not None
+        self.sent.append(now)
+        result = judge_search(target, self.shown.search(i, t, hour), control)
+        if result.cause is ListingCause.CUT_OFF and self._left(now):
+            self.sent.append(now)
+            result = judge_search(target, self.shown.search(i, t, hour, narrow=True), control)
+        return result
 
     def _control(self, alive: list[int], ts: list[TorrentInfo], hour: float, now: datetime) -> bool | None:
         if not alive:
@@ -127,7 +131,7 @@ class Checker:
             mine = [c for c in self.checks.get(i, ()) if c.checked_at >= since]
             verdicts = [c.result.verdict for c in mine]
             rested = verdicts.count(V.ABSENT) >= 2 or (verdicts and verdicts[-1] is V.MAYBE_LISTED)
-            if not mine or now - mine[-1].checked_at >= (7 * DAY if rested else DAY):
+            if not mine or now - mine[-1].checked_at >= (6 * DAY if rested else DAY):
                 waiting.append((mine[-1].checked_at if mine else T0 - DAY, i))
         if not waiting or not self._left(now):
             return
@@ -171,9 +175,8 @@ def timeline(n: int, hours, says: Callable[[int, float], object]) -> tuple[list[
         snap = clock.snapshot(hour, lambda i, hour=hour: says(i, hour))
         obs = classify_trackers(snap, ())
         (health,) = tracker_health(obs, snap)
-        held = {k for x in tracker_holds(snap, now) for k in x.keys}
         gone = {o.key for o in obs if o.overall is TrackerClass.UNREGISTERED and o.all_trackers}
-        due = {int(k[1], 16): w.since for k, w in near.items() if k in gone - held and health.healthy}
+        due = {int(k[1], 16): w.since for k, w in near.items() if k in gone and health.healthy}
         alive = [i for i in range(n) if says(i, hour) is OK]
         out.append(Moment(hour, due, alive, eligible, snap))
     return out, clock.torrents

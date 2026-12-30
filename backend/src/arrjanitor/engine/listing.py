@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
+from functools import lru_cache
 
 from arrjanitor.contracts.models import TorrentInfo, normalize_hash
 from arrjanitor.contracts.prowlarr import (
-    SEARCH_LIMIT,
     ListingCause,
     ListingResult,
     ListingVerdict,
@@ -20,19 +21,20 @@ from arrjanitor.contracts.prowlarr import (
     SearchResult,
     SearchStatus,
     SearchTarget,
+    looks_cut_off,
 )
 
 SIZE_TOLERANCE = 0.005  # sites round "1.37 GiB"
-PAGE = 25  # sites cut lists at 25, 50, 75, ... entries, whatever was asked for
 
 _EXTENSION = re.compile(r"\.(?:mkv|mp4|m4v|avi|m2ts|ts|wmv|mov|iso|zip|rar|torrent)$", re.IGNORECASE)
 _GROUP_IN_FRONT = re.compile(r"^\s*(?:\[[^\]]*\]\s*)+")
 _ABSOLUTE = re.compile(r"\s-\s\d{2,4}(?:v\d)?(?![\w-])")  # "Show - 05": the title ends in front of it
-_EPISODE = re.compile(r"\b(?:s(\d{1,4})\s?e\d{1,4}(?:e\d{1,4})*|(\d{1,2})x\d{2,3})\b")
+_EPISODE = re.compile(r"\b(?:s(\d{1,4})\s?e(\d{1,4})(?:e\d{1,4})*|(\d{1,2})x(\d{2,3}))\b")
 _SEASONS = re.compile(r"\bs\d{1,2}\s(?:to\s)?s\d{1,2}\b|\bseasons\s\d")  # several: no single season to ask for
 _SEASON = re.compile(r"\b(?:s|season\s?)(\d{1,4})\b")
 _DATE = re.compile(r"\b((?:19|20)\d\d)\s(?:0[1-9]|1[0-2])\s(?:0[1-9]|[12]\d|3[01])\b")
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+_RESOLUTION = re.compile(r"\b\d{3,4}[pi]\b")
 _TECHNICAL = re.compile(
     r"\b(?:\d{3,4}[pi]|4k|uhd|remux|blu\s?ray|bd\s?rip|br\s?rip|web\s?dl|web\s?rip|web|hdtv|pdtv|dvd\s?rip|dvdr?|xvid|"
     r"[xh]\s?26[45]|hevc|av1|proper|repack|complete|multi|dual\saudio)\b"
@@ -51,9 +53,16 @@ def _name(text: str) -> str:
     return _words(_EXTENSION.sub("", text.strip()))
 
 
-def _read(release: str) -> tuple[str, str, str]:
-    """(title, what narrows it down: "S01", a year, or "", the title for comparisons) of a release name; an empty title
-    when it names none."""
+@dataclass(frozen=True, slots=True)
+class _Release:
+    title: str  # "" when the name holds none
+    mark: str  # "S01", a year, or ""
+    alone: str  # the title for comparisons
+    narrower: str | None  # the episode, else the resolution
+
+
+@lru_cache(maxsize=4096)  # the answers of one run name the same releases again and again
+def _read(release: str) -> _Release:
     raw = _EXTENSION.sub("", _GROUP_IN_FRONT.sub("", release.strip()))
     absolute = _ABSOLUTE.search(raw)
     text = _words(raw[: absolute.start()] if absolute else raw)
@@ -63,7 +72,7 @@ def _read(release: str) -> tuple[str, str, str]:
     if _SEASONS.search(text):
         pass
     elif episode := _EPISODE.search(text):
-        mark = f"S{int(episode[1] or episode[2]):02d}"
+        mark = f"S{int(episode[1] or episode[3]):02d}"
     elif season := _SEASON.search(text):
         mark = f"S{int(season[1]):02d}"
     elif date := _DATE.search(text):
@@ -76,17 +85,24 @@ def _read(release: str) -> tuple[str, str, str]:
     words = [w for w in text[:end].split() if w != "and"]
     if len(words) > 1 and not film and _YEAR.fullmatch(words[-1]):
         words.pop()
-    return text[:end].strip(), mark, " ".join(words)
+    if episode := _EPISODE.search(text):
+        narrower: str | None = f"{mark}E{int(episode[2] or episode[4]):02d}" if mark else None
+    else:
+        resolution = _RESOLUTION.search(text)
+        narrower = f"{mark} {resolution[0]}".strip() if resolution else None
+    return _Release(text[:end].strip(), mark, " ".join(words), narrower)
 
 
 def search_target(torrent: TorrentInfo, release_title: str | None = None) -> SearchTarget | None:
-    """How to look for this torrent (P3): title and season, or title and year; only the title when neither is known."""
+    """How to look for this torrent (P3): title and season, or title and year; only the title when neither is known.
+    Narrower: the episode, else the resolution."""
     for source in (release_title, torrent.name):
-        title, mark, alone = _read(source or "")
-        if re.search(r"\w{2}", title):
+        r = _read(source or "")
+        if re.search(r"\w{2}", r.title):
             key = (torrent.client_id, normalize_hash(torrent.hash) or "")
             size = torrent.size_bytes if isinstance(torrent.size_bytes, int) and torrent.size_bytes > 0 else 0
-            return SearchTarget(key, torrent.name, size, f"{title} {mark}".strip(), alone)
+            narrow = f"{r.title} {r.narrower}" if r.narrower else None
+            return SearchTarget(key, torrent.name, size, f"{r.title} {r.mark}".strip(), r.alone, narrow)
     return None
 
 
@@ -108,9 +124,8 @@ def _could_be(target: SearchTarget, r: SearchResult, same_title: bool) -> bool:
 
 
 def _complete(answer: SearchAnswer) -> bool:
-    """Nothing shows that the list was cut off. A full page counts as cut, whatever the adapter says."""
-    n = len(answer.results)
-    return answer.complete is True and n < SEARCH_LIMIT and (n == 0 or n % PAGE != 0)
+    """Nothing shows that the list was cut off. A full page counts as cut, whatever the caller says."""
+    return answer.complete is True and not looks_cut_off(len(answer.results), None)
 
 
 _UNUSABLE = {
@@ -124,7 +139,7 @@ def judge_search(target: SearchTarget, answer: SearchAnswer, control: bool | Non
     if answer.status is not SearchStatus.OK:
         cause = _UNUSABLE.get(answer.status, ListingCause.FAILED)
         return ListingResult(ListingVerdict.NO_ANSWER, cause, len(answer.results), 0, False)
-    entries = [(r, _hash(r), _read(r.title)[2] == target.title) for r in answer.results]
+    entries = [(r, _hash(r), _read(r.title).alone == target.title) for r in answer.results]
     same = sum(s for _, _, s in entries)
     ours = target.key[1]
 
