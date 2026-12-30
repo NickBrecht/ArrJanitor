@@ -100,3 +100,6 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 export function formatCount(n: number): string {
   return n.toLocaleString()
 }
+
+/** Texts from other programs come with or without a full stop. */
+export const endSentence = (s: string) => s.trim().replace(/[.:;,]?$/, '.')

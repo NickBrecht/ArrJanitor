@@ -76,7 +76,7 @@ function audit(a: Partial<Audit> & Pick<Audit, 'event' | 'message'>) {
 }
 
 function fakeTest(url: string, kind: string, secret: string | null | undefined) {
-  if (url.includes('fail') || url.includes(':1/')) return { ok: false, message: `Cannot connect to ${url}: connection refused`, version: null }
+  if (url.includes('fail') || url.includes(':1/')) return { ok: false, code: null, message: `Cannot connect to ${url}: connection refused`, version: null }
   if (secret === 'wrong') return { ok: false, message: 'Authentication failed (HTTP 401). Check the credentials.', version: null }
   const versions: Record<string, string> = { plex: '1.41.3.9314', prowlarr: '2.0.5.5160', sonarr: '4.0.14.2939', radarr: '5.26.2.10099', deluge: '2.1.1', qbittorrent: 'v5.1.2', transmission: '4.0.6' }
   return { ok: true, message: `Connected to ${kind} ${versions[kind] ?? ''}`.trim(), version: versions[kind] ?? null }
@@ -238,11 +238,11 @@ function approvalOf(c: Candidate): Candidate['approval'] {
   const waiting = c.status === 'waiting'
   let now = c.status === 'approved' && !!c.advance_approval
   try { checkVerb(c, 'approve'); now = true } catch { /* not now */ }
-  const never = NEVER_ENDS.find(([code]) => has(c, code))
+  const never = NEVER_ENDS.find(([code]) => has(c, code)) ?? (has(c, 'unregistered_still_listed') ? ['', 'The tracker says it is gone, but its own site still lists it. You can approve it when both agree, or remove it now.'] : undefined)
   const autoDoesIt = mode === 'auto' && !c.requires_approval
   const later = waiting && mode !== 'report' && fx.settings.daily_check_enabled && !autoDoesIt && !never
   const message = now ? '' : mode === 'report' ? 'Report-only mode never removes anything. Change the mode in Settings to approve.' : !waiting ? (c.status === 'skipped' || c.status === 'excluded' ? `You ${c.status} it. Reset it first.` : '') : never ? never[1] : autoDoesIt ? 'Automatic mode removes it by itself when it is ready.' : !fx.settings.daily_check_enabled ? 'It is not ready, and the daily check that would remove it later is switched off in Settings.' : 'It is not ready yet. Approve it for later, and the daily check removes it when it is.'
-  return { can_approve_now: now, can_approve_in_advance: later, ready_at: c.eligible_at, message, can_force: waiting && mode !== 'report' && !never && !has(c, 'unregistered_not_confirmed') }
+  return { can_approve_now: now, can_approve_in_advance: later, ready_at: c.eligible_at, message, can_force: waiting && mode !== 'report' && (!never || has(c, 'unregistered_still_listed')) && !has(c, 'unregistered_not_confirmed') }
 }
 /** SPEC 5.10 A1, "Show only". */
 function autoRemoval(c: Candidate): Candidate['auto_removal'] {
@@ -393,20 +393,26 @@ function dashboard() {
     freed_bytes_total: freed + 212 * 1024 ** 3,
     candidate_counts: counts,
     would_remove: fx.candidates.filter((c) => autoRemoval(c)?.ready).length,
+    would_remove_not_yet: fx.candidates.filter((c) => c.kind === 'unregistered' && autoRemoval(c)?.ready === false).length,
+    would_remove_wrong: fx.wouldRemoveHistory().filter((r) => r.outcome === 'working_again').length,
+    rare: fx.candidates.filter((c) => c.rare && !['done', 'gone', 'not_superseded', 'excluded'].includes(c.status)).length,
     rare_pending: fx.candidates.filter((c) => c.rare && c.status === 'pending_approval').length,
     prowlarr_error: fx.prowlarr.current?.last_error ?? null,
     log_error: fx.logging.status?.last_error ?? null,
     daily_check: {
       enabled: fx.settings.daily_check_enabled, time: fx.settings.daily_check_time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, next_at: fx.settings.daily_check_enabled ? dailyAt(Date.now()) : null,
       approved_waiting: fx.candidates.filter((c) => c.advance_approval && c.status === 'waiting').length, approved_ready: fx.candidates.filter((c) => c.advance_approval && c.status === 'approved').length,
-      last_at: new Date(Date.parse(dailyAt(Date.now())) - 24 * HOUR).toISOString(), last_run_id: 117, last_result: '2 torrents removed, 1 approval withdrawn.', ...dueNow(),
+      last_at: new Date(Date.parse(dailyAt(Date.now())) - 24 * HOUR).toISOString(), last_run_id: 118, last_result: '2 torrents removed, 1 approval withdrawn.', ...dueNow(),
     },
     unregistered_pending: fx.candidates.filter((c) => c.kind === 'unregistered' && c.status === 'pending_approval').length,
     tracker_holds: fx.settings.clean_unregistered ? fx.trackerHolds() : [],
     unregistered_counts: fx.candidates.filter((c) => c.kind === 'unregistered').reduce<Record<string, number>>((n, c) => ({ ...n, [c.status]: (n[c.status] ?? 0) + 1 }), {}),
     client_list_holds: fx.clients.filter((c) => c.list_hold).map((c) => ({ client_id: c.id, client_name: c.name, hold: c.list_hold! })),
     last_run: last,
-    next_run_at: fx.settings.scheduler_enabled && !NO_SCHEDULER ? nextRunAt : null,
+    next_run_at: fx.settings.scheduler_enabled && !NO_SCHEDULER ? (fx.settings.full_scan_daily ? dailyAt(Date.now()) : nextRunAt) : null,
+    next_recheck_at: fx.settings.recheck_enabled && !NO_SCHEDULER ? new Date(Date.parse(fx.runs[0]?.started_at ?? nowIso()) + fx.settings.recheck_interval_minutes * 60_000).toISOString() : null,
+    last_recheck: fx.runs.find((r) => r.trigger === 'recheck') ?? null,
+    last_full_scan: fx.runs.find((r) => ['manual', 'scheduled', 'daily_check'].includes(r.trigger) && r.status !== 'running') ?? null,
     file_indexing: fx.clients.filter((c) => c.enabled && c.file_lists_indexed < c.file_lists_total).map((c) => ({ client_id: c.id, client_name: c.name, indexed: c.file_lists_indexed, total: c.file_lists_total })),
     running_run_id: runningRun?.id ?? null,
     recent_actions: fx.audit.filter((a) => a.event === 'action').slice(0, 10),
@@ -555,6 +561,7 @@ const routes: Route[] = [
     method: 'PATCH', re: /^\/settings$/, fn: (_m, _q, b) => {
       const n = (k: string, lo: number, hi: number) => { if (b[k] !== undefined && b[k] !== null && (Number(b[k]) < lo || Number(b[k]) > hi)) throw invalid(k, `Input should be between ${lo} and ${hi}`) }
       n('scan_interval_minutes', 5, 10080)
+      n('recheck_interval_minutes', 30, 1440)
       n('max_actions_per_run', 0, 1000)
       n('session_ttl_hours', 1, 8760)
       n('file_fetch_batch_size', 1, 100)
@@ -649,11 +656,20 @@ const routes: Route[] = [
   {
     method: 'POST', re: /^\/logging\/test$/, fn: (_m, _q, b) => {
       if (String(b.host).includes('fail')) return { ok: false, message: `Cannot connect to ${b.host}: connection refused` }
-      return { ok: true, message: String(b.protocol).endsWith('_udp') ? 'Whether it arrived can only be seen on the other side: look there for the code K7Q2.' : 'Look for the code K7Q2 on your log server.' }
+      return { ok: true, code: '4f1c09ae', message: String(b.protocol).endsWith('_udp') ? 'Sent. UDP does not confirm that it arrived: search your log server for "4f1c09ae".' : 'The log server accepted it. Search your log server for "4f1c09ae".' }
     },
   },
   { method: 'GET', re: /^\/unregistered\/messages$/, fn: () => fx.trackerMessages },
   { method: 'GET', re: /^\/unregistered\/trackers$/, fn: () => (fx.settings.clean_unregistered ? fx.trackers : []) },
+  {
+    method: 'GET', re: /^\/unregistered\/would-remove$/, fn: (_m, q) => {
+      const all = fx.wouldRemoveHistory()
+      const page = Number(q.get('page') ?? 1), page_size = Number(q.get('page_size') ?? 50)
+      const n = (o: string) => all.filter((r) => r.outcome === o).length
+      const totals = Object.fromEntries(['still_deleted', 'removed', 'working_again', 'listed_again', 'left_client'].map((o) => [o, n(o)]))
+      return { items: all.slice((page - 1) * page_size, page * page_size), total: all.length, page, page_size, totals, wrong: n('working_again'), since: all.length ? all.map((r) => r.first_at).sort()[0] : null }
+    },
+  },
   { method: 'GET', re: /^\/unregistered\/marks$/, fn: () => fx.messageMarks },
   {
     method: 'POST', re: /^\/unregistered\/marks$/, status: 201, fn: (_m, _q, b) => {

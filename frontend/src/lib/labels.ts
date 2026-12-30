@@ -167,6 +167,7 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   file_lists_incomplete: 'Waiting for file-list indexing',
   no_tracker_host: 'No tracker reported',
   vanished_sharer: 'A torrent with the same files disappeared',
+  awaits_full_scan: 'Ready at the next full scan',
   awaits_daily_check: 'Approved, removed by the next daily check',
   unregistered_still_listed: 'Still listed on the site',
   listing_absent: 'Not found on the site',
@@ -250,7 +251,7 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
 }
 
 /** What started a run. */
-export const TRIGGER_LABEL: Record<RunTrigger, string> = { scheduled: 'scheduled', manual: 'started by you', apply: 'after an approval', daily_check: 'daily check', force: 'removal ahead of time' }
+export const TRIGGER_LABEL: Record<RunTrigger, string> = { scheduled: 'by schedule', manual: 'started by you', apply: 'after an approval', daily_check: 'daily check', force: 'removal ahead of time', recheck: 'by schedule' }
 
 export const EVENT_LABEL: Record<AuditEvent, string> = {
   run_started: 'Run started',
@@ -286,7 +287,7 @@ export function mediaServerHeadline(c: Candidate): string | null {
 export function candidateHeadline(c: Candidate): string | null {
   const ms = mediaServerHeadline(c)
   if (ms) return ms
-  for (const code of ['unregistered_still_listed', 'no_tracker_host', 'vanished_sharer', 'unregistered_tracker_unhealthy', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed'] as const)
+  for (const code of ['unregistered_still_listed', 'no_tracker_host', 'vanished_sharer', 'unregistered_tracker_unhealthy', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed', 'awaits_full_scan'] as const)
     if (c.reasons.some((r) => r.code === code)) return REASON_LABEL[code]
   if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
   if (c.reasons.some((r) => r.code === 'group_waiting')) return REASON_LABEL.group_waiting
@@ -352,8 +353,19 @@ export function seedSummary(r: Pick<Rule, 'min_seed_time_hours' | 'min_ratio' | 
   return parts.join(r.seed_requirement === 'all' ? ' and ' : ' or ')
 }
 
+/** A check of the list asks no Sonarr, Radarr or Plex, so it can say nothing about what was replaced. */
+function recheckSummary(s: Run['stats']): string {
+  if (!s.evaluated) return `${plural(s.torrents_seen, 'torrent')} looked at; what is ready is decided again after the next full scan`
+  const parts = [`${plural(s.torrents_seen, 'torrent')} looked at`, `${s.eligible} ready`, `${s.waiting} waiting`]
+  if (s.unregistered) parts.push(`${s.unregistered} unregistered`)
+  if (s.would_remove) parts.push(`${s.would_remove} would have been removed automatically`)
+  if (s.approvals_withdrawn) parts.push(`${plural(s.approvals_withdrawn, 'approval')} withdrawn`)
+  return parts.join(' · ')
+}
+
 export function runSummary(r: Run): string {
   const s = r.stats
+  if (r.trigger === 'recheck' && r.failures.length === 0) return recheckSummary(s)
   // Partial runs: detection was not trusted, so 0 superseded is not a statement about the library.
   if (!s.evaluated) {
     const names = r.failures.map((f) => f.name).join(', ')
@@ -428,6 +440,7 @@ export const HARDLINKS_WARNING = "Turn this on only if your cross-seed tool link
  * show the human labels instead. Only underscore codes and "action: <value>" are replaced, so plain words stay. */
 export function humanizeMessage(msg: string): string {
   return msg
+    .replace(/^recheck\b/i, 'Check of the list:')
     .replace(/\baction: (pause|tag)\b/g, (_m, a: RuleAction) => `action: ${ACTION_LABEL[a]}`)
     .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (w) => (w in ACTION_LABEL ? ACTION_LABEL[w as RuleAction] : w in REASON_LABEL ? REASON_LABEL[w as ReasonCode].toLowerCase() : w in STATUS_LABEL ? STATUS_LABEL[w as CandidateStatus].toLowerCase() : w in TRIGGER_LABEL ? TRIGGER_LABEL[w as RunTrigger] : w))
 }

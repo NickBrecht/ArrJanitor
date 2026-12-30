@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon'
 import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/ui'
 import { useApp, useFeedback } from '../lib/ctx'
 import { PAIR_HELP, PAIR_LABEL, PAIR_TONE } from '../lib/evidence'
-import { formatDate, formatRelative, plural } from '../lib/format'
+import { endSentence, formatDate, formatRelative, plural } from '../lib/format'
 import { needsSecretAgain } from '../lib/secrets'
 import { useApi } from '../lib/useApi'
 
@@ -113,7 +113,7 @@ export function ProwlarrForm({ p, onSaved }: { p: Prowlarr | null; onSaved: () =
       </p>
       {p?.last_error && (
         <Callout tone="warn" title="Prowlarr could not be asked.">
-          {p.last_error} Scans go on without it.
+          {endSentence(p.last_error)} Scans go on without it.
         </Callout>
       )}
       <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
@@ -193,10 +193,10 @@ export function PairList({ pairs, indexers, known = true, limit, onChanged }: { 
       setBusy(null)
     }
   }
-  const test = async (host: string) => {
+  const test = async (host: string, indexerId: number) => {
     setBusy(host)
     try {
-      const r = await api.prowlarr.testPair(host)
+      const r = await api.prowlarr.testPair(host, indexerId)
       setTests((t) => ({ ...t, [host]: r }))
       onChanged()
     } catch (e) {
@@ -254,7 +254,7 @@ export function PairList({ pairs, indexers, known = true, limit, onChanged }: { 
                     ))}
                   </select>
                   {x.indexer_id !== null && (
-                    <button type="button" className="btn sm" disabled={off} onClick={() => void test(x.tracker_host)}>
+                    <button type="button" className="btn sm" disabled={off} onClick={() => void test(x.tracker_host, x.indexer_id!)}>
                       {busy === x.tracker_host ? <Spinner small /> : <Icon name="search" size={14} />} Test
                     </button>
                   )}

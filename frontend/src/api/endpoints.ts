@@ -156,6 +156,8 @@ export const api = {
     mark: (body: T.MessageMarkIn) => post<T.MessageMark>('/unregistered/marks', body),
     unmark: (id: number) => del(`/unregistered/marks/${id}`),
     trackers: () => get<T.TrackerHealth[]>('/unregistered/trackers'),
+    /** every torrent that automatic removal would have removed, and what became of it (SPEC 5.10); wrong ones first */
+    history: (page: number, page_size: number) => get<T.WouldRemovePage>('/unregistered/would-remove', { page, page_size }),
     releaseHold: (tracker_host: string) => post<{ released: number }>('/unregistered/holds/release', { tracker_host }),
   },
 
@@ -168,7 +170,7 @@ export const api = {
     indexers: () => get<T.Indexer[]>('/prowlarr/indexers'),
     pairs: () => get<T.Pair[]>('/prowlarr/pairs'),
     pair: (host: string, indexer_id: number | null) => put<T.Pair>(`/prowlarr/pairs/${encodeURIComponent(host)}`, { indexer_id }),
-    testPair: (host: string) => post<T.PairTest>(`/prowlarr/pairs/${encodeURIComponent(host)}/test`),
+    testPair: (host: string, indexer_id: number) => post<T.PairTest>(`/prowlarr/pairs/${encodeURIComponent(host)}/test`, { indexer_id }),
   },
 
   /** SPEC 11.1 */

@@ -6,7 +6,7 @@ import { api } from '../api/endpoints'
 import type { Force, ForceItem, ForceItemIn, ForcePreview } from '../api/types'
 import { Modal } from '../components/Modal'
 import { Badge, Callout, ErrorState, Loading, Spinner } from '../components/ui'
-import { whatIsKept, withoutBlocked, worseThan } from '../lib/advance'
+import { unmetText, whatIsKept, withoutBlocked, worseThan } from '../lib/advance'
 import { seedersText } from '../lib/evidence'
 import { formatBytes, formatDate, plural } from '../lib/format'
 import { resultLabel, resultTone } from '../lib/labels'
@@ -264,7 +264,7 @@ function Item({ x, onWhole }: { x: ForceItem; onWhole: () => void }) {
           <div className="small">Skipped:</div>
           <ul className="skipped-rules">
             {x.overrides.map((o) => (
-              <li key={o.code}>{o.message}</li>
+              <li key={o.code}>{unmetText(o)}</li>
             ))}
           </ul>
         </>

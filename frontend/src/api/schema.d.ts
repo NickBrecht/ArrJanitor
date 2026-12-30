@@ -682,7 +682,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One entry per tracker of the current torrents */
+        /**
+         * One entry per tracker of the current torrents
+         * @description Most torrents first. Without an answer from Prowlarr there are no suggestions.
+         */
         get: operations["list_pairs_api_v1_prowlarr_pairs_get"];
         put?: never;
         post?: never;
@@ -978,6 +981,27 @@ export interface paths {
          * @description How each tracker answered, and whether its unregistered torrents are held back. Held ones first.
          */
         get: operations["list_trackers_api_v1_unregistered_trackers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unregistered/would-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The record of "Show only" (SPEC 5.10)
+         * @description Every torrent that automatic mode would have removed, with what became of it. "working_again" means that the
+         *     removal would have been wrong. Kept for 180 days after the last change, also when the torrent is gone.
+         */
+        get: operations["list_would_remove_api_v1_unregistered_would_remove_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1682,14 +1706,23 @@ export interface components {
              * @default 0
              */
             kept_by_media_server: number;
+            last_full_scan?: components["schemas"]["RunOut"] | null;
+            last_recheck?: components["schemas"]["RunOut"] | null;
             last_run: components["schemas"]["RunOut"] | null;
             /** Log Error */
             log_error?: string | null;
             mode: components["schemas"]["Mode"];
+            /** Next Recheck At */
+            next_recheck_at?: string | null;
             /** Next Run At */
             next_run_at: string | null;
             /** Prowlarr Error */
             prowlarr_error?: string | null;
+            /**
+             * Rare
+             * @default 0
+             */
+            rare: number;
             /**
              * Rare Pending
              * @default 0
@@ -1741,6 +1774,16 @@ export interface components {
              * @default 0
              */
             would_remove: number;
+            /**
+             * Would Remove Not Yet
+             * @default 0
+             */
+            would_remove_not_yet: number;
+            /**
+             * Would Remove Wrong
+             * @default 0
+             */
+            would_remove_wrong: number;
         };
         /**
          * DataChoice
@@ -2205,6 +2248,8 @@ export interface components {
         };
         /** LogTestOut */
         LogTestOut: {
+            /** Code */
+            code?: string | null;
             /** Message */
             message: string;
             /** Ok */
@@ -2633,7 +2678,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "unregistered_still_listed" | "listing_absent" | "listing_maybe" | "listing_no_answer" | "rare_torrent" | "seeders_unknown" | "auto_data_not_kept" | "auto_not_confirmed" | "auto_few_others" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "unregistered_still_listed" | "listing_absent" | "listing_maybe" | "listing_no_answer" | "rare_torrent" | "seeders_unknown" | "auto_data_not_kept" | "auto_not_confirmed" | "awaits_full_scan" | "auto_few_others" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -2950,7 +2995,7 @@ export interface components {
          * RunTrigger
          * @enum {string}
          */
-        RunTrigger: "scheduled" | "manual" | "apply" | "daily_check" | "force";
+        RunTrigger: "scheduled" | "manual" | "apply" | "daily_check" | "force" | "recheck";
         /**
          * SeedRequirement
          * @enum {string}
@@ -2998,6 +3043,11 @@ export interface components {
             file_fetch_max_batches: number;
             /** File Fetch Pause Ms */
             file_fetch_pause_ms: number;
+            /**
+             * Full Scan Daily
+             * @default false
+             */
+            full_scan_daily: boolean;
             /** Max Actions Per Run */
             max_actions_per_run: number;
             mode: components["schemas"]["Mode"];
@@ -3011,6 +3061,16 @@ export interface components {
              * @default 3
              */
             rare_max_seeders: number;
+            /**
+             * Recheck Enabled
+             * @default false
+             */
+            recheck_enabled: boolean;
+            /**
+             * Recheck Interval Minutes
+             * @default 180
+             */
+            recheck_interval_minutes: number;
             /** Scan Interval Minutes */
             scan_interval_minutes: number;
             /** Scheduler Enabled */
@@ -3049,6 +3109,8 @@ export interface components {
             file_fetch_max_batches?: number | null;
             /** File Fetch Pause Ms */
             file_fetch_pause_ms?: number | null;
+            /** Full Scan Daily */
+            full_scan_daily?: boolean | null;
             /** Max Actions Per Run */
             max_actions_per_run?: number | null;
             mode?: components["schemas"]["Mode"] | null;
@@ -3056,6 +3118,10 @@ export interface components {
             protect_rare?: boolean | null;
             /** Rare Max Seeders */
             rare_max_seeders?: number | null;
+            /** Recheck Enabled */
+            recheck_enabled?: boolean | null;
+            /** Recheck Interval Minutes */
+            recheck_interval_minutes?: number | null;
             /** Scan Interval Minutes */
             scan_interval_minutes?: number | null;
             /** Scheduler Enabled */
@@ -3478,6 +3544,84 @@ export interface components {
             last_seen_at: string;
             /** Name */
             name: string;
+        };
+        /** WouldRemoveEvidence */
+        WouldRemoveEvidence: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Indexer */
+            indexer: string;
+            /** Results */
+            results: number;
+            /** Same Title */
+            same_title: number;
+        };
+        /** WouldRemoveOut */
+        WouldRemoveOut: {
+            /** Candidate Id */
+            candidate_id: number | null;
+            /** Client Name */
+            client_name: string;
+            /** Evidence */
+            evidence: components["schemas"]["WouldRemoveEvidence"][];
+            /**
+             * First At
+             * Format: date-time
+             */
+            first_at: string;
+            /** Hash */
+            hash: string;
+            /** Id */
+            id: number;
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+            outcome: components["schemas"]["WouldRemoveOutcome"];
+            /**
+             * Outcome At
+             * Format: date-time
+             */
+            outcome_at: string;
+            /** Reported Since */
+            reported_since: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Tracker Host */
+            tracker_host: string | null;
+            /** Tracker Message */
+            tracker_message: string;
+        };
+        /**
+         * WouldRemoveOutcome
+         * @description What became of a torrent after automatic mode would have removed it.
+         * @enum {string}
+         */
+        WouldRemoveOutcome: "still_deleted" | "removed" | "working_again" | "listed_again" | "left_client";
+        /**
+         * WouldRemovePage
+         * @description SPEC 5.10 A2: the record from which the owner decides whether to trust the automatic path.
+         */
+        WouldRemovePage: {
+            /** Items */
+            items: components["schemas"]["WouldRemoveOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Since */
+            since: string | null;
+            /** Total */
+            total: number;
+            /** Totals */
+            totals: {
+                [key: string]: number;
+            };
+            /** Wrong */
+            wrong: number;
         };
     };
     responses: never;
@@ -9117,6 +9261,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackerHealthOut"][];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_would_remove_api_v1_unregistered_would_remove_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                /** @description repeatable */
+                outcome?: components["schemas"]["WouldRemoveOutcome"][] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WouldRemovePage"];
                 };
             };
             /** @description unauthorized / setup_required */

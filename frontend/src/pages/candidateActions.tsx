@@ -36,6 +36,7 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: BulkE
   const keep = t.torrent_only
   const other = items.filter((c) => c.planned_action === 'pause' || c.planned_action === 'tag').length
   const videos = items.filter((c) => unaccountedText(c) !== null && c.planned_action !== 'pause' && c.planned_action !== 'tag')
+  const listed = items.filter((c) => c.listing?.contradicts)
   const rare = items.filter((c) => c.rare && c.planned_action !== 'pause' && c.planned_action !== 'tag')
   const videosDeleted = videos.filter((c) => c.delete_data)
   return {
@@ -111,6 +112,20 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: BulkE
             </div>
           </div>
         )}
+        {listed.length > 0 && (
+          <div className="callout tone-danger">
+            <div>
+              <strong>{n === 1 ? "Still listed on the tracker's site." : `${plural(listed.length, 'torrent')} still listed on the tracker's site.`}</strong> The tracker says {listed.length === 1 ? 'it is' : 'they are'} gone. One of them is wrong, so look at the site first.
+              {n > 1 && (
+                <ul>
+                  {listed.map((c) => (
+                    <li key={c.id}>{c.name}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
         {rare.length > 0 && (
           <div className="callout tone-warn">
             <div>
@@ -175,6 +190,13 @@ export function filesChoiceConfirm(c: Candidate, deleteData: boolean): ConfirmOp
         <p>
           <strong>{c.name}</strong> is removed from {c.client_name} {when}, and <strong>{formatBytes(c.size_bytes)} of files are permanently deleted from disk.</strong> This cannot be undone.
         </p>
+        {c.listing?.contradicts && (
+          <div className="callout tone-danger">
+            <div>
+              <strong>Still listed on the tracker's site.</strong> The tracker says it is gone. One of them is wrong, so look at the site first.
+            </div>
+          </div>
+        )}
         {unaccountedText(c) && (
           <div className="callout tone-danger">
             <div>

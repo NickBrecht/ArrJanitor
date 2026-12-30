@@ -6,6 +6,7 @@ import { RunStatusBadge } from '../components/RunProgress'
 import { Badge, Empty, PageHead, Pager, Panel, QueryView } from '../components/ui'
 import { formatBytes, formatDate, formatRelative, shortHash } from '../lib/format'
 import { ACTION_LABEL, ALL_EVENTS, EVENT_LABEL, MODE_LABEL, TRIGGER_LABEL, REASON_LABEL, reasonTone, humanizeMessage, PARTIAL_RUN_HELP, failureHint, resultLabel, resultTone, runSummary, shortGroup } from '../lib/labels'
+import { RUN_KIND } from '../lib/schedules'
 import { GroupAbortedDetail, RunGroups } from '../components/groups'
 import { useRouter, useSearchParam } from '../lib/ctx'
 import { useApi } from '../lib/useApi'
@@ -340,7 +341,7 @@ function RunsView() {
                         <td className="primary-cell name">
                           #{r.id}
                           <span className="secondary">
-                            {TRIGGER_LABEL[r.trigger]} · {MODE_LABEL[r.mode]}
+                            <strong>{RUN_KIND[r.trigger]}</strong>, {TRIGGER_LABEL[r.trigger]} · {MODE_LABEL[r.mode]}
                             {r.dry_run ? ' · dry run' : ''}
                           </span>
                         </td>
