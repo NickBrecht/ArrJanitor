@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import dataclasses
 import posixpath
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from arrjanitor.contracts.engine import (
+    AutoRemoval,
     CandidateDecision,
     Reason,
     TorrentAssessment,
@@ -35,6 +36,7 @@ from arrjanitor.contracts.models import (
     normalize_hash,
     normalize_path,
 )
+from arrjanitor.contracts.prowlarr import ListingCause, ListingCheck, ListingVerdict
 
 from ._common import as_utc, fmt_dt, fmt_hours, fold_name, known_size, noun, torrent_files
 from .evaluate import (
@@ -61,10 +63,27 @@ _APPENDED = frozenset(
         ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY,
         ReasonCode.UNREGISTERED_OTHER_TRACKERS,
         ReasonCode.UNREGISTERED_NOT_CONFIRMED,
+        ReasonCode.UNREGISTERED_STILL_LISTED,
     }
 )
 _UNPROVEN = _APPENDED - {ReasonCode.UNREGISTERED}  # the tracker may still have the torrent
 _HOLDS = (ReasonCode.UNREGISTERED_TRACKER_HOLD, ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY)
+
+LISTING_VALID = timedelta(days=7)  # 5.9 P5: how long an answer of the tracker's site counts
+CONFIRM_APART = timedelta(hours=24)  # 5.10: the site may only be a copy that lags behind
+MIN_OTHERS = 5  # 5.10: other torrents of the tracker that work now
+
+_NO_ANSWER_TEXT = {
+    ListingCause.INDEXER_DOWN: "its indexer did not answer",
+    ListingCause.FAILED: "Prowlarr did not answer",
+    ListingCause.LIMIT: "the search limit is reached",
+    ListingCause.CUT_OFF: "there were too many results to see all of them",
+    ListingCause.EMPTY: "it showed nothing for this title",
+    ListingCause.CONTROL_FAILED: "a torrent that is certainly there was not found either",
+    ListingCause.NO_CONTROL: "there is no working torrent of this tracker to test the search with",
+    ListingCause.NO_TITLE: "the name of the torrent has no title to search for",
+    ListingCause.NO_INDEXER: "this tracker is not linked to an indexer",
+}
 
 
 class _LibraryUse:
@@ -146,6 +165,7 @@ class UnregisteredRules:
         self.failed = [f.name for f in snapshot.failures]
         self.failed += [m.name for m in snapshot.media_servers if not m.files]  # empty listing = not read (R11)
         self.has_server = bool(snapshot.media_servers)
+        self.listings = {(cid, normalize_hash(h) or ""): v for (cid, h), v in self.input.listings.items()}
 
     def __call__(self, a: TorrentAssessment) -> CandidateDecision:
         ua = a.unregistered
@@ -160,6 +180,11 @@ class UnregisteredRules:
         unread = self.shared.unread_matches(a.key)
         keep = _exclusions(a.key, t, self.policy) + self._skip(t, same, other, linked, unread)
         wait, eligible_at = self._waits(a)
+        checks = self._checks(a.key)
+        listing = self._listing_reason(checks)
+        if listing is not None and listing.code is ReasonCode.UNREGISTERED_STILL_LISTED:
+            wait.insert(0, listing)
+            eligible_at = _not_before(eligible_at, as_utc(checks[-1].checked_at) + LISTING_VALID)
 
         choice, why = self._data_choice(a, t, same, other, linked, unread)
         delete = choice is DataChoice.DELETE
@@ -182,13 +207,18 @@ class UnregisteredRules:
             info.append(Reason(ReasonCode.UNREGISTERED_DATA_KEPT, f"The data is kept: {why}{note}"))
         if a.unaccounted_files and choice is DataChoice.KEEP:
             info.append(unaccounted_reason(a))
+        if listing is not None and listing not in wait:
+            info.append(listing)
         facts = {
+            "seeders": t.seeders if t.seeders is not None and t.seeders >= 0 else None,
             "shares_data_with": same,
             "shares_data_with_other_clients": other,
             "possible_linked_copies": linked,
             "shares_data_with_unread": unread,
             "shares_data_with_vanished": _keys_of(gone),
         }
+        if self.input.auto_show is True:
+            facts["auto_removal"] = self._auto(a, choice, checks, keep + wait)
         if keep or wait:  # 6.8: described only, decides nothing
             back = self.reappeared.get(a.key)
             facts["unmet"] = self._unmet(a.key, wait)
@@ -240,7 +270,80 @@ class UnregisteredRules:
             ends = [h.until for h in self.holds if h.kind != "unhealthy" and key in self.held[h.host]]
             until = None if not ends or None in ends else max(as_utc(x) for x in ends if x is not None)
             out.append(UnmetRule(ReasonCode.UNREGISTERED_TRACKER_HOLD, None, None, None, until))
+        if ReasonCode.UNREGISTERED_STILL_LISTED in codes:
+            until = as_utc(self._checks(key)[-1].checked_at) + LISTING_VALID
+            out.append(UnmetRule(ReasonCode.UNREGISTERED_STILL_LISTED, None, None, None, until))
         return tuple(out)
+
+    # -------------------------------------------------------------------------- the tracker's site (5.9, 5.10)
+    def _checks(self, key: TorrentKey) -> list[ListingCheck]:
+        """Finished checks of this streak, oldest first. What the site showed before the tracker's message says nothing
+        about it, and a check from the future (clock) is no evidence. Without a trailing run of "no answer" if a real
+        answer is still valid."""
+        since = as_utc(watch_of(self.watches, key, self.now).since)
+        found = sorted(
+            (c for c in self.listings.get(key, ()) if since <= as_utc(c.checked_at) <= self.now),
+            key=lambda c: as_utc(c.checked_at),
+        )
+        real = [
+            i
+            for i, c in enumerate(found)
+            if c.result.verdict is not ListingVerdict.NO_ANSWER and self.now - as_utc(c.checked_at) <= LISTING_VALID
+        ]
+        return found[: real[-1] + 1] if real else found
+
+    def _listing_reason(self, checks: list[ListingCheck]) -> Reason | None:
+        """P5, from the last valid answer."""
+        if not checks:
+            return None
+        last = checks[-1]
+        verdict, day, site = last.result.verdict, fmt_dt(last.checked_at), last.indexer_name
+        if verdict is ListingVerdict.NO_ANSWER:
+            why = _NO_ANSWER_TEXT.get(last.result.cause, "it gave no usable answer") if last.result.cause else "unknown"
+            return Reason(ReasonCode.LISTING_NO_ANSWER, f"{site or 'The site'} could not be asked on {day}: {why}")
+        if self.now - as_utc(last.checked_at) > LISTING_VALID:
+            return None
+        if verdict is ListingVerdict.LISTED:
+            text = f"{site} still listed this torrent on {day}, although its tracker says it is gone"
+            return Reason(ReasonCode.UNREGISTERED_STILL_LISTED, text)
+        if verdict is ListingVerdict.MAYBE_LISTED:
+            text = f"{site} showed an entry on {day} that may be this torrent; it gives no hash to be sure"
+            return Reason(ReasonCode.LISTING_MAYBE, text)
+        text = f"{site} showed other releases of this title on {day}, but not this one; this supports the tracker"
+        return Reason(ReasonCode.LISTING_ABSENT, text)
+
+    def _auto(
+        self, a: TorrentAssessment, choice: DataChoice, checks: list[ListingCheck], stops: list[Reason]
+    ) -> AutoRemoval:
+        """5.10 A1. Describes only: nothing is removed without the owner's approval."""
+        why = list(stops)
+        o = self.observations.get(a.key)
+        hosts = {s.host for s, _ in o.statuses if s.host} if o is not None else set()
+        others = min((self.health[h].working for h in hosts if h in self.health), default=0)
+        if others < MIN_OTHERS:
+            text = f"Only {others} other torrent(s) of its tracker work now; {MIN_OTHERS} are needed to be sure"
+            why.append(Reason(ReasonCode.AUTO_FEW_OTHERS, text))
+        if choice not in (DataChoice.KEEP, DataChoice.KEEP_REQUIRED):
+            text = "Its files would be deleted, or stay behind without a torrent; you decide that"
+            why.append(Reason(ReasonCode.AUTO_DATA_NOT_KEPT, text))
+        confirmed = self._confirmed(checks)
+        if len(confirmed) < 2:
+            have = "not yet" if not confirmed else f"once, on {fmt_dt(confirmed[0])}"
+            text = f"The tracker's site must miss it twice, at least a day apart, and lately; so far {have}"
+            why.append(Reason(ReasonCode.AUTO_NOT_CONFIRMED, text))
+        return AutoRemoval(not why, tuple(why), confirmed)
+
+    def _confirmed(self, checks: list[ListingCheck]) -> tuple[datetime, ...]:
+        """The first and the latest "absent" that count: no answer since the first says that it is, or may be, there."""
+        absent: list[datetime] = []
+        for c in checks:
+            if c.result.verdict is ListingVerdict.ABSENT:
+                absent.append(as_utc(c.checked_at))
+            elif c.result.verdict is not ListingVerdict.NO_ANSWER:
+                absent.clear()
+        if not absent or self.now - absent[-1] > LISTING_VALID:
+            return ()
+        return (absent[0], absent[-1]) if absent[-1] - absent[0] >= CONFIRM_APART else (absent[0],)
 
     def _skip(self, t: TorrentInfo, same, other, linked, unread) -> list[Reason]:
         """Cross-seed policy ``skip`` (6.4): a torrent that shares data, or may, is left alone."""
