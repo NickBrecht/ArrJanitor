@@ -11,6 +11,7 @@ import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
 import { REASON_LABEL } from '../lib/labels'
 import { Link } from '../lib/router'
 import { filesPlan } from '../lib/unregistered'
+import { CANNOT_CHECK, CANNOT_CHECK_TEXT, testFailed, useUncheckable } from '../lib/uncheckable'
 import { useApi } from '../lib/useApi'
 import { CandidateDetail } from './CandidateDetail'
 
@@ -77,6 +78,7 @@ export function AutomaticPage() {
 function OpenList({ ready, onOpen }: { ready: boolean; onOpen: (id: number) => void }) {
   const [page, setPage] = useState(1)
   const q = useApi(() => api.candidates.list({ kind: 'unregistered', would_remove: ready, status: OPEN, page, page_size: PAGE_SIZE, sort: 'superseded_at', order: 'asc' }), [ready, page])
+  const blind = useUncheckable(!!q.data?.items.some(testFailed))
   return (
     <>
       {ready && (
@@ -94,7 +96,7 @@ function OpenList({ ready, onOpen }: { ready: boolean; onOpen: (id: number) => v
             <>
               <ol className="auto-list" start={(pg.page - 1) * pg.page_size + 1}>
                 {pg.items.map((c) => (
-                  <AutoCard key={c.id} c={c} onOpen={() => onOpen(c.id)} />
+                  <AutoCard key={c.id} c={c} blind={testFailed(c) && blind.has(c.tracker_host ?? '')} onOpen={() => onOpen(c.id)} />
                 ))}
               </ol>
               <Pager page={pg.page} pageSize={pg.page_size} total={pg.total} onPage={setPage} />
@@ -181,7 +183,7 @@ function CopyName({ name }: { name: string }) {
 }
 
 /** One torrent: why it would go, or what is missing, short enough to judge with a thumb. */
-export function AutoCard({ c, onOpen }: { c: Candidate; onOpen: () => void }) {
+export function AutoCard({ c, blind, onOpen }: { c: Candidate; blind?: boolean; onOpen: () => void }) {
   const u = c.unregistered
   const a = c.auto_removal
   const e = evidence(c)
@@ -226,6 +228,11 @@ export function AutoCard({ c, onOpen }: { c: Candidate; onOpen: () => void }) {
                 <strong>{REASON_LABEL[r.code] ?? r.code}.</strong> {r.message}
               </li>
             ))}
+            {blind && !c.listing?.contradicts && (
+              <li>
+                <strong>{CANNOT_CHECK}.</strong> {CANNOT_CHECK_TEXT}
+              </li>
+            )}
             {!a?.reasons.length && <li>{a?.message ?? 'Not checked yet; the next scan does it.'}</li>}
           </ul>
         </>

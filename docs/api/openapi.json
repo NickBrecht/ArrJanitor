@@ -4383,6 +4383,23 @@
         "additionalProperties": false,
         "description": "Which indexer shows the site of a tracker. One entry per tracker host of the current torrents.",
         "properties": {
+          "cannot_check": {
+            "default": false,
+            "title": "Cannot Check",
+            "type": "boolean"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failing Since"
+          },
           "indexer_id": {
             "anyOf": [
               {

@@ -442,3 +442,113 @@ def test_switched_off_shows_nothing(rh: Harness) -> None:  # noqa: F811
     x = m.cand(dead.hash)
     assert x["auto_removal"] is None and x["listing"]["checks"] and record(rh)["total"] == 0
     assert rh.patch("/api/v1/settings", {"unregistered_auto": "on"}).status_code == 422
+
+
+# --------------------------------------------------------------------------------------------- the control search
+
+
+def controls(h: Harness) -> list[tuple[str, bool]]:
+    """(name, found) of every control search, oldest first."""
+    with h.client.app.state.sessionmaker() as db:
+        names = {t.hash: t.name for t in db.query(models.Torrent)}
+        rows = db.query(models.ListingSearch).filter(models.ListingSearch.control.is_(True))
+        return [
+            (names[r.hash], r.verdict in ("listed", "maybe_listed")) for r in rows.order_by(models.ListingSearch.id)
+        ]
+
+
+def test_a_failed_control_is_followed_by_other_torrents(rh: Harness) -> None:  # noqa: F811
+    """The site shows one of twelve working torrents, and not one of the newest two."""
+    m, site, dead = setup(rh)
+    shown = next(t for t in m.client.torrents.values() if t.name.startswith("Quiet.Lake.2007"))
+    site.listed = {shown.hash}
+    for _ in range(12):
+        after(m, 24.5)
+        if m.cand(dead.hash)["listing"]["checks"][0]["verdict"] == "absent":
+            break
+    tried = [n for n, _ in controls(rh)]
+    assert len(tried) == len(set(tried)), "none twice before all were tried"
+    assert controls(rh)[-1] == (shown.name, True) and len(tried) <= 12
+    after(m, 24.5)
+    assert controls(rh)[-1] == (shown.name, True) and len(controls(rh)) == len(tried) + 1, "the good one again, first"
+    checks = [x["verdict"] for x in m.cand(dead.hash)["listing"]["checks"]]
+    assert checks[:2] == ["absent", "absent"]
+
+
+def test_found_counts_without_a_control(rh: Harness) -> None:  # noqa: F811
+    m, site, dead = setup(rh)
+    site.listed = {dead.hash}  # the site shows nothing of the working ones
+    after(m, 25)
+    x = m.cand(dead.hash)
+    assert [f for _, f in controls(rh)] == [False, False]
+    assert x["listing"]["contradicts"] and x["listing"]["checks"][0]["verdict"] == "listed" and x["status"] == "waiting"
+
+
+def test_a_tracker_that_cannot_be_checked_says_so_once(rh: Harness) -> None:  # noqa: F811
+    from arrjanitor.contracts.events import EventName
+    from arrjanitor.services import events
+
+    from .test_log_events import on
+
+    m, site, dead = setup(rh)
+    sink = on(rh)
+    site.listed.clear()
+    told = lambda: [e for e in sink.events if e.event is EventName.TRACKER_NOT_CHECKABLE]  # noqa: E731
+    pair = lambda: rh.client.get("/api/v1/prowlarr/pairs").json()[0]  # noqa: E731
+    for day in range(1, 6):
+        after(m, 24.5)
+        p = pair()
+        assert p["cannot_check"] is (day >= 3) and len(told()) == (day >= 3), (day, p)
+        assert m.cand(dead.hash)["listing"]["checks"][0]["cause"] == "control_failed"
+    assert "cannot be checked: on 5 days in a row" in p["problem"] and "Site A" in p["problem"] and p["failing_since"]
+    (e,) = told()
+    assert e.fields["tracker_host"] == HOST and e.level.value == "warning" and "3 days" in e.message
+    site.listed = set(m.client.torrents) - {dead.hash}
+    after(m, 24.5)
+    p = pair()
+    assert (p["cannot_check"], p["failing_since"], p["problem"], p["state"]) == (False, None, None, "proven")
+    events.remote.use(None, None)
+
+
+def test_an_indexer_that_is_down_is_no_failed_control(rh: Harness) -> None:  # noqa: F811
+    m, site, _ = setup(rh)
+    site.override = {"": SearchAnswer(SearchStatus.INDEXER_DOWN, error="x")}
+    for _ in range(4):
+        after(m, 24.5)
+    p = rh.client.get("/api/v1/prowlarr/pairs").json()[0]
+    assert p["cannot_check"] is False and p["failing_since"] is None and p["problem"] == "the indexer did not answer"
+
+
+def test_which_control_comes_first() -> None:
+    from arrjanitor.contracts.prowlarr import SearchTarget
+    from arrjanitor.services.listings import ControlState, choose_controls, kind_of
+
+    def t(n: int, query: str) -> SearchTarget:
+        return SearchTarget((1, str(n)), query, 1, query, query)
+
+    show, film, odd = t(1, "Harbor City S02"), t(2, "Quiet Lake 2007"), t(3, "Something")
+    assert [kind_of(x) for x in (show, film, odd)] == [0, 1, 2]
+    now = datetime(2026, 12, 30)  # noqa: DTZ001
+    pick = lambda state, like: [x.key[1] for x in choose_controls([odd, film, show], state, like, ())]  # noqa: E731
+    assert pick(ControlState(), None) == ["1", "2"], "easy ones first"
+    assert pick(ControlState(), t(9, "Far Hill 1999")) == ["2", "1"], "the same kind first"
+    assert pick(ControlState(missed={show.key: now}), None) == ["2", "3"]
+    tried = {show.key: now, film.key: now - timedelta(days=1), odd.key: now - timedelta(days=2)}
+    assert pick(ControlState(missed=tried), None) == ["3", "2"], "the one missed longest ago"
+    assert pick(ControlState(found={odd.key: now}), None) == ["3", "1"], "what was found before"
+
+
+def test_a_wrong_pair_does_not_use_up_the_searches_of_a_right_one(rh: Harness) -> None:  # noqa: F811
+    m, site, dead = setup(rh)
+    host = "a-wrong.example.net"
+    put(rh, m.cid, *(tr(700 + n, m.cid, host, name=f"Far.Hill.{1950 + n}.1080p.WEB-GRP") for n in range(80)))
+    rh.scan()
+    lost = [tr(800 + n, m.cid, host, UNREG, name=f"Stone.Bridge.{1970 + n}.1080p.WEB-GRP") for n in range(6)]
+    put(rh, m.cid, *lost)
+    rh.scan()
+    assert rh.client.put(f"/api/v1/prowlarr/pairs/{host}", json={"indexer_id": IDX}, headers=rh.csrf).status_code == 200
+    connect(rh, searches_per_day=5)
+    for _ in range(3):
+        after(m, 24.5)
+    checks = [x["verdict"] for x in m.cand(dead.hash)["listing"]["checks"]]
+    assert checks[:2] == ["absent", "absent"], checks

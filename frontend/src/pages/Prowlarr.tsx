@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { MASK, type Indexer, type Pair, type PairTest, type Prowlarr, type ProwlarrIn, type TestResult } from '../api/types'
+import { CannotCheckBadge, CannotCheckNote } from '../components/CannotCheck'
 import { CheckField, NumberField, SecretField, TextField } from '../components/fields'
 import { Icon } from '../components/Icon'
 import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/ui'
@@ -216,13 +217,13 @@ export function PairList({ pairs, indexers, known = true, limit, onChanged }: { 
           <li key={x.tracker_host}>
             <div className="pair-head">
               <span className="name">{x.tracker_host}</span>
-              <Badge tone={PAIR_TONE[x.state]}>{PAIR_LABEL[x.state]}</Badge>
+              {x.cannot_check ? <CannotCheckBadge /> : <Badge tone={PAIR_TONE[x.state]}>{PAIR_LABEL[x.state]}</Badge>}
             </div>
             <div className="small muted">
-              {plural(x.torrents, 'torrent')} · {PAIR_HELP[x.state]}
+              {plural(x.torrents, 'torrent')} · {x.cannot_check ? 'Looked up, but only “still listed” counts.' : PAIR_HELP[x.state]}
               {ix && ` ${ix.searches_24h} of ${limit} searches in the last 24 hours.`}
             </div>
-            {(x.problem || ix?.problem) && <div className="small text-warn">{x.problem ?? ix?.problem}</div>}
+            {x.cannot_check ? <CannotCheckNote p={x} settings={false} /> : (x.problem || ix?.problem) && <div className="small text-warn">{x.problem ?? ix?.problem}</div>}
             {t && (
               <div className={`small ${t.ok ? 'text-ok' : 'text-warn'}`} role="status">
                 {t.message}

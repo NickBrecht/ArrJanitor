@@ -8,6 +8,7 @@ import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/
 import { useFeedback } from '../lib/ctx'
 import { formatDate, plural } from '../lib/format'
 import { affected, CLASS_LABEL, groupMessages, undecided, type MessageGroup } from '../lib/unregistered'
+import { useUncheckable } from '../lib/uncheckable'
 import { useApi } from '../lib/useApi'
 import { TrackerHolds, TrackerTable } from './Unregistered'
 
@@ -15,6 +16,7 @@ const MEANING_LABEL: Record<MessageMeaning, string> = { removed: 'Means removed'
 const hostLabel = (h: string | null) => h ?? 'unknown tracker'
 
 export function TrackersView() {
+  const blind = useUncheckable(true)
   const q = useApi(async () => {
     const [trackers, messages, marks] = await Promise.all([api.unregistered.trackers(), api.unregistered.messages(), api.unregistered.marks()])
     return { trackers, messages, marks }
@@ -22,7 +24,7 @@ export function TrackersView() {
   return <QueryView q={q} loadingLabel="Loading trackers…">{(d) => (
         <>
           <TrackerHolds trackers={d.trackers} onChanged={q.reload} />
-          <TrackerTable trackers={d.trackers} />
+          <TrackerTable trackers={d.trackers} blind={blind} />
           <MessageLists messages={d.messages} marks={d.marks} onChanged={q.reload} />
         </>
       )}</QueryView>

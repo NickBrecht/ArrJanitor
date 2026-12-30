@@ -448,10 +448,10 @@ export const indexers: Indexer[] = [
   { id: 3, name: 'Anime Library', enabled: true, healthy: false, problem: 'Prowlarr cannot log in there at the moment', hosts: ['anime.example.net'], searches_24h: 0 },
 ]
 export const pairs: Pair[] = [
-  { tracker_host: 'tracker.private-hd.example', torrents: 197, indexer_id: 1, indexer_name: 'Private HD', state: 'proven', problem: null, last_checked_at: iso(4 * H) },
-  { tracker_host: 'tracker.public.example', torrents: 130, indexer_id: 2, indexer_name: 'Public Index', state: 'confirmed', problem: null, last_checked_at: iso(4 * H) },
-  { tracker_host: 'anime.example.net', torrents: 48, indexer_id: 3, indexer_name: 'Anime Library', state: 'suggested', problem: null, last_checked_at: null },
-  { tracker_host: BAD_HOST, torrents: 40, indexer_id: null, indexer_name: null, state: 'none', problem: null, last_checked_at: null },
+  { tracker_host: 'tracker.private-hd.example', torrents: 197, indexer_id: 1, indexer_name: 'Private HD', state: 'proven', cannot_check: false, problem: null, last_checked_at: iso(4 * H) },
+  { tracker_host: 'tracker.public.example', torrents: 130, indexer_id: 2, indexer_name: 'Public Index', state: 'confirmed', cannot_check: false, problem: null, last_checked_at: iso(4 * H) },
+  { tracker_host: 'anime.example.net', torrents: 48, indexer_id: 3, indexer_name: 'Anime Library', state: 'suggested', cannot_check: false, problem: null, last_checked_at: null },
+  { tracker_host: BAD_HOST, torrents: 40, indexer_id: null, indexer_name: null, state: 'none', cannot_check: false, problem: null, last_checked_at: null },
 ]
 export const logging: Logging = {
   local_format: 'text',

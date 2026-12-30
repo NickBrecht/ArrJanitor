@@ -77,7 +77,7 @@ describe('Prowlarr connection', () => {
 
 describe('pairs of trackers and sites', () => {
   const ix: Indexer[] = [{ id: 1, name: 'Private HD', enabled: true, healthy: true, problem: null, hosts: [], searches_24h: 4 }, { id: 2, name: 'Other', enabled: true, healthy: false, problem: 'login failed', hosts: [], searches_24h: 0 }]
-  const pair = (over: Partial<Pair>): Pair => ({ tracker_host: 'a.example', torrents: 12, indexer_id: 1, indexer_name: 'Private HD', state: 'confirmed', problem: null, last_checked_at: null, ...over })
+  const pair = (over: Partial<Pair>): Pair => ({ tracker_host: 'a.example', torrents: 12, indexer_id: 1, indexer_name: 'Private HD', state: 'confirmed', problem: null, cannot_check: false, last_checked_at: null, ...over })
   it('asks about a suggestion instead of using it', async () => {
     const put = vi.spyOn(api.prowlarr, 'pair').mockResolvedValue(pair({}))
     const { container } = await wrap(<PairList pairs={[pair({ state: 'suggested' })]} indexers={ix} limit={10} onChanged={() => undefined} />)

@@ -41,7 +41,9 @@ indexers may have limits of their own.
 | No answer | The indexer did not answer, the list was cut off or the indexer is set to free leech only, nothing was shown for this title, or a working torrent was not found either. The reason is shown. |
 
 ArrJanitor searches at the end of a scan, after everything it removes, so that a slow search never delays a removal.
-What it finds counts from the next scan on. A torrent is looked up at the earliest one day before its [waiting
+What it finds counts from the next scan on. If a working torrent of a tracker is not found, ArrJanitor tries others the
+next day. When that fails three days in a row, the tracker is shown as one that cannot be checked; most often it is
+paired with the wrong site. A torrent is looked up at the earliest one day before its [waiting
 time](unregistered.md#when-a-torrent-counts-as-deleted) is over, then once a day, and about once a week when it is
 settled.
 

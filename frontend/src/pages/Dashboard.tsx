@@ -13,6 +13,7 @@ import { ACTION_LABEL, TRIGGER_LABEL, ALL_STATUSES, MODE_HELP, MODE_LABEL, MODE_
 import { Link } from '../lib/router'
 import { RUN_KIND } from '../lib/schedules'
 import { SchedulesOverview } from './Schedules'
+import { affectedTrackers, CANNOT_CHECK } from '../lib/uncheckable'
 import { useApi } from '../lib/useApi'
 
 export function DashboardPage() {
@@ -83,6 +84,8 @@ function DashboardBody({ d }: { d: Dashboard }) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
   const s = d.sources
   const settings = useApi(() => api.settings.get(), [])
+  const undecided = (['waiting', 'eligible', 'pending_approval'] as const).reduce((n, x) => n + (d.unregistered_counts[x] ?? 0), 0)
+  const blind = useApi(affectedTrackers, [undecided, d.last_run?.id], { enabled: undecided > 0 })
   const noSources = s.instances_total === 0 || s.clients_total === 0
   return (
     <>
@@ -121,6 +124,11 @@ function DashboardBody({ d }: { d: Dashboard }) {
           Hardly anyone else seeds {d.rare_pending === 1 ? 'it' : 'them'}. <Link to="/candidates?rare=1">Review</Link>
         </Callout>
       )}
+      {blind.data?.map((x) => (
+        <Callout key={x.host} tone="warn" title={`${CANNOT_CHECK}: ${x.host}.`}>
+          There is no second opinion on {plural(x.torrents, 'unregistered torrent')} of this tracker. {x.torrents === 1 ? 'It asks' : 'They ask'} you as before. <Link to="/settings?tab=prowlarr">Settings</Link>
+        </Callout>
+      ))}
       {d.prowlarr_error && (
         <Callout tone="warn" title="Prowlarr could not be asked.">
           {endSentence(d.prowlarr_error)} Scans go on without it. <Link to="/settings?tab=prowlarr">Settings</Link>
