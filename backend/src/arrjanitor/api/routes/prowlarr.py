@@ -205,15 +205,13 @@ def _choose(request: Request, db: Session, host: str, indexer_id: int) -> tuple[
 
 
 def _save(db: Session, host: str, info: IndexerInfo, state: PairState) -> models.IndexerPair:
-    known = select(models.IndexerPair.most_results).where(models.IndexerPair.indexer_id == info.id)
-    most = max((n for n in db.scalars(known) if n is not None), default=None)
     row = db.get(models.IndexerPair, host)
     if row is None:
         row = models.IndexerPair(tracker_host=host, state=state.value)
         db.add(row)
     if row.indexer_id != info.id:
         row.control_client_id = row.control_hash = row.problem = row.last_checked_at = None
-        row.most_results, row.state = most, state.value
+        row.state = state.value
     elif row.state != PairState.PROVEN.value:
         row.state = state.value
     row.indexer_id, row.indexer_name = info.id, info.name
@@ -280,28 +278,36 @@ def test_pair(tracker_host: str, body: PairIn, request: Request, p: Auth, db: Db
     if target is None:
         raise conflict("there is no working torrent of this tracker with a title to look for")
     cfg = listings.config(_row(db))
+    counts = listings.result_counts(db).get(info.id, {})
     db.commit()
     work = listings.Work(
-        due={info.id: [target]},
-        controls={info.id: [target]},
-        hosts={target.key: host},
+        due={host: [target]},
+        controls={host: [target]},
+        indexer={host: info.id},
         left={info.id: left},
-        highest={info.id: None},
+        counts={info.id: counts},
         names={info.id: info.name},
     )
-    client = _client(_integrations(request), cfg)
+    if not runs.searching.acquire(blocking=False):
+        raise conflict("another test is going on")
     try:
-        out = listings.ask(client, runs.engine, work, now, control_only=True)
+        if runs.running_run_id is not None:  # nothing is searched between reading the sources and acting
+            raise conflict("a scan is running; try again when it is finished")
+        client = _client(_integrations(request), cfg)
+        try:
+            out = listings.ask(client, runs.engine, work, now, step_s=60.0, control_only=True)
+        finally:
+            client.close()
     finally:
-        client.close()
-    good = out.good_controls.get(info.id)
+        runs.searching.release()
+    good = out.good_controls.get(host)
     if good is not None:
         _save(db, host, info, PairState.CONFIRMED if not good[1] else PairState.PROVEN)
         db.flush()
     listings.store(db, work, out, None, now)
     db.commit()
     if good is None:
-        why = out.error or out.problems.get(info.id)
+        why = out.error or out.problems.get(host)
         last = out.rows[-1] if out.rows else None
         if why is None and last is not None:
             why = listings.message(listings._check(last))

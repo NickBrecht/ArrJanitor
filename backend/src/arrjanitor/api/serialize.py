@@ -10,6 +10,7 @@ from sqlalchemy.sql import Select
 
 from arrjanitor.contracts.engine import UnmetRule, UnmetUnit
 from arrjanitor.contracts.models import CandidateKind, Mode, ReasonCode
+from arrjanitor.contracts.prowlarr import ListingVerdict
 from arrjanitor.db import models
 from arrjanitor.services import advance, client_lists, daily, force, listings, summary
 from arrjanitor.services.bootstrap import get_settings
@@ -306,7 +307,11 @@ def _listing_out(r: models.Candidate, rows: list[models.ListingSearch] | None, n
         )
         for x in reversed(checks[-10:])
     ]
-    held = any(x.get("code") == ReasonCode.UNREGISTERED_STILL_LISTED.value for x in r.reasons or ())
+    # the latest real answer, also before the next run has drawn its conclusion from it
+    real = [
+        x for x in checks if x.result.verdict is not ListingVerdict.NO_ANSWER and x.checked_at > now - listings.VALID
+    ]
+    held = bool(real) and real[-1].result.verdict is ListingVerdict.LISTED
     return ListingOut(checks=out, contradicts=held, next_check_at=max(now, listings.next_check(checks, start)))
 
 

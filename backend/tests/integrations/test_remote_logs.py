@@ -265,3 +265,61 @@ def test_send_test() -> None:
 def test_invalid_targets(kw: dict[str, Any], text: str) -> None:
     with pytest.raises(ProtocolError, match=text):
         make_log_sink(LogTargetConfig(**{"protocol": P.GELF_UDP, "host": "h", "port": 1, **kw}))
+
+
+def test_a_server_that_comes_and_goes_is_reported_once_in_ten_minutes(caplog: pytest.LogCaptureFixture) -> None:
+    class Flaky:
+        """Refuses every second time."""
+
+        n = 0
+
+        def send(self, e: LogEvent) -> None:
+            self.n += 1
+            if self.n % 2:
+                raise ConnectionResetError
+
+        def close(self) -> None: ...
+
+    now = [0.0]
+    caplog.set_level("INFO", logger="arrjanitor.integrations.logs.sink")
+    warnings = lambda: [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]  # noqa: E731
+    with sink(config(P.SYSLOG_TCP, 9), sender=Flaky(), clock=lambda: now[0]) as s:
+        for n in range(6):
+            s.submit(event(str(n)))
+            assert wait_until(lambda n=n: s.status().sent == n + 1)
+        assert len(warnings()) == 1, warnings()
+        assert sum("takes events again" in r.getMessage() for r in caplog.records) == 1
+        now[0] = 601
+        s.submit(event("later"))
+        assert wait_until(lambda: s.status().sent == 7)
+    assert len(warnings()) == 2 and "5 more interruptions" in warnings()[1]
+
+
+@pytest.mark.parametrize("protocol", [P.GELF_TCP, P.SYSLOG_TCP])
+def test_a_name_that_is_no_text_arrives_all_the_same(protocol: LogProtocol) -> None:
+    with (
+        TcpReceiver(framing="nul" if protocol is P.GELF_TCP else "octet") as got,
+        sink(config(protocol, got.port)) as s,
+    ):
+        s.submit(event("one", torrent_name="Odd\udce9Name"))
+        s.submit(event("two"))
+        assert wait_until(lambda: s.status().sent == 2)
+
+
+def test_an_event_that_cannot_be_encoded_is_dropped_and_blocks_nothing() -> None:
+    class Picky:
+        got: list[str] = []
+
+        def send(self, e: LogEvent) -> None:
+            if e.message == "bad":
+                raise UnicodeEncodeError("utf-8", "x", 0, 1, "no")
+            self.got.append(e.message)
+
+        def close(self) -> None: ...
+
+    with sink(config(P.GELF_UDP, 9), sender=Picky()) as s:
+        for m in ("a", "bad", "b"):
+            s.submit(event(m))
+        assert wait_until(lambda: s.status().sent == 2)
+        assert Picky.got == ["a", "b"] and s.status().dropped == 1 and s.status().queued == 0
+        assert s.status().last_error is None, "the network is fine"

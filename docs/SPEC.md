@@ -893,8 +893,16 @@ that vanished from Prowlarr or is a Usenet one gives `NO_INDEXER`. Hosts are nev
 name.
 
 **P3 What is searched, and when.** In `scheduled`, `manual` and `daily_check` runs that evaluate (no failed source, no
-dry run), after the first evaluation and before "before acting" (section 7), with no database transaction open. The step
-takes at most 120 s; what it does not reach waits for the next run. A torrent is *due* when
+dry run), **as the very last step, after every removal and after everything else of the run is stored**, with no
+database transaction open. The results count from the next run on. Reason: a removal rests on what the arrs and Plex
+said a moment before; two minutes of searching in between would let Radarr import the old release again unnoticed. So no
+search of any kind runs between reading the sources and acting: `apply` and `force` runs never search and use the latest
+stored result, a run waits for a pair test that started before it, and a pair test is refused (409) while a run is going
+on. Permanent test: `tests/api/test_order.py`.
+
+The step takes at most 120 s: each search gets the remaining time as its timeout, none starts with less than 5 s left,
+and one that is cut off by this limit counts for the day but says nothing. What is not reached waits for the next run.
+If the app stops during the step, the run is complete all the same. A torrent is *due* when
 - it is unregistered on all its trackers, its host is healthy (a share or burst hold of U5 does not matter: "still
   listed" tells an outage from a deletion), its streak is not paused, has the required scans, and is at most 24 h away
   from the required time (so that two checks a day apart fit into it);
@@ -906,14 +914,20 @@ Never-checked ones first, then the longest ago. Per indexer at most `searches_pe
 h, control searches and the owner's tests included; what exceeds it stays due and is not recorded. A torrent that is not
 due is never searched, so nothing is sent for healthy torrents except the control.
 
-*Control.* The first search on an indexer in a run is for a living torrent of the same tracker (complete, tracker
-answers OK): the one the last good control found if it still qualifies, else another one, at most two tries. If none is
-found the same way, the torrents due there get `CONTROL_FAILED` without a search. Without any living torrent:
-`NO_CONTROL`.
+*Control.* The first search for a tracker host in a run is for a living torrent of the same tracker. Each host has its
+own, also when two hosts are paired with one indexer: one of them may be paired by mistake, and the other one's torrents
+would prove nothing about it. It is a torrent of the tracker (complete, tracker answers OK): the one the last good
+control found if it still qualifies, else another one, at most two tries. If none is found the same way, the torrents of
+that host get `CONTROL_FAILED` without a search. Without any living torrent: `NO_CONTROL`. For films the control has to
+show that the year in the query is understood; before `on` the control must be a film when the torrent is one, and match
+by year.
 
 *Query.* `engine.search_target`: title and season for episodes and packs, title and year for movies, read from the
-release title under which an arr grabbed it, else from the name in the client. No title: `NO_TITLE`. Only the title goes
-out, to an indexer the owner already uses for exactly that tracker. A .torrent file is never downloaded.
+release title under which an arr grabbed it, else from the name in the client. No title: `NO_TITLE`. The season is asked
+first and the episode only for a cut-off answer: measured on three trackers with hashes, "title S01", "title S01E02" and
+the title alone each found 9 of 9 healthy episodes, but 5 of the 9 answers to the title alone were cut off. (The 17 of
+24 of P1 were titles alone.) Films by title and year are not measured yet. Only the title goes out, to an indexer the
+owner already uses for exactly that tracker. A .torrent file is never downloaded.
 
 **P4 Verdict** (`engine.judge_search`), first match:
 1. the answer's status is not OK -> `NO_ANSWER` with `LIMIT`, `INDEXER_DOWN` or `FAILED`;
@@ -928,27 +942,30 @@ out, to an indexer the owner already uses for exactly that tracker. A .torrent f
 7. else `ABSENT`.
 
 *Cut off* (`contracts.prowlarr.looks_cut_off`): as many results as asked for or more (one tracker gave 194 for 100), a
-round page size (25, 50, 75), or exactly as many as the most this indexer ever gave (`indexer_pair.most_results`; from
-10 on, because small numbers repeat by chance). A cut-off answer that does not contain the torrent is asked **once**
-more with `SearchTarget.narrow_query` (the episode, or a year or resolution added), which counts for the limit; if that
-looks cut off, too, or there is no narrower query, the verdict stays `CUT_OFF`. This applies to the control as well.
+round page size (25, 50, 75), or exactly as many as the most this indexer gave for any **other** query in the last 30
+days (from 10 on, because small numbers repeat by chance; the same query is left out, because it gives the same number
+again the next day). Page sizes seen for very common words: 100, 100, 50, 50, 100 on five trackers; the sixth returned
+about 2,000 without a visible cut, which counts as cut off. A common word can also return nothing (`EMPTY`). A cut-off
+answer that does not contain the torrent is asked **once** more with `SearchTarget.narrow_query` (the episode, or a year
+or resolution added), which counts for the limit; if that looks cut off, too, or there is no narrower query, the verdict
+stays `CUT_OFF`. This applies to the control as well.
 
 **P5 Effect** (`UnregisteredInput.listings`). The latest real answer (not `NO_ANSWER`) of the current streak counts for
 7 days:
-- `LISTED`: the unregistered decision **waits** with `UNREGISTERED_STILL_LISTED`. An approval, ordinary or in advance,
-  is withdrawn with cause `still_listed`. The superseded path (U9) is not affected. The owner can skip, exclude or force
-  it (6.8: it is in `unmet`, and `hit_and_run` counts as for an unproven message). It ends with a later answer or after
-  7 days;
+- `LISTED`: from the next run on the unregistered decision **waits** with `UNREGISTERED_STILL_LISTED`. An approval,
+  ordinary or in advance, is withdrawn with cause `still_listed`. The superseded path (U9) is not affected. The owner
+  can skip, exclude or force it (6.8: it is in `unmet`, and `hit_and_run` counts as for an unproven message). It ends
+  with a later answer or after 7 days;
 - `MAYBE_LISTED`, `ABSENT`: status and action stay as in 5.7; the reasons `LISTING_MAYBE` / `LISTING_ABSENT` tell the
   owner;
 - no real answer: as in 5.7, with `LISTING_NO_ANSWER` and why, if a check was tried.
 
 A new streak (U4) starts without evidence. With Prowlarr removed or switched off `listings` is empty.
 
-**P6 Kept.** `listing_search` holds one row per check with the number of searches sent for it (2 when narrowed), and per
-check that ended without one (`NO_CONTROL`, `CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do not count for the
-limit), for 30 days. Audit: `listing_contradiction` when a torrent becomes `LISTED` and when that ends. Single checks
-are log events (11.1), not audit entries.
+**P6 Kept.** `listing_search` holds one row per check with the searches sent for it and how many results each gave (2
+when narrowed), and per check that ended without one (`NO_CONTROL`, `CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do
+not count for the limit), for 30 days. Audit: `listing_contradiction` when a torrent becomes `LISTED` and when that
+ends. Single checks are log events (11.1), not audit entries.
 
 **Simulation** (`tests/engine/test_site_simulation.py`; 270 outages, two scans a day, of which 17 let 29 living torrents
 through the rules of 5.7; "would be removed" by 5.10, mean of 100 worlds):
@@ -961,6 +978,7 @@ through the rules of 5.7; "would be removed" by 5.10, mean of 100 worlds):
 | false `ABSENT` at 1 in 24 / 1 in 12, drawn anew for every check | 0.13 / 0.33 | 2.7 / 5.0 outages |
 | the same, always for the same titles | 1.15 / 2.23 | 1.2 / 2.3 outages |
 | as measured (1 empty, 5 cut off, 1 false of 24), same titles | 0.79 | 7.8 outages |
+| the same, and the narrower query gives complete answers | 1.08 | 2.3 outages |
 
 When a title is always missed, the second check adds nothing. Before `on` is built it needs a second, different query as
 independent evidence, and the record of A2 must show what the real rate is. A site that loses its database together with
@@ -993,10 +1011,16 @@ an error that means nothing changes no outcome. Rows survive the torrent, the ca
 180 days after the last change.
 
 **A3 On (specified, not built in rc.1).** Only in automatic mode, only in the daily check (6.7 V3), which then also
-starts when something is ready. The second `ABSENT` must come from the removing run itself, so Prowlarr down means no
-automatic removal. Always `remove_keep_data`. At most 5 per tracker host in any 24 h, within `max_actions_per_run`; the
-rest the next day. A skipped, excluded or never-approved torrent of another kind is not touched by it. A tracker that
-gives no answer (timeouts, silence) never leads here: 5.7 counts only an explicit message.
+starts when something is ready. The second `ABSENT` must be at most 26 h old, so Prowlarr down for a day means no
+automatic removal. It cannot come from the removing run itself, because nothing is searched before a removal (5.9 P3).
+
+*Conditions before `on` is built:* (1) the second confirmation is a **different kind of search** than the first (season,
+then the episode or the title): Engine's simulation shows that repeating an identical search adds nothing for titles the
+site's search never shows, about 1 in 24. (2) The control of a film matches by year. (3) The record of A2 shows no
+torrent that works again over several weeks. (4) Films by title and year are measured. Always `remove_keep_data`. At
+most 5 per tracker host in any 24 h, within `max_actions_per_run`; the rest the next day. A skipped, excluded or
+never-approved torrent of another kind is not touched by it. A tracker that gives no answer (timeouts, silence) never
+leads here: 5.7 counts only an explicit message.
 
 ## 6. Safety rules, planning, modes, actions (Engine: `evaluate`, `plan`, `execute`)
 
@@ -1415,9 +1439,9 @@ final commit and the release of the run slot happen together, so a run that read
    torrents and their known sharers are refetched, tracker states of planned unregistered torrents are read again, and
    `detect`, `evaluate` and `plan` run on the result. Only that plan is executed. A cross-seed added while the scan ran
    is therefore seen. Arr history, arr queues and Plex are not read again. Remaining gap: a torrent added after the last
-   list and before the removal.
-   *Prowlarr (2.1, 5.9 P3):* asked after the first evaluation, before this. Its answers go into the snapshot and the
-   decisions are made again. It is never asked in the second pass.
+   list and before the removal. *Prowlarr (2.1, 5.9 P3)* is asked after step 5, when everything is stored. Nothing that
+   takes longer may be added between step 2 and the removals. *For a later version:* read the arr queues and the
+   affected items again directly before a removal with data. That would also close the remaining gap of a few seconds.
 4. If any `SourceFailure` (arr instance or client): status `partial`, **no real actions**, and the candidate
    lifecycle is **frozen** (decided 2026-12-27): no new candidates, no status changes, no revoked
    approvals, no `not_superseded`/`gone` flips, reasons untouched. Only `run.stats`/`failures`, source
@@ -1751,8 +1775,10 @@ read, Prowlarr checks).
   comma-separated text.
 - **It cannot hurt a run.** `submit` puts the event into a bounded queue (10,000, the oldest is dropped) and returns.
   One thread sends, reconnects with growing pauses (1 s to 60 s) and counts what it dropped. A dead target is one local
-  warning when it starts and one info line when it ends, never one per event, and `DashboardOut.log_error`. At shutdown
-  it gets 2 s.
+  warning when it starts and one info line when it ends, never one per event, and `DashboardOut.log_error`. A server
+  that comes and goes gives one warning and then at most one summary in ten minutes. An event that cannot be encoded is
+  dropped and counted; it never blocks the ones behind it. Dropped events give the local event `log_dropped`, at most
+  every ten minutes. At shutdown it gets 2 s.
 - The address follows 8.4 (no metadata or link-local addresses). The test sends one `log_test` event and says for UDP
   that only the other side can tell whether it arrived.
 

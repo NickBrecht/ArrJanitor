@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,6 +32,7 @@ from arrjanitor.db import models
 LOGGER = "arrjanitor.events"
 _log = logging.getLogger(LOGGER)
 _QUEUE = "log_events"
+DROPPED_AGAIN_S = 600.0
 _STDLIB = {
     LogLevel.DEBUG: logging.DEBUG,
     LogLevel.INFO: logging.INFO,
@@ -64,12 +66,27 @@ class Dispatcher:
         self._lock = threading.Lock()
         self.sink: LogSink | None = None
         self.config: LogTargetConfig | None = None
+        self._reported = 0  # dropped events already told
+        self._reported_at: float | None = None
 
     def use(self, sink: LogSink | None, config: LogTargetConfig | None) -> None:
         with self._lock:
             old, self.sink, self.config = self.sink, sink, config
+            self._reported, self._reported_at = 0, None
         if old is not None:
             old.close()
+
+    def note_dropped(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """``log_dropped``, in the local log only and at most every ten minutes. Called by the scheduler loop."""
+        with self._lock:
+            sink = self.sink
+            dropped = sink.status().dropped if sink is not None else 0
+            n, now = dropped - self._reported, clock()
+            if n <= 0 or (self._reported_at is not None and now - self._reported_at < DROPPED_AGAIN_S):
+                return
+            self._reported, self._reported_at = dropped, now
+        text = f"{n} log event(s) could not be sent and were dropped; Activity is complete"
+        emit(EventName.LOG_DROPPED, LogLevel.WARNING, text, local=True, count=n)
 
     def send(self, e: LogEvent) -> None:
         with self._lock:
@@ -114,8 +131,9 @@ def _clean(fields: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in fields.items() if v is not None and v != [] and v != {}}
 
 
-def emit(name: EventName, level: LogLevel, message: str, **fields: Any) -> None:
-    """``message`` holds no names (SPEC 11.1); what does goes into the private fields."""
+def emit(name: EventName, level: LogLevel, message: str, *, local: bool = False, **fields: Any) -> None:
+    """``local``: not for the remote target. ``message`` holds no names (SPEC 11.1); what does
+    goes into the private fields."""
     e = LogEvent(datetime.now(UTC), level, name, message, _clean(fields))
     _log.log(
         _STDLIB[level],
@@ -123,7 +141,8 @@ def emit(name: EventName, level: LogLevel, message: str, **fields: Any) -> None:
         e.fields.get("detail") or message,
         extra={"fields": {"event": name.value, **e.fields}},
     )
-    remote.send(e)
+    if not local:
+        remote.send(e)
 
 
 # --------------------------------------------------------------------------------------- from the Activity log

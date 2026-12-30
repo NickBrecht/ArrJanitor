@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from arrjanitor.contracts.errors import ProtocolError
@@ -16,6 +17,7 @@ from .senders import Sender, UdpSender, explain, invalid, make_sender
 QUEUE_SIZE = 10_000
 PAUSE_FIRST_S = 1.0
 PAUSE_MAX_S = 60.0
+TELL_AGAIN_S = 600.0  # at most one more warning in this time while a server comes and goes
 UDP_ANSWER_S = 1.0  # how long a test waits for "nothing listens here"
 
 log = logging.getLogger(__name__)  # local lines only: services.events never sends lines of this package
@@ -32,6 +34,7 @@ class RemoteLogSink:
         sender: Sender | None = None,
         pause_first_s: float = PAUSE_FIRST_S,
         pause_max_s: float = PAUSE_MAX_S,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         problem = invalid(config)
         if problem:
@@ -42,11 +45,15 @@ class RemoteLogSink:
         self._size = max(1, queue_size)
         self._cond = threading.Condition()
         self._first, self._max = pause_first_s, pause_max_s
+        self._clock = clock
         self._stop = False
         self._deadline = 0.0
         self._sent = self._dropped = 0
         self._failing = False
         self._lost_before = 0  # dropped when the current failure began
+        self._told_at: float | None = None  # when a warning was last written
+        self._told = False  # the current failure was reported
+        self._untold = 0  # interruptions since that warning
         self._last_sent: datetime | None = None
         self._error: str | None = None
         self._error_at: datetime | None = None
@@ -105,6 +112,9 @@ class RemoteLogSink:
             try:
                 self._sender.send(event)
             except Exception as exc:  # noqa: BLE001 - whatever it is, the app keeps running
+                if not isinstance(exc, OSError):  # the event is at fault, not the network: it would never get through
+                    self._unsendable(event, exc)
+                    continue
                 self._failed(exc)
                 with self._cond:
                     if self._stop:
@@ -116,6 +126,13 @@ class RemoteLogSink:
             self._worked(event)
         self._sender.close()
 
+    def _unsendable(self, event: LogEvent, exc: Exception) -> None:
+        with self._cond:
+            if self._queue and self._queue[0] is event:
+                self._queue.popleft()
+            self._dropped += 1
+        log.debug("a log event (%s) could not be encoded: %s", event.event, type(exc).__name__)
+
     def _worked(self, event: LogEvent) -> None:
         with self._cond:
             if self._queue and self._queue[0] is event:  # else it was pushed out while being sent
@@ -124,7 +141,7 @@ class RemoteLogSink:
             self._last_sent = datetime.now(UTC)
             recovered, self._failing, self._error = self._failing, False, None
             lost = self._dropped - self._lost_before
-        if recovered:
+        if recovered and self._told:
             log.info("log server %s:%d takes events again, %d were lost", self.config.host, self.config.port, lost)
 
     def _failed(self, exc: Exception) -> None:
@@ -134,5 +151,13 @@ class RemoteLogSink:
             if new:
                 self._failing, self._lost_before = True, self._dropped
             self._error, self._error_at = text, datetime.now(UTC)
-        if new:
-            log.warning("log events do not arrive: %s", text)
+        if not new:
+            return
+        now = self._clock()
+        self._told = self._told_at is None or now - self._told_at >= TELL_AGAIN_S
+        if not self._told:
+            self._untold += 1
+            return
+        more = f" ({self._untold} more interruptions since the last message)" if self._untold else ""
+        self._told_at, self._untold = now, 0
+        log.warning("log events do not arrive: %s%s", text, more)

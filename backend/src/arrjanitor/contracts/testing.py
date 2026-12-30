@@ -251,7 +251,9 @@ class FakeProwlarrClient:
             raise self.fail_with
         return sorted(self._indexers, key=lambda x: x.id)
 
-    def search(self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT) -> SearchAnswer:
+    def search(
+        self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT, timeout_s: float | None = None
+    ) -> SearchAnswer:
         self.searches.append((indexer_id, query))
         if self.fail_with is not None:
             return SearchAnswer(SearchStatus.FAILED, error=str(self.fail_with))

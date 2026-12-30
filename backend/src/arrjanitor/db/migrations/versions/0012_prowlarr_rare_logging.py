@@ -43,7 +43,6 @@ def upgrade() -> None:
         sa.Column("control_client_id", sa.Integer(), nullable=True),
         sa.Column("control_hash", sa.String(length=64), nullable=True),
         sa.Column("problem", sa.Text(), nullable=True),
-        sa.Column("most_results", sa.Integer(), nullable=True),
         sa.Column("last_checked_at", UTCDateTime(), nullable=True),
         sa.Column("updated_at", UTCDateTime(), nullable=False),
         sa.PrimaryKeyConstraint("tracker_host"),
@@ -64,6 +63,7 @@ def upgrade() -> None:
         sa.Column("results", sa.Integer(), nullable=False),
         sa.Column("same_title", sa.Integer(), nullable=False),
         sa.Column("by_hash", sa.Boolean(), nullable=False),
+        sa.Column("answers", sa.JSON(), nullable=False),
         sa.ForeignKeyConstraint(["run_id"], ["run.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )

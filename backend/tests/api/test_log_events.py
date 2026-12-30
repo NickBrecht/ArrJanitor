@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from pathlib import Path
 
 import pytest
 
@@ -131,6 +133,78 @@ def test_a_target_that_cannot_start_is_reported(rh: Harness, monkeypatch: pytest
     r = rh.patch("/api/v1/logging", TARGET)
     assert r.status_code == 200 and r.json()["status"]["last_error"]
     assert rh.client.get("/api/v1/dashboard").json()["log_error"]
+
+
+def test_sources_read_and_failed(rh: Harness) -> None:  # noqa: F811
+    from arrjanitor.contracts.errors import ServiceUnreachableError
+
+    m = movies(rh)
+    sink = on(rh, min_level="debug")
+    rh.scan()
+    read = [e for e in sink.events if e.event is EventName.SOURCE_READ]
+    assert [(e.fields["source_kind"], e.fields["source_name"], e.level) for e in read] == [
+        ("arr", "tv", LogLevel.DEBUG),
+        ("client", "deluge", LogLevel.DEBUG),
+    ]
+    assert read[1].fields["count"] == 2 and read[1].fields["duration_ms"] >= 0
+    rh.world.arr_fail[m.iid] = ServiceUnreachableError("cannot connect to http://10.1.2.3:8989")
+    rh.scan()
+    (e,) = [e for e in sink.events if e.event is EventName.SOURCE_FAILED]
+    assert e.level is LogLevel.WARNING and e.fields["source_name"] == "tv" and "10.1.2.3" not in str(e)
+
+
+def test_dropped_events_are_told_locally_and_rarely(rh: Harness, caplog: pytest.LogCaptureFixture) -> None:  # noqa: F811
+    from arrjanitor.contracts.events import LogSinkStatus
+
+    sink, lost, now = on(rh), [0], [0.0]
+    sink.status = lambda: LogSinkStatus(0, 0, lost[0], None, None, None)
+    caplog.set_level(logging.INFO, logger=events.LOGGER)
+
+    def told() -> list[str]:
+        events.remote.note_dropped(lambda: now[0])
+        return [r.fields["event"] for r in caplog.records if getattr(r, "fields", {}).get("event") == "log_dropped"]
+
+    assert told() == []
+    lost[0] = 3
+    assert len(told()) == 1
+    lost[0] = 9
+    now[0] = 60
+    assert len(told()) == 1
+    now[0] = 601
+    assert len(told()) == 2 and "6 log event(s)" in caplog.records[-1].getMessage()
+    assert not [e for e in sink.events if e.event is EventName.LOG_DROPPED]
+
+
+ROOT = Path(__file__).parents[3]
+
+
+def test_every_event_in_the_catalogue_is_emitted_and_documented_names_exist() -> None:
+    """A name that nothing sends is an alert that never fires."""
+    src = ROOT / "backend" / "src" / "arrjanitor"
+    code = "\n".join(p.read_text() for d in ("services", "api/routes", ".") for p in sorted((src / d).glob("*.py")))
+    sent = {e for e in EventName if re.search(rf"EventName\.{e.name}\b", code)}
+    sent |= {e for e in EventName if re.search(rf"(event=|note\(){chr(34)}{e.value}{chr(34)}", code)}
+    assert set(EventName) - sent == set()
+    page = (ROOT / "docs" / "user" / "logging.md").read_text()
+    row = next(x for x in page.splitlines() if x.startswith("| `event` |"))
+    named = set(re.findall(r"`(\w+)`", row)) - {"event"} | set(re.findall(r"event\s*=\s*(\w+)", page))
+    assert named and named <= {e.value for e in EventName}
+    fields = {
+        f
+        for x in page.splitlines()
+        if re.match(r"\| `\w+`.* \|", x)
+        for f in re.findall(r"`([a-z_]+)`", x.split("|")[1])
+    }
+    assert fields - {"event"} <= PUBLIC_FIELDS | PRIVATE_FIELDS
+
+
+def test_json_lines_carry_app_and_version() -> None:
+    from arrjanitor import DISPLAY_VERSION
+    from arrjanitor.logging_setup import JsonFormatter
+
+    record = logging.LogRecord("x", logging.INFO, "f", 1, "hello", (), None)
+    out = json.loads(JsonFormatter().format(record))
+    assert (out["app"], out["app_version"], out["message"]) == ("arrjanitor", DISPLAY_VERSION, "hello")
 
 
 def test_unknown_fields_are_a_bug() -> None:

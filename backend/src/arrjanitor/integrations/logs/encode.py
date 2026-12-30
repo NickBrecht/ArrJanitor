@@ -134,11 +134,11 @@ def syslog(e: LogEvent, source: str, *, limit: int) -> bytes:
     stamp = e.ts.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     head = f"<{FACILITY * 8 + SEVERITY[e.level]}>1 {stamp} {_ascii(source, 255)} {APP} - {_ascii(e.event.value, 32)} "
     params = {k: f' {_ascii(k, 32)}="{_sd_value(v)}"' for k, v in flat_fields(e).items()}
-    while params and len(head) + len("".join(params.values()).encode()) > limit * 3 // 4:
+    while params and len(head) + len("".join(params.values()).encode("utf-8", "replace")) > limit * 3 // 4:
         del params[max(params, key=lambda k: len(params[k]))]
     sd = f"[{_SD_ID}{''.join(params.values())}]" if params else "-"
     text = "".join(c if c.isprintable() else " " for c in " ".join(e.message.split()))
-    room = limit - len(f"{head}{sd} ".encode())
+    room = limit - len(f"{head}{sd} ".encode("utf-8", "replace"))
     return f"{head}{sd} {_cut(text, room)}".encode("utf-8", "replace")
 
 

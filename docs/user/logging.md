@@ -11,7 +11,7 @@ MB).
 | Variable | Default | Meaning |
 |---|---|---|
 | `ARRJANITOR_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
-| `ARRJANITOR_LOG_FORMAT` | `text` | `json` writes one JSON object per line to the container output, for tools that collect it there |
+| `ARRJANITOR_LOG_FORMAT` | `text` | `json` writes one JSON object per line to the container output, for tools that collect it there. Every line has `app`, `app_version`, `time`, `level`, `message`; the values of an event are in `fields` |
 
 ## Sending events to a log server
 
@@ -29,7 +29,7 @@ Example for Graylog: create an input of type *GELF UDP* (System > Inputs), use i
 the test and search for the code.
 
 **It cannot slow down or stop a scan.** Events wait in a list of 10,000; if the server does not answer, the oldest are
-dropped and counted, and the dashboard says so. Activity stays complete.
+dropped and counted, and the dashboard and the local log say so (`log_dropped`). Activity stays complete.
 
 ### What is sent
 

@@ -44,13 +44,15 @@ class Site:
         fake.search = self.search  # type: ignore[method-assign]
         self.fake = m.h.world.prowlarr = fake
         self.queries: list[str] = []
+        self.timeouts: list[float | None] = []
 
     @staticmethod
     def indexer(**kw) -> IndexerInfo:  # noqa: ANN003
         base = dict(id=IDX, name="Site A", enabled=True, torrents=True, hosts=("example.org",), healthy=True)
         return IndexerInfo(**{**base, **kw})
 
-    def search(self, indexer_id: int, query: str, *, limit: int = 100) -> SearchAnswer:
+    def search(self, indexer_id: int, query: str, *, limit: int = 100, timeout_s: float | None = None) -> SearchAnswer:
+        self.timeouts.append(timeout_s)
         self.queries.append(query)
         if self.fake.fail_with is not None:
             return SearchAnswer(SearchStatus.FAILED, error="down")
@@ -105,7 +107,9 @@ def setup(h: Harness, **settings) -> tuple[Movies, Site, c.TorrentInfo]:  # noqa
 
 
 def after(m: Movies, hours: float) -> None:
+    """Two scans: Prowlarr is asked at the end of the first one, and the second one draws the conclusion."""
     m.now += timedelta(hours=hours)
+    m.h.scan()
     m.h.scan()
 
 
@@ -248,13 +252,66 @@ def test_time_limit_of_the_step(rh: Harness) -> None:  # noqa: F811
     from arrjanitor.services import listings
 
     m, site, dead = setup(rh)
-    ticks = iter(range(0, 100_000, 50))
-    work = listings.Work({IDX: []}, {IDX: []}, {}, {IDX: 10}, {IDX: None}, {IDX: "x"})
     t = m.runs.engine.search_target(dead, None)
-    work.due[IDX], work.controls[IDX] = [t] * 5, [t]
     site.listed.add(dead.hash)
-    out = listings.ask(site.fake, m.runs.engine, work, m.now, clock=lambda: next(ticks))
-    assert len(site.queries) < 4 and len(out.rows) == len(site.queries)
+    now = [0.0]
+    real = site.search
+
+    def slow(*args, **kw) -> SearchAnswer:  # noqa: ANN002, ANN003
+        answer = real(*args, **kw)
+        now[0] += min(50, kw["timeout_s"])
+        return answer if kw["timeout_s"] >= 50 else SearchAnswer(SearchStatus.FAILED, error="timed out")
+
+    site.fake.search = slow  # type: ignore[method-assign]
+    work = listings.Work({HOST: [t] * 5}, {HOST: [t]}, {HOST: IDX}, {IDX: 10}, {}, {IDX: "x"})
+    out = listings.ask(site.fake, m.runs.engine, work, m.now, clock=lambda: now[0])
+    assert site.timeouts == [120, 70, 20] and now[0] == 120
+    assert out.error is None, "our own limit is no fault of Prowlarr"
+    assert [(r.control, r.verdict) for r in out.rows] == [(True, "listed"), (False, "listed"), (True, "no_answer")]
+    assert sum(r.searches for r in out.rows) == 3, "all three count for the day"
+
+
+def test_the_same_answer_on_two_days_counts_twice(rh: Harness) -> None:  # noqa: F811
+    """The answer is the longest list of this indexer so far. Repeating it must not look like a full page."""
+    m, site, dead = setup(rh)
+    site.others = 13
+    after(m, 25)
+    assert m.cand(dead.hash)["listing"]["checks"][0]["verdict"] == "absent"
+    after(m, 24.5)
+    x = m.cand(dead.hash)
+    assert [k["verdict"] for k in x["listing"]["checks"]] == ["absent", "absent"] and x["auto_removal"]["ready"]
+
+
+def test_as_many_as_another_query_gave_looks_cut_off(rh: Harness) -> None:  # noqa: F811
+    m, site, dead = setup(rh)
+    other = tr(2, m.cid, HOST, UNREG, name="Stone.Bridge.1990.1080p.WEB-GRP")
+    put(rh, m.cid, other)
+    rh.scan()
+    for word in ("harbor", "stone"):
+        site.override[word] = ok(*(SearchResult(f"{word} X", 5, f"{0xD000 + n:040x}") for n in range(40)))
+    after(m, 26)
+    assert len(site.queries) == 4, "40 for one title, and 40 again for the next: asked once more"
+    assert site.queries[3].startswith(site.queries[2])
+
+
+def test_each_tracker_has_its_own_control(rh: Harness) -> None:  # noqa: F811
+    """Two trackers on one indexer, the second one by mistake: none of its torrents is on that site."""
+    m, site, dead = setup(rh)
+    host = "wrong.example.net"
+    alive = [tr(700 + n, m.cid, host, name=f"Far.Hill.{1950 + n}.1080p.WEB-GRP") for n in range(12)]
+    lost = tr(800, m.cid, host, UNREG, name="Stone.Bridge.1990.1080p.WEB-GRP")
+    put(rh, m.cid, *alive)
+    rh.scan()
+    put(rh, m.cid, lost)
+    rh.scan()
+    r = rh.client.put(f"/api/v1/prowlarr/pairs/{host}", json={"indexer_id": IDX}, headers=rh.csrf)
+    assert r.status_code == 200
+    after(m, 26)
+    assert m.cand(dead.hash)["listing"]["checks"][0]["verdict"] == "absent"
+    assert m.cand(lost.hash)["listing"]["checks"][0]["cause"] == "control_failed"
+    pairs = {p["tracker_host"]: p for p in rh.client.get("/api/v1/prowlarr/pairs").json()}
+    assert pairs[HOST]["problem"] is None and pairs[HOST]["state"] == "proven" and pairs[host]["problem"]
+    assert pairs[host]["state"] == "confirmed"
 
 
 def test_pairs_and_their_test(rh: Harness) -> None:  # noqa: F811
@@ -337,6 +394,19 @@ def test_other_outcomes(rh: Harness, how: str) -> None:  # noqa: F811
         after(m, 24 * 6 + 1)
     assert record(rh)["items"][0]["outcome"] == how
     assert record(rh)["totals"][how] == 1
+
+
+def test_an_approval_right_after_the_search_uses_its_result(rh: Harness) -> None:  # noqa: F811
+    """Found at the end of a scan that had offered the torrent before: the list offers it, the removal does not."""
+    m, site, dead = setup(rh, unregistered_min_hours=1)
+    site.listed.add(dead.hash)
+    m.now += timedelta(hours=25)
+    rh.scan()
+    x = m.cand(dead.hash)
+    assert x["status"] == "pending_approval" and x["listing"]["contradicts"] is True, "shown at once"
+    m.verb(dead.hash, "approve")
+    x = m.cand(dead.hash)
+    assert m.calls == [] and x["status"] == "waiting" and x["approval_revoked"]["cause"] == "still_listed"
 
 
 def test_switched_off_shows_nothing(rh: Harness) -> None:  # noqa: F811

@@ -9,7 +9,8 @@ everything works as described in [Unregistered torrents](unregistered.md).
 - **Found on the site:** tracker and site contradict each other. The torrent is held back, an approval you gave ends,
   and the candidate says so. You can still remove it by hand with *Remove now*.
 - **Not found:** supports what the tracker says. **It does not prove it.** In a test with 24 healthy torrents one was
-  missing from an answer that looked complete, and six more could not be judged.
+  missing from an answer that looked complete, and six more could not be judged. A search for a whole season is more
+  reliable, so ArrJanitor asks for that first.
 - **No usable answer:** nothing changes. Prowlarr that is down, slow or removed never stops a scan and never leads to a
   removal.
 - It only looks for torrents that their tracker reports as deleted, plus one working torrent per search round to check
@@ -21,7 +22,8 @@ everything works as described in [Unregistered torrents](unregistered.md).
 1. **Settings > Prowlarr:** address and API key (in Prowlarr: *Settings > General > Security*), then **Test**.
 2. **Which site belongs to which tracker:** the address your client talks to and the site's address often differ, so
    tell ArrJanitor once. It suggests a pair when both have the same domain; a suggestion is not used until you confirm
-   it. The test looks for one of your working torrents there. If it is found by its info hash, the pair is proven.
+   it. The test looks for one of your working torrents there (not while a scan is running). If it is found by its info
+   hash, the pair is proven.
 3. Leave trackers without a matching indexer empty. They are handled as without Prowlarr.
 
 ![Prowlarr settings](../img/prowlarr.png)
@@ -38,7 +40,8 @@ indexers may have limits of their own.
 | Not found | A complete answer with other releases of the same title, but not yours. |
 | No answer | The indexer did not answer, the list was cut off or the indexer is set to free leech only, nothing was shown for this title, or a working torrent was not found either. The reason is shown. |
 
-A torrent is looked up at the earliest one day before its [waiting
+ArrJanitor searches at the end of a scan, after everything it removes, so that a slow search never delays a removal.
+What it finds counts from the next scan on. A torrent is looked up at the earliest one day before its [waiting
 time](unregistered.md#when-a-torrent-counts-as-deleted) is over, then once a day, and about once a week when it is
 settled.
 

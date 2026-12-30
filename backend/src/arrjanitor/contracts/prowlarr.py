@@ -66,7 +66,7 @@ class SearchAnswer:
 
 def looks_cut_off(count: int, highest: int | None, limit: int = SEARCH_LIMIT) -> bool:
     """SPEC 5.9 P4: entries may be missing from an answer of ``count`` results. ``highest``: the most results this
-    indexer gave in any earlier search, None if there was none."""
+    indexer gave for any OTHER query, None if there was none. The same query gives the same number again."""
     if count >= limit or count in PAGE_SIZES:
         return True
     return highest is not None and count >= MIN_HIGHEST and count == highest
@@ -84,10 +84,13 @@ class ProwlarrClient(Protocol):
         """Every indexer, sorted by id."""
         ...
 
-    def search(self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT) -> SearchAnswer:
+    def search(
+        self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT, timeout_s: float | None = None
+    ) -> SearchAnswer:
         """One text search on one indexer. OK only when it is certain that the indexer was asked and answered: Prowlarr
         can hide the error of an indexer behind an empty answer, so the adapter also looks at Prowlarr's own record of
-        that query (successful, number of results). If that record is missing or disagrees: INDEXER_DOWN."""
+        that query (successful, number of results). If that record is missing or disagrees: INDEXER_DOWN.
+        ``timeout_s``: for each request of this search, never more than the configured one."""
         ...
 
     def close(self) -> None: ...

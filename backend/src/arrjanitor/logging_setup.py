@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import DISPLAY_VERSION
+
 MASK = "********"
 _NAME = (
     r"(?:api[_-]?key|apikey|x-api-key|x-plex-token|(?:set-)?cookie|sid|_session_id|authorization|proxy-authorization|"
@@ -98,8 +100,8 @@ def message_parts(record: logging.LogRecord, *, show_no_redact: bool = False) ->
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per line, for people who collect container logs themselves: ``time`` (RFC 3339, UTC), ``level``,
-    ``logger``, ``message``, ``exception`` and the structured ``fields`` of the record, if any."""
+    """One JSON object per line, for people who collect container logs themselves: ``time`` (RFC 3339, UTC), ``app``,
+    ``app_version``, ``level``, ``logger``, ``message``, ``exception`` and the structured ``fields``, if any."""
 
     def __init__(self, *, show_no_redact: bool = False) -> None:
         super().__init__()
@@ -111,6 +113,8 @@ class JsonFormatter(logging.Formatter):
             "time": datetime.fromtimestamp(record.created, UTC)
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z"),
+            "app": "arrjanitor",
+            "app_version": DISPLAY_VERSION,
             "level": record.levelname.lower(),
             "logger": record.name,
             "message": message,

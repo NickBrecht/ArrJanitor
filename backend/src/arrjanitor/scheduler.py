@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .api.schemas import RunTrigger
 from .db import models
-from .services import daily
+from .services import daily, events
 from .services.bootstrap import get_settings
 from .services.runner import RunInProgressError, RunManager
 
@@ -62,6 +62,7 @@ def daily_tick(manager: RunManager, app_started_at: datetime) -> None:
 async def scheduler_loop(manager: RunManager, app_started_at: datetime, poll_s: float = 15.0) -> None:
     while True:
         try:
+            events.remote.note_dropped()
             daily_tick(manager, app_started_at)
             with manager.factory() as db:
                 due = compute_next_run(db, app_started_at)

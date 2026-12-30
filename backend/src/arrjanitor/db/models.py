@@ -448,7 +448,6 @@ class IndexerPair(Base):
     control_client_id: Mapped[int | None] = mapped_column(Integer)  # the torrent that the last good control found
     control_hash: Mapped[str | None] = mapped_column(String(64))
     problem: Mapped[str | None] = mapped_column(Text)
-    most_results: Mapped[int | None] = mapped_column(Integer)  # of any search on this indexer (5.9 P4)
     last_checked_at: Mapped[datetime | None]
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
@@ -476,6 +475,7 @@ class ListingSearch(Base):
     results: Mapped[int] = mapped_column(Integer, default=0)
     same_title: Mapped[int] = mapped_column(Integer, default=0)
     by_hash: Mapped[bool] = mapped_column(default=False)
+    answers: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [[query, results]] per search sent (P4 "cut off")
 
 
 class WouldRemove(Base):

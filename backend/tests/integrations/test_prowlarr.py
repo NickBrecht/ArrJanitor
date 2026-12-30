@@ -232,3 +232,19 @@ def test_a_site_that_matches_whole_words_fails_the_control() -> None:
         target = engine.search_target(alive)
         assert target is not None
         assert engine.judge_search(target, client(m).search(1, target.query), True).verdict is V.NO_ANSWER
+
+
+def test_a_shorter_timeout_for_one_search() -> None:
+    w = world()
+    with start_mocks(w, kinds=("prowlarr",)) as m:
+        c = client(m, timeout_s=20.0)
+        seen = []
+        real = c._http.client.send
+        c._http.client.send = lambda r, **kw: (seen.append(r.extensions["timeout"]["read"]), real(r, **kw))[1]  # type: ignore[method-assign]
+        c.search(1, "Some Show", timeout_s=7.0)
+        assert set(seen) == {7.0}
+        seen.clear()
+        c.search(1, "Some Show", timeout_s=500.0)
+        assert set(seen) == {20.0}
+        c.indexers()
+        assert set(seen) == {20.0} and c._http.client.timeout.read == 20.0

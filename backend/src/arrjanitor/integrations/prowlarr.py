@@ -39,7 +39,7 @@ from arrjanitor.contracts.prowlarr import (
 
 from .common import parse_dt, to_int
 from .diagnose import explain
-from .http import BaseUrl, HttpSession, RetryPolicy, parse_base_url, tag
+from .http import BaseUrl, HttpSession, RetryPolicy, build_timeout, parse_base_url, tag
 
 log = logging.getLogger("arrjanitor.integrations.prowlarr")
 
@@ -191,15 +191,27 @@ class ProwlarrClient:
             )
         return sorted(out, key=lambda i: i.id)
 
-    def search(self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT) -> SearchAnswer:
+    def search(
+        self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT, timeout_s: float | None = None
+    ) -> SearchAnswer:
+        usual = self.config.timeout_s
+        self._http.client.timeout = build_timeout(usual if timeout_s is None else min(usual, timeout_s))
+        try:
+            return self._answer(indexer_id, query, limit)
+        finally:
+            self._http.client.timeout = build_timeout(usual)
+
+    def _answer(self, indexer_id: int, query: str, limit: int) -> SearchAnswer:
         query = " ".join(query.split())
         if not query:  # would list the newest releases
             return SearchAnswer(SearchStatus.FAILED, error="nothing to search for")
         try:
             if indexer_id not in self._known:
                 self.indexers()
-            before = max((to_int(r.get("id")) or 0 for r in self._history(indexer_id)), default=0)
+            # the pause comes first: many servers close a connection that was idle for 5 s, just when the search would
+            # be sent on it. /history may be repeated, the search may not
             self._pause(indexer_id)
+            before = max((to_int(r.get("id")) or 0 for r in self._history(indexer_id)), default=0)
             try:
                 answer = self._search(indexer_id, query, limit, before)
             finally:

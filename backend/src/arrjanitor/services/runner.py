@@ -692,6 +692,9 @@ class RunManager:
         self._thread: threading.Thread | None = None
         self._pending_apply = False
         self._mode_now = c.Mode.REPORT  # of the current run
+        # held during a search the owner starts (pair test). A run waits for it before it reads anything, so that no
+        # search ever falls between reading the sources and acting
+        self.searching = threading.Lock()
         self._pending_force: list[int] = []  # confirmed force requests that wait for the current run
 
     # ------------------------------------------------------------------------------------- control
@@ -702,6 +705,11 @@ class RunManager:
     def recover(self) -> None:
         """Mark runs left 'running' by a crash/restart as failed."""
         with self.factory() as db:
+            db.execute(  # stopped while Prowlarr was asked, after everything else was done and stored
+                update(models.Run)
+                .where(models.Run.status == RunStatus.RUNNING.value, models.Run.finished_at.is_not(None))
+                .values(status=RunStatus.SUCCEEDED.value)
+            )
             db.execute(
                 update(models.Run)
                 .where(models.Run.status == RunStatus.RUNNING.value)
@@ -852,13 +860,28 @@ class RunManager:
             row.last_error = msg
             failures.append(c.SourceFailure(kind, row.id, row.name, msg, code))
 
+        def read(kind: str, row: Any, count: int, began: float) -> None:
+            events.emit(
+                EventName.SOURCE_READ,
+                LogLevel.DEBUG,
+                f"{row.name}: read, {count} entries",
+                run_id=run_id,
+                source_kind=kind,
+                source_id=row.id,
+                source_name=row.name,
+                count=count,
+                duration_ms=round((time.monotonic() - began) * 1000),
+            )
+
         for row in db.scalars(select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))).all():
             client: ArrClient | None = None
+            began = time.monotonic()
             try:
                 integ.check_target(row.url)
                 client = self._make_arr(configs.arr_config(row), db)
                 arr_snaps.append(client.snapshot())
                 row.last_sync_at, row.last_error = self.clock(), None
+                read("arr", row, len(arr_snaps[-1].events), began)
             except Exception as exc:  # noqa: BLE001
                 fail("arr", row, exc)
             finally:
@@ -867,6 +890,7 @@ class RunManager:
             db.commit()  # nothing stays open while the next source is read: the owner can use the app
         for row in db.scalars(select(models.DownloadClient).where(models.DownloadClient.enabled.is_(True))).all():
             names[row.id] = row.name
+            began = time.monotonic()
             try:
                 integ.check_target(row.url)
                 adapter = integ.make_download_client(configs.client_config(row))
@@ -886,12 +910,14 @@ class RunManager:
                     c.ClientSnapshot(row.id, c.ClientKind(row.kind), row.name, self.clock(), tuple(torrents))
                 )
                 row.last_sync_at, row.last_error = self.clock(), None
+                read("client", row, len(torrents), began)
             except Exception as exc:  # noqa: BLE001
                 fail("client", row, exc)
             db.commit()
         media_snaps: list[c.MediaServerSnapshot] = []
         for row in db.scalars(select(models.MediaServer).where(models.MediaServer.enabled.is_(True))).all():
             ms: MediaServerClient | None = None
+            began = time.monotonic()
             try:
                 if MEDIA_SERVER_CHECK not in getattr(self.engine, "CAPABILITIES", frozenset()):
                     raise EngineCapabilityError(
@@ -910,6 +936,7 @@ class RunManager:
                     )
                 )
                 row.last_sync_at, row.last_error, row.last_file_count = self.clock(), None, len(files)
+                read("media_server", row, len(files), began)
             except Exception as exc:  # noqa: BLE001
                 fail("media_server", row, exc)
             finally:
@@ -1199,15 +1226,17 @@ class RunManager:
         snapshot: c.ScanSnapshot,
         decisions: list[CandidateDecision],
         observations: list[TrackerObservation],
-        skip: set[TorrentKey],
         now: datetime,
     ) -> listings.Outcome:
-        """SPEC 5.9 P1, P3: whatever happens here, the run goes on as without Prowlarr."""
+        """SPEC 5.9 P1, P3: after the removals. Whatever happens here, the run is done and stays as it is."""
         eng, work, out = self.engine, listings.Work(), listings.Outcome()
         try:
             sick = {h.host for h in eng.tracker_health(observations, snapshot) if h.healthy is not True}
             held = unregistered.on_hosts(snapshot, sick) if sick else set()
             # share and burst holds do not stop the search: "still listed" is what tells an outage from a deletion
+            sticky = [x.value for x in lifecycle.STICKY]
+            rows = select(models.Candidate.client_id, models.Candidate.hash).where(models.Candidate.status.in_(sticky))
+            skip = {(cid, h) for cid, h in db.execute(rows)}  # with what this run removed
             work = listings.prepare(db, eng, snapshot, decisions, observations, held, skip, now)
             if not work:
                 return out
@@ -1604,6 +1633,8 @@ class RunManager:
 
     def _run(self, run_id: int) -> None:
         eng = self.engine
+        with self.searching:  # a pair test that started before this run: at most a minute
+            pass
         with self.factory() as db:
             run = db.get(models.Run, run_id)
             assert run is not None
@@ -1692,7 +1723,6 @@ class RunManager:
                     and LISTING_CHECK in getattr(eng, "CAPABILITIES", frozenset())
                 )
                 checks: dict[TorrentKey, tuple[ListingCheck, ...]] = {}
-                asked = listings.Outcome()
 
                 def tracker_input(w: dict[TorrentKey, unregistered.Watch]) -> c.UnregisteredInput:
                     return unregistered.engine_input(w, marks, settings, choices, checks)
@@ -1799,14 +1829,6 @@ class RunManager:
                     return ok, assessed, decided, planned
 
                 ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
-                may_ask = use_prowlarr and run.trigger in _ASKS_PROWLARR and not run.dry_run and not snapshot.failures
-                if may_ask and snapshot.unregistered is not None:  # SPEC 5.9 P3
-                    sticky = {k for k, st in existing.items() if st in lifecycle.STICKY}
-                    asked = self._ask_prowlarr(db, run_id, snapshot, decisions, observations, sticky, now)
-                    if asked.rows:
-                        checks = listings.evidence(db, {k: w.since for k, w in watches.items() if w.since is not None})
-                        snapshot = dataclasses.replace(snapshot, unregistered=tracker_input(watches))
-                        ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                 results: list[ActionResult] = []
                 confirmed: dict[TorrentKey, bool | None] = {}
                 if plan.actions and not run.dry_run and not snapshot.failures:
@@ -1936,10 +1958,6 @@ class RunManager:
                     },
                     now,
                 )
-            done = [r for r in asked.rows if not r.control]
-            stats.listing_checks = sum(r.searches > 0 for r in done)
-            stats.listing_no_answer = sum(r.verdict == "no_answer" for r in done)
-            stats.prowlarr_error = asked.error
             if req is not None:
                 self._finish_force(db, run, req, results, objections, failures, stats)
             if is_daily:
@@ -1955,10 +1973,22 @@ class RunManager:
                 }
                 for f in failures
             ]
-            run.status = (RunStatus.PARTIAL if failures else RunStatus.SUCCEEDED).value
+            for f in failures:  # also those that failed right before a removal
+                events.emit(
+                    EventName.SOURCE_FAILED,
+                    LogLevel.WARNING,
+                    f"{f.name} could not be read, so nothing is removed in this run",
+                    run_id=run_id,
+                    source_kind=f.source_kind,
+                    source_id=f.source_id,
+                    source_name=f.name,
+                    cause=f.code,
+                    detail=f"{f.name}: {f.error}",
+                )
+            final = (RunStatus.PARTIAL if failures else RunStatus.SUCCEEDED).value
             run.finished_at = self.clock()
             msg = (
-                f"run {run_id} {run.status}: {stats.superseded} superseded, {stats.eligible} eligible, "
+                f"run {run_id} {final}: {stats.superseded} superseded, {stats.eligible} eligible, "
                 f"{stats.actions_ok} actions ok, {stats.actions_failed} failed"
             )
             if stats.actions_aborted:
@@ -1987,6 +2017,20 @@ class RunManager:
                 details={"stats": run.stats},
                 commit=False,
             )
+            may_ask = use_prowlarr and run.trigger in _ASKS_PROWLARR and not run.dry_run and not failures
+            if may_ask and snapshot.unregistered is not None:
+                # SPEC 5.9 P3: last of all. A search takes minutes; before the removals it would make what was read from
+                # the arrs and Plex that much older. What is found counts from the next run on.
+                db.commit()  # everything above is final, also if the app stops now (recover() knows by finished_at)
+                asked = self._ask_prowlarr(db, run_id, snapshot, decisions, observations, now)
+                done = [r for r in asked.rows if not r.control]
+                run.stats = {
+                    **run.stats,
+                    "listing_checks": sum(r.searches > 0 for r in done),
+                    "listing_no_answer": sum(r.verdict == "no_answer" for r in done),
+                    "prowlarr_error": asked.error,
+                }
+            run.status = final
             self._finish(db, run_id)
 
     def _finish(self, db: Session, run_id: int) -> None:
