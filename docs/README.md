@@ -11,6 +11,8 @@
 | [How the safety rules work](user/safety-rules.md) | The full reference: superseded detection, tracker rules, cross-seed protection, actions, the cap |
 | [Cross-seeds and cross-seed cleanup](user/cross-seeds.md) | What a cross-seed is, how its data is protected, the hardlinks setting, optional cleanup |
 | [Unregistered torrents](user/unregistered.md) | Torrents their tracker has deleted: how they are recognised, tracker messages, holds, a Deluge setting against false "unreachable" errors, what happens to the data |
+| [Prowlarr as a second opinion](user/prowlarr.md) | Checking on the tracker's own site whether a torrent is really gone; pairs, limits, "Show only" and its record |
+| [Logging](user/logging.md) | Log format, sending events to a log server (GELF, syslog), what is never sent |
 | [Plex check and path mappings](user/plex.md) | Why Plex keeps torrents, path mappings, in-place upgrades, emptying the trash |
 | [Supported versions and "Test failed" messages](user/support-matrix.md) | Versions per integration, what is verified against real services, every Test message |
 | [Upgrading](user/upgrading.md) | Backups, interrupted upgrades, exit code 4, `restore-backup`, going back to an older version |

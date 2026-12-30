@@ -46,11 +46,15 @@ files.
 - **Optional Plex check**, with path mappings. Torrents that Plex still uses are kept and listed.
 - **Actions per rule:** remove with data, remove and keep data, pause, or add a label/tag.
 - **Modes:** *Report only*, *Manual approval* and *Automatic*, plus dry runs in any mode.
+- **Prowlarr as a second opinion** (optional). When a tracker says a torrent is gone, ArrJanitor looks on the tracker's
+  own site as well, and holds the torrent back if it is still listed. Nothing is removed because of a search alone.
+- **Rare torrents** (off by default). ArrJanitor asks you before it removes a torrent that hardly anybody seeds.
 - **Approve in advance.** A candidate that still has to seed can be approved now; a daily check removes it when it is
   ready, if every rule and safety check passes then.
 - **Force a removal** of torrents you pick, before their seeding rules are met, after a preview with the real numbers.
 - **Scans** on a schedule or on demand. File lists are read in small batches.
-- **Audit log** of every decision and action.
+- **Audit log** of every decision and action, and structured log events for a log server (GELF, syslog, JSON), without
+  torrent names unless you want them.
 - **REST API** under `/api/v1`, using the same `X-Api-Key` header as the *arr apps. Interactive docs are at
   `/api/v1/docs`.
 - **Single container** with SQLite, a verified backup before every database migration, and an Unraid template.
@@ -72,7 +76,7 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:rc
 ```
 
-`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.0.0-rc.6`
+`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.1.0-rc.1`
 instead. Release candidates are never tagged `latest`; see [image tags](docs/user/install.md#image-tags). If you open
 the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
 always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
@@ -112,6 +116,8 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 - [How the safety rules work](docs/user/safety-rules.md)
 - [Cross-seeds and cross-seed cleanup](docs/user/cross-seeds.md)
 - [Unregistered torrents](docs/user/unregistered.md)
+- [Prowlarr as a second opinion](docs/user/prowlarr.md)
+- [Logging](docs/user/logging.md)
 - [Plex check and path mappings](docs/user/plex.md)
 - [Supported versions and "Test failed" messages](docs/user/support-matrix.md)
 - [API quick guide](docs/user/api.md)
@@ -121,7 +127,7 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 
 ## Status: release candidate
 
-2.0.0-rc.6 is a release candidate of the v2 rewrite. What has been verified and what has not:
+2.1.0-rc.1 is a release candidate. What has been verified and what has not:
 
 - **Tested:** the backend has more than 1,100 unit, integration and end-to-end tests, run against mock Sonarr,
   Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the

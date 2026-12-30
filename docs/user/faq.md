@@ -133,6 +133,16 @@ No. See [When a tracker has problems](unregistered.md#when-a-tracker-has-problem
 Deluge probably announces from an address that cannot reach the tracker. One setting fixes it:
 [Deluge: skipping tracker announce](unregistered.md#deluge-skipping-tracker-announce-unreachable).
 
+**Can it remove unregistered torrents without asking me?** Not yet. With Prowlarr set up it can show you which ones it
+would remove and what became of them, so that you can judge how reliable that would be: ["Show
+only"](prowlarr.md#show-only-what-automatic-mode-would-remove).
+
+**Can it leave torrents alone that hardly anybody seeds?**
+It asks you before it removes them, if you switch that on: [Rare torrents](safety-rules.md#rare-torrents).
+
+**Can I send the log to Graylog, Loki or a syslog server?**
+Yes, as GELF or syslog: [Logging](logging.md).
+
 **Is it safe to expose to the internet?**
 No. Use a VPN, or a reverse proxy with its own authentication plus `ARRJANITOR_SECURE_COOKIES=true`. The
 app holds API keys for all your *arr apps. See the [security review](../security/threat-model.md).
@@ -223,3 +233,7 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
 20. **Dates of approvals in advance are estimates.** ArrJanitor cannot foresee a ratio, a paused torrent or a source
     that is down. The daily check decides on what is true at that time.
 21. **A hit-and-run warning is based on your rule**, not on the tracker's: ArrJanitor does not know the tracker's rules.
+22. **"Not found" on a tracker's site is no proof.** A search can miss a torrent that is there. Prowlarr's answers
+    support what the tracker says; they never lead to a removal alone.
+23. **Seeder numbers are as old as your client's last announce**, and a tracker may count wrongly.
+24. **Log events can be lost**, above all over UDP. Activity in the app is the complete record.

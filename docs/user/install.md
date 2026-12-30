@@ -9,7 +9,7 @@ The image is `ghcr.io/nickbrecht/arrjanitor` (linux/amd64 and linux/arm64; arm64
 | Tag | Follows | Use it when |
 |---|---|---|
 | `rc` | the newest release candidate, and later every final release | you want each new release candidate (the Unraid template uses this) |
-| `2.0.0-rc.6` | exactly this version, never moves | you want to choose when to upgrade |
+| `2.1.0-rc.1` | exactly this version, never moves | you want to choose when to upgrade |
 | `latest` | final releases only | from 2.0.0 on; no final release exists yet |
 
 Before upgrading, read the release notes in the [CHANGELOG](../../CHANGELOG.md) and [Upgrading](upgrading.md).
@@ -23,6 +23,7 @@ You can also [build the image yourself](#building-the-image-yourself).
 | `/config` | | SQLite database, logs, pre-upgrade database backups. **Contains your API keys and passwords.** |
 | `PUID` / `PGID` | `99` / `100` | User and group the app runs as (Unraid: nobody/users). `0` is refused: the app never runs as root. |
 | `UMASK` | `022` | umask for files the app creates. |
+| `ARRJANITOR_LOG_FORMAT` | `text` | `json` writes the container output as JSON lines. See [Logging](logging.md). |
 | `TZ` | `Etc/UTC` | Your time zone, for example `Europe/London`. The [daily check](modes.md#approving-in-advance) runs by this clock, and logs use it. Data is stored in UTC and the UI shows your browser's local time. An unknown name counts as UTC. |
 | `ARRJANITOR_ALLOWED_HOSTS` | (empty) | Host names you open the UI with, comma separated (`tower.local,aj.example.org`; `*.example.org` = subdomains only). Needed only for host names and reverse proxies: IP addresses and `localhost` always work. Requests with any other `Host` get *400 invalid_host* (protects against DNS rebinding). `*` turns the check off (not recommended). |
 | `ARRJANITOR_SECURE_COOKIES` | `false` | Set `true` only behind an HTTPS reverse proxy. |
@@ -67,14 +68,14 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:rc
 ```
 
-To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.6`.
+To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.1`.
 
 Compose:
 
 ```yaml
 services:
   arrjanitor:
-    image: ghcr.io/nickbrecht/arrjanitor:rc      # or pin :2.0.0-rc.6
+    image: ghcr.io/nickbrecht/arrjanitor:rc      # or pin :2.1.0-rc.1
     container_name: arrjanitor
     ports:
       - "8484:8484"            # use "127.0.0.1:8484:8484" if only a local reverse proxy should reach it

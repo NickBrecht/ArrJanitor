@@ -36,6 +36,7 @@ def test_automatic_mode_asks_for_rare_ones(rh: Harness, seeders: int | None, ask
     assert (x["rare"], x["seeders"]) == (asks, seeders)
     assert (x["status"] == "pending_approval") is asks and (m.calls == []) is asks
     if asks:
+        assert x["summary"].endswith("including you.") or "seeders is unknown" in x["summary"]
         dash = rh.client.get("/api/v1/dashboard").json()
         assert (dash["rare"], dash["rare_pending"]) == (1, 1) and len(rh.candidates(rare="true")) == 1
         m.verb(old(0), "approve")

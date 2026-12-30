@@ -160,7 +160,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
 | rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON, `hit_and_run` (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `pending_due_at`, `attempts`, `next_attempt_at`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token_hash` = sha256, `status`, `created_at`, `expires_at`, `requested_by`, `requested_at`, `items` / `orders` / `results` JSON, `run_id`, `message`, `next_id`; 6.8). Additive only |
-| 2.1, migration 0012 | | `torrent.seeders`, `rule.rare_max_seeders`, `candidate`: `seeders`, `rare`, `auto_removal` JSON (5.10, 6.9). New tables `prowlarr` (one row; `url`, `api_key` secret, `enabled`, `verify_tls`, `timeout_s`, `searches_per_day`, `last_ok_at`, `last_error`), `indexer_pair` (PK `tracker_host`; 5.9 P2), `listing_search` (5.9 P6), `log_target` (one row; 11.1). Additive only |
+| 2.1, migration 0012 | | `torrent.seeders`, `rule.rare_max_seeders`, `candidate`: `seeders`, `rare`, `auto_removal` JSON (5.10, 6.9). New tables `would_remove` (5.10 A2), `prowlarr` (one row; `url`, `api_key` secret, `enabled`, `verify_tls`, `timeout_s`, `searches_per_day`, `last_ok_at`, `last_error`), `indexer_pair` (PK `tracker_host`; 5.9 P2), `listing_search` (5.9 P6), `log_target` (one row; 11.1). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -898,7 +898,8 @@ takes at most 120 s; what it does not reach waits for the next run. A torrent is
 - it is unregistered on all its trackers, its host is healthy and not held (U5), its streak is not paused, has the
   required scans, and is at most 24 h away from the required time (so that two checks a day apart fit into it);
 - it is not already ELIGIBLE on the superseded path;
-- the last check of this streak is at least 24 h old, or 7 days once it was found absent twice (5.10) or `maybe_listed`.
+- the last check of this streak is at least 24 h old, or 6 days once it was found absent twice (5.10) or `maybe_listed`,
+  so that a new answer comes before the old one runs out (P5).
 
 Never-checked ones first, then the longest ago. Per indexer at most `searches_per_day` searches (default 10) in any 24
 h, control searches and the owner's tests included; what exceeds it stays due and is not recorded. A torrent that is not
@@ -941,10 +942,10 @@ looks cut off, too, or there is no narrower query, the verdict stays `CUT_OFF`. 
 
 A new streak (U4) starts without evidence. With Prowlarr removed or switched off `listings` is empty.
 
-**P6 Kept.** `listing_search` holds one row per search sent and per check that ended without one (`NO_CONTROL`,
-`CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do not count for the limit), for 30 days. Audit:
-`listing_contradiction` when a torrent becomes `LISTED` and when that ends. Single checks are log events (11.1), not
-audit entries.
+**P6 Kept.** `listing_search` holds one row per check with the number of searches sent for it (2 when narrowed), and per
+check that ended without one (`NO_CONTROL`, `CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do not count for the
+limit), for 30 days. Audit: `listing_contradiction` when a torrent becomes `LISTED` and when that ends. Single checks
+are log events (11.1), not audit entries.
 
 ### 5.10 Automatic removal of unregistered torrents (setting `unregistered_auto`, 2.1)
 Values: `off` (default), `show_only`, and later `on`. **2.1.0-rc.1 offers `off` and `show_only`.** U8 stays true until
@@ -963,7 +964,14 @@ Values: `off` (default), `show_only`, and later `on`. **2.1.0-rc.1 offers `off` 
 
 **A2 Show only.** The candidate says "would be removed automatically" or why not, in every mode; one `would_remove`
 audit entry per streak when it becomes ready; counts in `RunStats` and on the dashboard. Nothing else changes, and
-approving works as before. The owner compares this list with the trackers for some weeks before `on` is offered.
+approving works as before. *The record* (`would_remove`, `GET /unregistered/would-remove`), from which the owner decides
+whether to trust the automatic path: one row per torrent, written when it first becomes ready, with the tracker's
+message, the start of the streak and the two searches. Every later evaluated run updates what became of it:
+`still_deleted`; `removed` (by ArrJanitor); `left_client`; `listed_again` (found on the site later); **`working_again`**
+(a tracker accepted it later). The last one means that the removal would have been wrong. It is final, whatever happens
+afterwards, gets a `would_remove` audit entry with result `failed`, and is counted on the dashboard. A silent client or
+an error that means nothing changes no outcome. Rows survive the torrent, the candidate and the client; they are deleted
+180 days after the last change.
 
 **A3 On (specified, not built in rc.1).** Only in automatic mode, only in the daily check (6.7 V3), which then also
 starts when something is ready. The second `ABSENT` must come from the removing run itself, so Prowlarr down means no
@@ -1702,6 +1710,7 @@ read, Prowlarr checks).
 - **Names and fields** are fixed in `contracts/events.py` (`EventName`, `PUBLIC_FIELDS`, `PRIVATE_FIELDS`) and stay
   stable within 2.x. Correlation: `run_id`, `candidate_id`, and `activity_id` = `audit_log.id`. Every record also
   carries `app: "arrjanitor"` and `app_version`.
+- **Local text.** Every Activity entry is also a line of the local log.
 - **Levels.** error: a removal failed, a run failed, a damaged database. warning: a source could not be read, a list was
   not trusted, a tracker hold, an approval withdrawn, Prowlarr failed. info: runs, removals, decisions of the owner,
   settings, logins (failed: warning). debug: sources read, single checks, unchanged results.
@@ -1717,10 +1726,10 @@ read, Prowlarr checks).
 - **Local.** stdout and `/config/logs/arrjanitor.log` as before. `ARRJANITOR_LOG_FORMAT` = `text` (default) or `json`
   (one object per line, for log collectors that read the container's output); `ARRJANITOR_LOG_LEVEL` as before.
 - **Remote** (`log_target`, page Settings > Logging): GELF over UDP or TCP, or syslog (RFC 5424) over UDP or TCP, TCP
-  optionally with TLS. GELF: public and private fields as additional fields (`_run_id`), `short_message` = `message`,
-  `full_message` = `detail` if sent, level as syslog number. Syslog: app name `arrjanitor`, MSGID = event name, the
-  message is the same JSON object as in the local JSON format. Lists are sent as comma-separated text in GELF, which
-  knows no lists.
+  optionally with TLS. GELF: fields as additional fields with the prefix `aj_` (`_aj_run_id`), so that they never
+  collide with names of the receiver; `short_message` = `message`, `full_message` = `detail` if sent, level as syslog
+  number. Syslog: app name `arrjanitor`, the same fields as structured data, the message as text. Lists are sent as
+  comma-separated text.
 - **It cannot hurt a run.** `submit` puts the event into a bounded queue (10,000, the oldest is dropped) and returns.
   One thread sends, reconnects with growing pauses (1 s to 60 s) and counts what it dropped. A dead target is one local
   warning when it starts and one info line when it ends, never one per event, and `DashboardOut.log_error`. At shutdown

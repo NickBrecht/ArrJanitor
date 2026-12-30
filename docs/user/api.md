@@ -98,6 +98,13 @@ The dashboard numbers (reclaimable space, counts per status, last run, file-list
 `GET /api/v1/dashboard`. Settings are `GET` / `PATCH /api/v1/settings`, for example
 `{"mode": "manual"}` or `{"scheduler_enabled": false}`.
 
+## Prowlarr, rare torrents, logging
+
+`GET /unregistered/would-remove` is the record of "Show only": every torrent that automatic mode would have removed,
+with `outcome` and `totals`; `wrong` counts the ones that work again. Candidates carry `listing` (what was found on the
+tracker's site), `seeders` and `rare`; the list takes `rare=true` and `would_remove=true`. `/prowlarr` and `/logging`
+hold the settings.
+
 ## Errors
 
 Errors are JSON: `{"error": {"code": "...", "message": "...", "details": {...}}}` with the HTTP status (`401`

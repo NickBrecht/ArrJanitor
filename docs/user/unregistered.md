@@ -16,6 +16,8 @@ ArrJanitor can list these torrents and remove them **after you approve**. This i
   tracker no longer has the torrent. If your tracker still counts seeding for deleted torrents, do not approve them.
 - **You can approve in advance**, before the 3 scans and 48 hours are over, or force the removal of single torrents. See
   [Approving in advance](modes.md#approving-in-advance).
+- **With Prowlarr, ArrJanitor also looks on the tracker's own site** and holds back what is still listed there:
+  [Prowlarr as a second opinion](prowlarr.md).
 - **Exclusions, the limit per scan and every general safety check do apply.** If any Sonarr, Radarr, download client or
   Plex server cannot be read, nothing is removed.
 - **Cross-seeds are judged by their own trackers.** A cross-seed that is still registered elsewhere is not touched, and

@@ -250,3 +250,17 @@ reasons and the space freed.
 ## Planned
 - Jellyfin/Emby as media servers.
 - A hardlink-aware check of the space actually freed.
+
+## Rare torrents
+
+When a torrent has only a few seeders and you remove it, others may no longer be able to get it. **Rules > Global safety
+> Protect rare torrents** (off by default) makes ArrJanitor ask you first, in automatic mode too.
+
+- **The number of seeders includes you**, because that is how trackers count. With the default limit of 3, a torrent
+  that you and two others seed is rare. It is the number your client last heard from the tracker.
+- **An unknown number counts as rare.** Some clients do not know it for torrents whose tracker does not answer.
+- **Nothing is protected for ever.** A rare torrent that passes every other rule is shown as ready, with its number of
+  seeders, and waits for your decision. When more people seed it, it is handled like any other.
+- Each tracker rule can have its own limit, or 0 for "never rare", also while the global switch is off.
+- If a torrent became rare after you approved it, the approval ends and you are asked again. *Remove now* warns you.
+- It does not apply to unregistered torrents (their tracker no longer counts) or to rules that only pause or label.

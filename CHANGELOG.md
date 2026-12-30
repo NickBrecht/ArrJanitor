@@ -10,7 +10,7 @@ equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/
 
 ### Known limits
 
-These are true for the current release (2.0.0-rc.6). The FAQ explains each of them in more detail:
+These are true for the current release (2.1.0-rc.1). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).
 
 - **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex) has been
@@ -57,6 +57,36 @@ These are true for the current release (2.0.0-rc.6). The FAQ explains each of th
 - **Not for the open internet.** Use a VPN, or a reverse proxy with its own authentication.
 - **The expected date of an approval in advance is an estimate.** A ratio, a paused torrent or a source that is down
   cannot be foreseen. The hit-and-run warning of a forced removal follows your rule, not the tracker's.
+
+- **"Not found" on a tracker's site is no proof.** Prowlarr's answers support what a tracker says and never lead to a
+  removal alone. In a test one of 24 healthy torrents was missing from an answer that looked complete.
+- **Seeder numbers are as old as the client's last announce.** Log events can be lost, above all over UDP; Activity is
+  the complete record.
+
+## 2.1.0-rc.1 - 2026-12-30
+
+Database migration 0012 runs at the first start, after a verified backup.
+
+### Upgrade notes
+
+- **Everything new is off**, and nothing is decided differently until you switch it on.
+- The local log now has a line for every entry in Activity.
+
+### Added
+
+- **Prowlarr as a second opinion on unregistered torrents.** ArrJanitor looks on the tracker's own site whether the
+  torrent is still listed. If it is, it is held back and an approval ends. If Prowlarr does not answer, everything works
+  as before. See [Prowlarr](docs/user/prowlarr.md).
+- **"Show only":** which unregistered torrents could be removed without asking, and a record of what became of each of
+  them, above all of those that work again. This version removes none of them by itself.
+- **Rare torrents:** ask before a torrent with few seeders is removed, globally or per rule. See [Rare
+  torrents](docs/user/safety-rules.md#rare-torrents).
+- **Log events for a log server** as GELF or syslog, over UDP, TCP or TLS, with stable field names and without torrent
+  names unless you switch them on; JSON lines on the container output with `ARRJANITOR_LOG_FORMAT=json`. See
+  [Logging](docs/user/logging.md).
+- API: `/prowlarr`, `/logging`, `/unregistered/would-remove`, the settings `protect_rare`, `rare_max_seeders` and
+  `unregistered_auto`, `rare_max_seeders` per rule, the candidate fields `seeders`, `rare`, `listing` and
+  `auto_removal`.
 
 ## 2.0.0-rc.6 - 2026-12-29
 

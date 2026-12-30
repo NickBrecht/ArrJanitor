@@ -162,6 +162,10 @@ def _waits(c: CandidateOut) -> str:
             return f"waits, because this tracker has problems; the waiting time starts again when it works{end}"
         if ReasonCode.UNREGISTERED_TRACKER_HOLD in codes:
             return f"held back, because many torrents of this tracker were reported at once{end}"
+        if ReasonCode.UNREGISTERED_STILL_LISTED in codes:
+            still = c.approval_revoked is not None and c.approval_revoked.cause == "still_listed"
+            tail = "; your approval was withdrawn" if still and not c.approval_revoked.in_advance else ""
+            return f"held back, because the tracker's own site still lists it{tail}"
         if ReasonCode.UNREGISTERED_NOT_CONFIRMED in codes:
             return "waits, because the client shows no answer from the tracker right now"
         if ReasonCode.UNREGISTERED_OTHER_TRACKERS in codes:
@@ -194,6 +198,10 @@ def _kept_data(c: CandidateOut) -> str:
     return ""
 
 
+def _seeders(n: int) -> str:
+    return "only 1 seeder" if n == 1 else f"only {n} seeders"
+
+
 def _what_follows(c: CandidateOut) -> str:
     codes = {r.code for r in c.reasons}
     action = _ACTION.get(c.planned_action, "act on it") if c.planned_action else "act on it"
@@ -214,7 +222,9 @@ def _what_follows(c: CandidateOut) -> str:
         again = ""
         if c.approval_revoked is not None:
             changed = c.approval_revoked.cause == "more_destructive"
+            became_rare = c.approval_revoked.cause == "became_rare"
             again = " again, because the action changed" if changed else " again"
+            again = " again, because it has few seeders now," if became_rare else again
             if c.approval_revoked.in_advance and not changed:
                 why = c.approval_revoked.message.partition(": ")[2].rstrip(".")
                 again = f" again, because {why}," if why else " again"
@@ -222,7 +232,12 @@ def _what_follows(c: CandidateOut) -> str:
         if c.unaccounted_files:
             n = c.unaccounted_files
             files = f"; {_count(n, 'video file')} in it {'matches' if n == 1 else 'match'} no import, so check it first"
-        return f"waits for your approval{again} to {action}{_kept_data(c)}{files}"
+        few = ""
+        if c.rare:
+            few = (
+                "; the number of seeders is unknown" if c.seeders is None else f"; {_seeders(c.seeders)} including you"
+            )
+        return f"waits for your approval{again} to {action}{_kept_data(c)}{files}{few}"
     if s is CandidateStatus.APPROVED:
         if c.advance_approval is not None:
             return "passes every check" + _advance(c)

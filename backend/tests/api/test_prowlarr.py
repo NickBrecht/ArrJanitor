@@ -161,6 +161,7 @@ def test_found_holds_it_and_ends_an_approval(rh: Harness) -> None:  # noqa: F811
     assert x["status"] == "waiting" and x["listing"]["contradicts"] is True and x["advance_approval"] is None
     assert x["approval_revoked"]["cause"] == "still_listed" and "site still lists it" in x["approval"]["message"]
     m.approve(dead.hash, 409)
+    assert "tracker's own site still lists it" in x["summary"]
     assert m.audit("listing_contradiction")[0]["details"]["listed"] is True
     after(m, 40)
     assert m.cand(dead.hash)["status"] == "waiting", "the time is over, but tracker and site disagree"
