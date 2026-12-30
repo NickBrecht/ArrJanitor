@@ -23,7 +23,7 @@ from arrjanitor.contracts.models import (
 )
 from arrjanitor.contracts.tracker_messages import sanitize_tracker_message, tracker_message_key
 from arrjanitor.db import models
-from arrjanitor.scheduler import compute_next_run
+from arrjanitor.scheduler import compute_next_recheck, compute_next_run
 from arrjanitor.services import advance as advance_service
 from arrjanitor.services import force as force_service
 from arrjanitor.services import lifecycle, listings, log_target
@@ -1087,6 +1087,12 @@ def _open_holds(db: Session, stats: dict | None) -> list[dict]:
     ]
 
 
+def _last_run(db: Session, *where: Any) -> RunOut | None:
+    done = models.Run.finished_at.is_not(None)
+    row = db.scalar(select(models.Run).where(done, *where).order_by(models.Run.id.desc()).limit(1))
+    return run_out(row) if row is not None else None
+
+
 def _active(db: Session, *where: Any) -> int:
     active = models.Candidate.status.in_([x.value for x in lifecycle.ACTIVE])
     return db.scalar(select(func.count()).where(active, *where)) or 0
@@ -1138,7 +1144,10 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
     freed_30d = db.scalar(freed_q.where(models.AuditEntry.ts >= datetime.now(UTC) - timedelta(days=30))) or 0
     last = db.scalar(select(models.Run).order_by(models.Run.id.desc()).limit(1))
     evaluated_at = db.scalar(
-        select(models.Run.started_at).where(models.Run.status == "succeeded").order_by(models.Run.id.desc()).limit(1)
+        select(models.Run.started_at)
+        .where(models.Run.status == "succeeded", models.Run.trigger != RunTrigger.RECHECK.value)
+        .order_by(models.Run.id.desc())
+        .limit(1)
     )
     recent = db.scalars(
         select(models.AuditEntry)
@@ -1187,7 +1196,14 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
         last_run=run_out(last) if last else None,
         running_run_id=_manager(request).running_run_id,
         # the env switch ARRJANITOR_SCHEDULER=false means no scheduler task runs at all
-        next_run_at=compute_next_run(db, request.app.state.started_at) if request.app.state.env.scheduler else None,
+        next_run_at=compute_next_run(db, request.app.state.started_at, _manager(request).clock())
+        if request.app.state.env.scheduler
+        else None,
+        next_recheck_at=compute_next_recheck(db, request.app.state.started_at)
+        if request.app.state.env.scheduler
+        else None,
+        last_recheck=_last_run(db, models.Run.trigger == RunTrigger.RECHECK.value),
+        last_full_scan=_last_run(db, models.Run.trigger.not_in([RunTrigger.RECHECK.value, RunTrigger.FORCE.value])),
         recent_actions=[audit_out(r) for r in recent],
         sources=SourceHealth(
             instances_total=it,

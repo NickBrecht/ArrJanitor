@@ -29,6 +29,9 @@ def movies(h: Harness, count: int = 1, mode: str = "manual", **kw) -> Movies:  #
     m = Movies(h, count, **kw)
     env = h.client.app.state.env
     h.client.app.state.env = env.model_copy(update={"scheduler": True})  # forecasts as if the loop ran
+    # as an installation from before 2.1: full scans by interval, the daily check only for approvals (test_schedules.py
+    # has the others)
+    assert h.patch("/api/v1/settings", {"full_scan_daily": False, "recheck_enabled": False}).status_code == 200
     h.set_mode(mode)
     h.scan()
     m.tick()  # the first poll after the upgrade stores the clock

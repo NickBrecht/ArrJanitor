@@ -619,7 +619,9 @@ _DECIDING_SETTINGS = (
     "clean_unregistered",
 )
 
-_ASKS_PROWLARR = (RunTrigger.SCHEDULED.value, RunTrigger.MANUAL.value, RunTrigger.DAILY_CHECK.value)
+_ASKS_PROWLARR = (RunTrigger.SCHEDULED.value, RunTrigger.MANUAL.value, RunTrigger.DAILY_CHECK.value) + (
+    RunTrigger.RECHECK.value,
+)
 _KEEPS_ADVANCE = (CandidateStatus.WAITING, CandidateStatus.APPROVED)
 _TRACKER_HOLD_CODES = frozenset({c.ReasonCode.UNREGISTERED_TRACKER_HOLD, c.ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY})
 STILL_LISTED = "the client accepted the removal but still lists the torrent"
@@ -677,6 +679,57 @@ def _close(obj: Any) -> None:
         log.debug("close failed", exc_info=True)
 
 
+LIBRARY_VALID = timedelta(hours=48)
+
+
+@dataclass(frozen=True)
+class Library:
+    """What the arrs and Plex said in the last full scan. The events are in memory anyway (history cache)."""
+
+    arr: tuple[c.ArrSnapshot, ...]
+    media_servers: tuple[c.MediaServerSnapshot, ...]
+    read_at: datetime
+    sources: str  # changes with every change of the connections
+
+    def usable(self, now: datetime, sources: str) -> bool:
+        return self.sources == sources and now - self.read_at <= LIBRARY_VALID
+
+
+def _sources_key(db: Session) -> str:
+    rows = [
+        (kind, r.id, r.url, getattr(r, "path_mappings", None))
+        for kind, model in (("arr", models.ArrInstance), ("media", models.MediaServer))
+        for r in db.scalars(select(model).where(model.enabled.is_(True)).order_by(model.id))
+    ]
+    return repr(rows)
+
+
+def _known_only(db: Session, snapshot: c.ScanSnapshot) -> tuple[c.ScanSnapshot, dict[int, tuple[int, int]]]:
+    """Recheck: the torrents the last full scan knew, with the file lists it knew. Nothing is fetched."""
+    rows = {(r.client_id, r.hash): r for r in db.scalars(select(models.Torrent))}
+    incomplete: dict[int, tuple[int, int]] = {}
+    clients = []
+    for cs in snapshot.clients:
+        torrents = []
+        for t in cs.torrents:
+            row = rows.get((t.client_id, t.hash))
+            if row is None:
+                continue
+            if row.file_list_problem:
+                t = dataclasses.replace(t, files=(), file_sizes=(), file_list_problem=row.file_list_problem)
+            elif t.files is None:
+                files, sizes = client_lists.valid_files(row)
+                same = row.name == t.name and row.size_bytes == t.size_bytes and row.save_path == t.save_path
+                if files is not None and sizes is not None and same and row.content_path == t.content_path:
+                    t = dataclasses.replace(t, files=tuple(files), file_sizes=_sizes(sizes))
+            torrents.append(t)
+        have = sum(t.files is not None for t in torrents)
+        if have < len(torrents):
+            incomplete[cs.client_id] = (have, len(torrents))
+        clients.append(dataclasses.replace(cs, torrents=tuple(torrents)))
+    return dataclasses.replace(snapshot, clients=tuple(clients)), incomplete
+
+
 class RunManager:
     def __init__(
         self,
@@ -695,6 +748,7 @@ class RunManager:
         # held during a search the owner starts (pair test). A run waits for it before it reads anything, so that no
         # search ever falls between reading the sources and acting
         self.searching = threading.Lock()
+        self._library: Library | None = None  # what the last full scan read, for rechecks (SPEC 7.1 S1)
         self._pending_force: list[int] = []  # confirmed force requests that wait for the current run
 
     # ------------------------------------------------------------------------------------- control
@@ -838,9 +892,10 @@ class RunManager:
 
     # ----------------------------------------------------------------------------------- the run
     def _read_sources(
-        self, db: Session, run_id: int, trackers: bool
+        self, db: Session, run_id: int, trackers: bool, *, clients_only: bool = False
     ) -> tuple[c.ScanSnapshot, dict[int, DownloadClientAdapter], dict[int, str], set[int]]:
-        """Reads everything. Last value: clients whose new torrent count the owner accepted (SPEC 4.6 L3)."""
+        """Reads everything, or the clients only (recheck). Last value: clients whose new
+        torrent count the owner accepted (SPEC 4.6 L3)."""
         integ = self.integrations
         failures: list[c.SourceFailure] = []
         arr_snaps: list[c.ArrSnapshot] = []
@@ -873,7 +928,8 @@ class RunManager:
                 duration_ms=round((time.monotonic() - began) * 1000),
             )
 
-        for row in db.scalars(select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))).all():
+        arrs = select(models.ArrInstance).where(models.ArrInstance.enabled.is_(True))
+        for row in () if clients_only else db.scalars(arrs).all():
             client: ArrClient | None = None
             began = time.monotonic()
             try:
@@ -915,7 +971,8 @@ class RunManager:
                 fail("client", row, exc)
             db.commit()
         media_snaps: list[c.MediaServerSnapshot] = []
-        for row in db.scalars(select(models.MediaServer).where(models.MediaServer.enabled.is_(True))).all():
+        media = select(models.MediaServer).where(models.MediaServer.enabled.is_(True))
+        for row in () if clients_only else db.scalars(media).all():
             ms: MediaServerClient | None = None
             began = time.monotonic()
             try:
@@ -1294,6 +1351,7 @@ class RunManager:
         client_names: Mapping[int, str],
         checks: tuple[ListingCheck, ...],
         now: datetime,
+        early: bool,
     ) -> int:
         """SPEC 5.9 P6, 5.10 A2: what the owner sees and one Activity entry per change. Before ``cand.reasons`` is
         replaced. Returns 1 when automatic mode would remove it."""
@@ -1327,6 +1385,9 @@ class RunManager:
         if auto is None:
             cand.auto_removal = None
             return 0
+        if early and auto.ready:  # it is not even offered before the next full scan
+            why = Reason(c.ReasonCode.AWAITS_FULL_SCAN, "The next full scan decides")
+            auto = dataclasses.replace(auto, ready=False, reasons=(why,))
         before = cand.auto_removal or {}
         since = before.get("since") if auto.ready and before.get("ready") else None
         if auto.ready and since is None:
@@ -1475,6 +1536,8 @@ class RunManager:
             if bad:
                 text += f" {bad} failed; see Activity."
         daily.finished(db, not failures, text, now)
+        if not approved and not failures:
+            return  # an ordinary full scan: run_finished says the rest
         audit(
             db,
             actor="system",
@@ -1641,7 +1704,10 @@ class RunManager:
             settings = get_settings(db)
             mode = self._mode_now = c.Mode(run.mode)
             track = settings.get("clean_unregistered") is True  # SPEC 5.7
-            is_daily = run.trigger == RunTrigger.DAILY_CHECK.value  # SPEC 6.7
+            daily_run = run.trigger == RunTrigger.DAILY_CHECK.value  # SPEC 6.7, 7.1 S3
+            is_daily = daily_run and settings["daily_check_enabled"] is True  # carries out approvals in advance
+            recheck = run.trigger == RunTrigger.RECHECK.value  # SPEC 7.1: looks, never acts
+            observe = False  # a recheck without what a full scan read: candidates keep their state
             req = None  # SPEC 6.8
             if run.trigger == RunTrigger.FORCE.value:
                 req = db.scalar(select(models.ForceRequest).where(models.ForceRequest.run_id == run_id))
@@ -1666,9 +1732,19 @@ class RunManager:
 
             adapters: dict[int, DownloadClientAdapter] = {}
             try:
-                snapshot, adapters, client_names, accepted = self._read_sources(db, run_id, track)
+                snapshot, adapters, client_names, accepted = self._read_sources(db, run_id, track, clients_only=recheck)
                 now = self.clock()
-                snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
+                listed = {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents}
+                if recheck:
+                    snapshot, incomplete = _known_only(db, snapshot)
+                    library = self._library
+                    if library is not None and library.usable(now, _sources_key(db)):
+                        snapshot = dataclasses.replace(snapshot, arr=library.arr, media_servers=library.media_servers)
+                    else:
+                        observe = True
+                else:
+                    snapshot, incomplete = self._attach_files(db, snapshot, adapters, now, settings)
+                read = Library(snapshot.arr, snapshot.media_servers, now, _sources_key(db))
                 pol = configs.policy(db, settings)
                 snapshot = dataclasses.replace(snapshot, unread_clients=_unread_clients(db, snapshot, now))
                 if pol.clean_cross_seeds:  # SPEC 5.6; off = snapshot.cross_seeds stays None (rc.1 behaviour)
@@ -1829,6 +1905,8 @@ class RunManager:
                     return ok, assessed, decided, planned
 
                 ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
+                if recheck:
+                    plan = ActionPlan((), plan.deferred)
                 results: list[ActionResult] = []
                 confirmed: dict[TorrentKey, bool | None] = {}
                 if plan.actions and not run.dry_run and not snapshot.failures:
@@ -1906,7 +1984,9 @@ class RunManager:
                 {d.key: d.reason for d in plan.deferred},
                 ok_clients,
                 client_names,
-                partial=bool(failures),
+                partial=bool(failures) or observe,
+                recheck=recheck,
+                listed=listed,
                 revoked=revoked,
                 became_rare=became_rare,
                 is_daily=is_daily,
@@ -1944,12 +2024,14 @@ class RunManager:
                 bool(failures),
             )
             stats.actions_planned = len(plan.actions)
+            if not failures and not recheck and not run.dry_run:
+                self._library = read
             if not failures:
                 would_remove.follow(
                     db,
                     run_id,
                     ok_clients,
-                    {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents},
+                    listed if recheck else {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents},
                     {o.key: o for o in observations},
                     {
                         d.assessment.key
@@ -1960,7 +2042,7 @@ class RunManager:
                 )
             if req is not None:
                 self._finish_force(db, run, req, results, objections, failures, stats)
-            if is_daily:
+            if daily_run:
                 self._finish_daily(db, run, results, stats, failures, len(advanced))
             run.stats = stats.model_dump(mode="json")
             run.failures = [
@@ -2083,6 +2165,8 @@ class RunManager:
         client_names: dict[int, str],
         *,
         partial: bool,
+        recheck: bool,
+        listed: set[TorrentKey],
         revoked: Mapping[TorrentKey, str | None],
         became_rare: set[TorrentKey],
         is_daily: bool,
@@ -2101,7 +2185,8 @@ class RunManager:
         removed = {k for k, ok in confirmed.items() if ok} | {
             r.planned.key for r in results if r.status is c.ActionStatus.GONE
         }
-        present = {(t.client_id, t.hash) for s in snapshot.clients for t in s.torrents} - removed
+        known = {(t.client_id, t.hash) for s in snapshot.clients for t in s.torrents}
+        present = (listed if recheck else known) - removed
 
         # --- torrent snapshot (only clients read successfully)
         kept_rows = 0
@@ -2155,7 +2240,9 @@ class RunManager:
                         row.files_for_name, row.files_for_size, row.files_fetched_at = t.name, t.size_bytes, now
                 # A partial run is not evaluated: torrents already known keep the verdict of the last evaluated
                 # run (e.g. "kept by media server" during a Plex outage); only new torrents take this run's view.
-                if partial and row.headline_reason:
+                if recheck:
+                    pass  # why it is kept or not is for a full scan to say
+                elif partial and row.headline_reason:
                     outage = [r for r in (a.reasons if a else ()) if r.code in _OUTAGE_CODES]
                     kept = [r for r in row.reasons or () if r.get("code") not in _OUTAGE_CODE_VALUES]
                     row.reasons = kept + _reason_dicts(outage)  # last verdict plus why this run did not evaluate
@@ -2178,7 +2265,7 @@ class RunManager:
                 db.delete(row)
             client_lists.prune_vanished(db, cs.client_id, seen, now, cs.client_id in accepted)
             stats.torrents_seen += len(cs.torrents)
-        if not partial and snapshot.cross_seeds is not None:
+        if not partial and not recheck and snapshot.cross_seeds is not None:
             _sync_cross_seed_links(db, snapshot, by_key, now)
         # by the grab check, not the headline: a cross-seed has a headline of its own and its parents' instance ids
         stats.arr_grabbed = sum(1 for a in assessments if a.instance_ids and not a.cross_seed_parents)
@@ -2298,6 +2385,8 @@ class RunManager:
             res = res_by_key.get(key)
             real = res if res is not None and res.status is not c.ActionStatus.DRY_RUN else None
             cand = cands.get(key)
+            if recheck and cand is None:
+                continue  # a streak may begin here, a candidate only in a full scan
             prev = CandidateStatus(cand.status) if cand and key not in came_back else None
             if real is not None and prev in lifecycle.STICKY:
                 prev = None  # decided while the action was already running: what happened counts
@@ -2320,6 +2409,15 @@ class RunManager:
                 real.status if real else None,
                 needs_approval=d.requires_approval,
             )
+            # SPEC 7.1 S2: only a full scan offers an unregistered torrent
+            early = (
+                recheck
+                and unreg
+                and d.status is c.DecisionStatus.ELIGIBLE
+                and prev in (CandidateStatus.WAITING, CandidateStatus.NOT_SUPERSEDED, CandidateStatus.KEPT)
+            )
+            if early:
+                new = CandidateStatus.WAITING
             escalated = key in revoked and ordinary and new is CandidateStatus.APPROVED
             if escalated:  # approval no longer covers the action: ask again
                 new = CandidateStatus.PENDING_APPROVAL
@@ -2328,7 +2426,11 @@ class RunManager:
                 db.add(cand)
                 cands[key] = cand
             reasons = _reason_dicts(d.reasons)
-            if key in deferred and new not in lifecycle.STICKY:
+            if early:
+                text = "The waiting time is over; the next full scan decides whether it can be removed"
+                reasons = [r for r in reasons if r["code"] != c.ReasonCode.ELIGIBLE.value]
+                reasons.insert(0, {"code": c.ReasonCode.AWAITS_FULL_SCAN.value, "message": text})
+            elif key in deferred and new not in lifecycle.STICKY:
                 why = deferred[key]
                 if approval is not None and why.code is c.ReasonCode.NOT_APPROVED:
                     text = "Approved in advance and ready: the daily check removes it"
@@ -2344,7 +2446,7 @@ class RunManager:
                 stats.removed_in_advance += is_daily and real is not None and real.status is c.ActionStatus.OK
                 cand.advance_approval = None  # carried out, or automatic mode needs no approval for it any more
             cand.name, cand.size_bytes, cand.reclaimable_bytes = a.name, a.size_bytes, d.reclaimable_bytes
-            cand.decision = d.status.value
+            cand.decision = (c.DecisionStatus.WAITING if early else d.status).value
             cand.superseded_at = since or now
             other_kind = cand.kind is not None and cand.kind != d.kind.value
             if other_kind and prev not in lifecycle.STICKY:
@@ -2366,7 +2468,7 @@ class RunManager:
             cand.hit_and_run = d.hit_and_run
             cand.seeders, cand.rare = d.seeders, d.rare
             found = snapshot.unregistered.listings.get(key, ()) if snapshot.unregistered is not None else ()
-            stats.would_remove += self._note_listing(db, cand, d, run.id, client_names, found, now)
+            stats.would_remove += self._note_listing(db, cand, d, run.id, client_names, found, now, early)
             if key[0] in indexing:  # stops only a removal with data, so force.build looks at that
                 why = Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, indexing[key[0]])
                 cand.force_blockers = [*cand.force_blockers, *_reason_dicts((why,))]
@@ -2555,6 +2657,8 @@ class RunManager:
         for key, cand in cands.items():
             if key in dec_by_key or key[0] not in ok_clients:
                 continue
+            if recheck and key in present and (cand.kind != c.CandidateKind.UNREGISTERED.value or key not in known):
+                continue  # what the library uses, and torrents added since, are for a full scan
             cand.data_group = cand.group_waiting_for = cand.shares_data_with_unread = []
             cand.shares_data_with_vanished = []
             prev = CandidateStatus(cand.status)

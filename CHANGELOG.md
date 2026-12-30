@@ -69,7 +69,9 @@ Database migration 0012 runs at the first start, after a verified backup.
 
 ### Upgrade notes
 
-- **Everything new is off**, and nothing is decided differently until you switch it on.
+- **Everything new is off**, and nothing is decided differently until you switch it on. Your scan interval stays as it
+  is; one full scan a day and rechecks are for you to switch on (*Settings > Schedule*). New installations start with
+  both.
 - The local log now has a line for every entry in Activity.
 
 ### Added
@@ -79,6 +81,9 @@ Database migration 0012 runs at the first start, after a verified backup.
   as before. See [Prowlarr](docs/user/prowlarr.md).
 - **"Show only":** which unregistered torrents could be removed without asking, and a record of what became of each of
   them, above all of those that work again. This version removes none of them by itself.
+- **Rechecks:** every 3 hours ArrJanitor looks at the torrents it already knows, without asking Sonarr, Radarr or Plex
+  and without removing anything. **One full scan a day**, joined with the daily check at 04:00, finds, decides and
+  removes. See [Scans and the scheduler](docs/user/modes.md#scans-and-the-scheduler).
 - **Rare torrents:** ask before a torrent with few seeders is removed, globally or per rule. See [Rare
   torrents](docs/user/safety-rules.md#rare-torrents).
 - **Log events for a log server** as GELF or syslog, over UDP, TCP or TLS, with stable field names and without torrent

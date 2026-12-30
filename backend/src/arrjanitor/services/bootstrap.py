@@ -5,14 +5,15 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from arrjanitor.api.schemas import DEFAULT_RULE, SETTINGS_DEFAULTS
+from arrjanitor.api.schemas import DEFAULT_RULE, NEW_INSTALLATION, SETTINGS_DEFAULTS
 from arrjanitor.auth.passwords import new_api_key
 from arrjanitor.db import models
 
 
 def seed_defaults(session: Session) -> None:
     existing = {s.key for s in session.scalars(select(models.Setting))}
-    for key, value in SETTINGS_DEFAULTS.items():
+    defaults = SETTINGS_DEFAULTS if existing else SETTINGS_DEFAULTS | NEW_INSTALLATION  # SPEC 7.1 S5
+    for key, value in defaults.items():
         if key not in existing:
             session.add(models.Setting(key=key, value=value))
     if "api_key" not in existing:

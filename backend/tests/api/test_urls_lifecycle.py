@@ -114,6 +114,8 @@ def test_next_run(env) -> None:  # noqa: ANN001
         db.commit()
         db.add(models.Run(trigger="manual", mode="report", started_at=start + timedelta(hours=2)))
         db.commit()
+        db.get(models.Setting, "full_scan_daily").value = False
+        db.commit()
         assert compute_next_run(db, start) == start + timedelta(hours=3)
         db.get(models.Setting, "scheduler_enabled").value = False
         db.commit()

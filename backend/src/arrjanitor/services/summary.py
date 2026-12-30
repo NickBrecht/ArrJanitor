@@ -162,6 +162,8 @@ def _waits(c: CandidateOut) -> str:
             return f"waits, because this tracker has problems; the waiting time starts again when it works{end}"
         if ReasonCode.UNREGISTERED_TRACKER_HOLD in codes:
             return f"held back, because many torrents of this tracker were reported at once{end}"
+        if ReasonCode.AWAITS_FULL_SCAN in codes:
+            return "its waiting time is over; the next full scan decides whether it can be removed"
         if ReasonCode.UNREGISTERED_STILL_LISTED in codes:
             still = c.approval_revoked is not None and c.approval_revoked.cause == "still_listed"
             tail = "; your approval was withdrawn" if still and not c.approval_revoked.in_advance else ""

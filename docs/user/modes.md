@@ -142,9 +142,27 @@ records the change.
 
 ## Scans and the scheduler
 
-Scans run on a schedule (**Settings > Schedule**: *Scan on a schedule*, *Scan every (minutes)*, 5 minutes to 7 days,
-default 60 minutes) or when you press **Scan now** on the dashboard. A scan in which any Sonarr, Radarr, download client
-or Plex server could not be read is `partial`: **no action runs** in it, in any mode.
+There are two kinds of scans (**Settings > Schedule**). The dashboard shows when each of them runs next.
+
+| | Full scan | Recheck |
+|---|---|---|
+| Reads | Sonarr, Radarr, Plex and the download clients | the download clients only, and Prowlarr if you use it |
+| Looks at | everything | torrents that ArrJanitor already knows |
+| Finds newly replaced torrents | yes | no |
+| Removes | yes, by your mode and approvals | **never** |
+| Runs | once a day at the time of the [daily check](#approving-in-advance), 04:00 by default, or at an interval of your choice; and when you press **Scan now** | every 3 hours |
+
+A recheck keeps seeding times, ratios, seeders and tracker messages up to date, notices when a tracker has problems or a
+torrent works again, and starts the waiting time of unregistered torrents earlier. Whether an unregistered torrent can
+be removed is decided by a full scan only.
+
+With one full scan a day, that run also removes what you approved in advance. **The longer the time between full scans,
+the later a replaced torrent is found.** For most libraries once a day is enough. Approving something that is ready
+still acts at once.
+
+New installations use both. If you upgraded from version 2.0, your scan interval stays as it was, rechecks are off, and
+you can switch in Settings. A scan in which any Sonarr, Radarr, download client or Plex server could not be read is
+`partial`: **no action runs** in it, in any mode.
 
 ## When a torrent list is not trusted
 

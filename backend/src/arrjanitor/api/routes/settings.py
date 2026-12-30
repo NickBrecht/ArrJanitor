@@ -47,7 +47,7 @@ def patch_settings(
             row.value = value
     if changes.get("clean_unregistered") is False:
         unregistered.clear(db)  # SPEC 5.7: off = nothing about trackers is kept (the owner's marks are)
-    if {"daily_check_enabled", "daily_check_time"} & changes.keys():
+    if {"daily_check_enabled", "daily_check_time", "full_scan_daily", "scheduler_enabled"} & changes.keys():
         daily.reset(db, request.app.state.runs.clock())  # SPEC 6.7 V3: counts from now on
     db.commit()
     if changes:

@@ -88,10 +88,15 @@ def reset(db: Session, now: datetime) -> None:
     row.last_due_at, row.pending_due_at, row.attempts, row.next_attempt_at = now, None, 0, None
 
 
+def full_scan(settings: dict) -> bool:
+    """The daily run is the full scan as well, so it runs whether or not something is approved (SPEC 7.1 S3)."""
+    return bool(settings["scheduler_enabled"] and settings["full_scan_daily"])
+
+
 def due(db: Session, settings: dict, now: datetime) -> datetime | None:
     """The due time to handle now, or None. Marks due times without anything to do as handled. The caller commits."""
     row = job(db, now)
-    if not settings["daily_check_enabled"]:
+    if not settings["daily_check_enabled"] and not full_scan(settings):
         return None
     latest = latest_due(now, settings["daily_check_time"], zone())
     if row.pending_due_at is not None and latest <= row.pending_due_at:  # tried before and not finished
@@ -102,7 +107,7 @@ def due(db: Session, settings: dict, now: datetime) -> datetime | None:
         return None if waiting else row.pending_due_at
     if latest <= row.last_due_at:
         return None
-    if not outstanding(db):
+    if not full_scan(settings) and not outstanding(db):
         row.last_due_at, row.pending_due_at, row.attempts, row.next_attempt_at = latest, None, 0, None
         return None
     return latest

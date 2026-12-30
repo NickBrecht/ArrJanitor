@@ -29,8 +29,8 @@ ArrJanitor can list these torrents and remove them **after you approve**. This i
 
 1. The tracker's message is known to mean that. ArrJanitor knows wordings such as "Unregistered torrent", "torrent not
    registered with this tracker", "This torrent does not exist", "Trumped: ..." and "Complete Season Uploaded: ...".
-2. It said so in at least 3 scans in a row **and** for at least 48 hours (both can be changed). One good or empty answer
-   starts the count again; so does a restart of the client.
+2. It said so in at least 3 scans in a row (rechecks count) **and** for at least 48 hours (both can be changed). One
+   good or empty answer starts the count again; so does a restart of the client.
 3. All trackers of the torrent say so. Deluge shows the answer of only one tracker; a torrent with several trackers
    waits there, because ArrJanitor cannot see the others.
 

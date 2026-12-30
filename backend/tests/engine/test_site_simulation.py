@@ -102,3 +102,18 @@ def test_real_deletions(n, deleted, site, offered, removed) -> None:
         assert b == {}
     else:
         assert set(b) == set(gone) and max((x - 101) / 24 for x in b.values()) == pytest.approx(removed, abs=0.3)
+
+
+def test_a_look_every_three_hours_and_the_daily_scan_offers() -> None:
+    """SPEC 7.1 S2. Looking every 3 h lets 21 outages through when a torrent is offered at once, because the end of the
+    48 h is noticed sooner. Offered only by the daily full scan it is no worse than two scans a day (17 outages, 29)."""
+    at_once, daily, torrents = set(), set(), 0
+    for number, o, _, n, says in the_270_outages():
+        moments, _ = timeline(n, [0, 96, *range(100, 100 + o.hours + 18, 3)], says)
+        if any(m.eligible for m in moments):
+            at_once.add(number)
+        offered = {i for m in moments if (int(m.hour) - 112) % 24 == 0 for i in m.eligible}
+        if offered:
+            daily.add(number)
+            torrents += len(offered)
+    assert len(at_once) == 21 and len(daily) <= 17 and torrents <= 29

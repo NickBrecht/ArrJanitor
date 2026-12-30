@@ -19,6 +19,10 @@ ratio is below the minimum. The candidate shows the reasons and, where it can be
 become eligible. You can [approve it in advance](modes.md#approving-in-advance), so that it is removed once it is ready,
 or [force the removal now](modes.md#forcing-a-removal-now).
 
+**A movie was upgraded an hour ago. Why is the old torrent not listed?**
+Replaced torrents are found by a full scan, once a day by default. Press **Scan now** if you do not want to wait. See
+[Scans and the scheduler](modes.md#scans-and-the-scheduler).
+
 **I approved something in advance and it is still there.** The candidate shows the expected date. It is later than you
 think when the limit per scan is reached (the rest follow the next night), when a torrent with the same data is not
 approved yet, or when a rule changed. If the approval ended, the candidate says why.
