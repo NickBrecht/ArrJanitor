@@ -1317,8 +1317,18 @@ class RunManager:
             if not isinstance(exc, IntegrationError | UrlError):
                 log.exception("asking Prowlarr failed")
             out = listings.Outcome(error=safe_error(exc))
-        listings.store(db, work, out, run_id, now)
+        lost = listings.store(db, work, out, run_id, now)
         db.commit()
+        for host, indexer, why in lost:
+            events.emit(
+                EventName.TRACKER_NOT_CHECKABLE,
+                LogLevel.WARNING,
+                f"{host}: {why}",
+                run_id=run_id,
+                tracker_host=host,
+                indexer_name=indexer,
+                cause="control_failed",
+            )
         for r in out.rows:
             if not r.control:
                 events.emit(

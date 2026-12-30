@@ -2565,6 +2565,13 @@ export interface components {
          * @description Which indexer shows the site of a tracker. One entry per tracker host of the current torrents.
          */
         PairOut: {
+            /**
+             * Cannot Check
+             * @default false
+             */
+            cannot_check: boolean;
+            /** Failing Since */
+            failing_since?: string | null;
             /** Indexer Id */
             indexer_id: number | null;
             /** Indexer Name */

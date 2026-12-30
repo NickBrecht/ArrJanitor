@@ -916,11 +916,19 @@ due is never searched, so nothing is sent for healthy torrents except the contro
 
 *Control.* The first search for a tracker host in a run is for a living torrent of the same tracker. Each host has its
 own, also when two hosts are paired with one indexer: one of them may be paired by mistake, and the other one's torrents
-would prove nothing about it. It is a torrent of the tracker (complete, tracker answers OK): the one the last good
-control found if it still qualifies, else another one, at most two tries. If none is found the same way, the torrents of
-that host get `CONTROL_FAILED` without a search. Without any living torrent: `NO_CONTROL`. For films the control has to
-show that the year in the query is understood; before `on` the control must be a film when the torrent is one, and match
-by year.
+would prove nothing about it. It is a torrent of the tracker (complete, tracker answers OK), at most two tries per run,
+chosen from what `listing_search` says about earlier controls: first the ones that were found, the latest first; then
+the ones never tried; then the ones missed longest ago. So after a failed control other torrents have their turn, until
+one is found. Within that the kind of the torrent to be checked comes first (a show with its season, a film with its
+year), then what is easy to find in this order, then titles that an arr knew.
+
+If no control is found, "not found" says nothing and the torrents of that host get `CONTROL_FAILED`; without any living
+torrent `NO_CONTROL`. They are searched all the same: **found is proof on its own** and holds the torrent back. Hosts
+whose control works are served first, so that a wrong pair does not use up the searches of a right one on the same
+indexer. When controls failed on three days in a row (an indexer that was down does not count), the tracker *cannot be
+checked*: `PairOut.cannot_check`, `failing_since` and a `problem` that says why, and the log event
+`tracker_not_checkable`, once. One good control ends it. For films the control has to show that the year in the query is
+understood; before `on` the control must be a film when the torrent is one, and match by year.
 
 *Query.* `engine.search_target`: title and season for episodes and packs, title and year for movies, read from the
 release title under which an arr grabbed it, else from the name in the client. No title: `NO_TITLE`. The season is asked
@@ -965,9 +973,9 @@ stays `CUT_OFF`. This applies to the control as well.
 A new streak (U4) starts without evidence. With Prowlarr removed or switched off `listings` is empty.
 
 **P6 Kept.** `listing_search` holds one row per check with the searches sent for it and how many results each gave (2
-when narrowed), and per check that ended without one (`NO_CONTROL`, `CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do
-not count for the limit), for 30 days. Audit: `listing_contradiction` when a torrent becomes `LISTED` and when that
-ends. Single checks are log events (11.1), not audit entries.
+when narrowed), and per check that ended without one (`NO_TITLE`, `NO_INDEXER`; these do not count for the limit), for
+30 days. Audit: `listing_contradiction` when a torrent becomes `LISTED` and when that ends. Single checks are log events
+(11.1), not audit entries.
 
 **Simulation** (`tests/engine/test_site_simulation.py`; 270 outages, two scans a day, of which 17 let 29 living torrents
 through the rules of 5.7; "would be removed" by 5.10, mean of 100 worlds):

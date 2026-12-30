@@ -155,7 +155,23 @@ def _hosts(db: Session) -> Counter[str]:
     return Counter(h for hosts in db.scalars(select(models.Torrent.tracker_hosts)) for h in set(hosts or ()))
 
 
-def _pair(host: str, n: int, p: models.IndexerPair | None, hint: IndexerInfo | None = None) -> PairOut:
+def _keys(db: Session) -> dict[str, set[tuple[int, str]]]:
+    out: dict[str, set[tuple[int, str]]] = {}
+    t = models.Torrent
+    for cid, h, hosts in db.execute(select(t.client_id, t.hash, t.tracker_hosts)):
+        for host in hosts or ():
+            out.setdefault(host, set()).add((cid, h))
+    return out
+
+
+def _pair(
+    host: str,
+    n: int,
+    p: models.IndexerPair | None,
+    hint: IndexerInfo | None = None,
+    state: listings.ControlState | None = None,
+) -> PairOut:
+    state = state or listings.ControlState()
     if p is None:
         return PairOut(
             tracker_host=host,
@@ -172,6 +188,8 @@ def _pair(host: str, n: int, p: models.IndexerPair | None, hint: IndexerInfo | N
         state=PairState(p.state),
         problem=p.problem,
         last_checked_at=p.last_checked_at,
+        cannot_check=state.cannot_check,
+        failing_since=state.failing_since,
     )
 
 
@@ -180,6 +198,8 @@ def list_pairs(request: Request, _: Auth, db: Db) -> list[PairOut]:
     """Most torrents first. Without an answer from Prowlarr there are no suggestions."""
     cfg = listings.config(_row(db))
     hosts, rows = _hosts(db), {p.tracker_host: p for p in db.scalars(select(models.IndexerPair))}
+    keys = _keys(db)
+    states = {h: listings.control_state(db, p.indexer_id, keys.get(h, ())) for h, p in rows.items() if p.indexer_id}
     db.commit()
     indexers: list[IndexerInfo] = []
     if any(h not in rows for h in hosts):
@@ -188,7 +208,7 @@ def list_pairs(request: Request, _: Auth, db: Db) -> list[PairOut]:
         except ApiError:
             pass  # the page still shows what is stored; /indexers says what is wrong
     return [
-        _pair(h, n, rows.get(h), None if h in rows else listings.suggestion(h, indexers))
+        _pair(h, n, rows.get(h), None if h in rows else listings.suggestion(h, indexers), states.get(h))
         for h, n in sorted(hosts.items(), key=lambda x: (-x[1], x[0]))
     ]
 
@@ -273,17 +293,23 @@ def test_pair(tracker_host: str, body: PairIn, request: Request, p: Auth, db: Db
     if left <= 0:
         raise conflict("the daily number of searches on this indexer is used up; try again tomorrow or raise it")
     _, info = _choose(request, db, host, body.indexer_id)
-    found = (runs.engine.search_target(last_seen_info(t.client_id, t), None) for t in _living(db, host)[:50])
-    target = next((t for t in found if t is not None), None)
-    if target is None:
+    pool = _living(db, host)[: listings.CONTROL_POOL]
+    found = (runs.engine.search_target(last_seen_info(t.client_id, t), None) for t in pool)
+    keys = frozenset(_keys(db).get(host, ()))
+    state = listings.control_state(db, info.id, keys)
+    known = {t.hash for t in pool if t.arr_instance_ids}
+    targets = listings.choose_controls((t for t in found if t is not None), state, None, known)
+    if not targets:
         raise conflict("there is no working torrent of this tracker with a title to look for")
     cfg = listings.config(_row(db))
     counts = listings.result_counts(db).get(info.id, {})
     db.commit()
     work = listings.Work(
-        due={host: [target]},
-        controls={host: [target]},
+        due={host: targets[:1]},
+        controls={host: targets},
         indexer={host: info.id},
+        states={host: state},
+        torrents={host: keys},
         left={info.id: left},
         counts={info.id: counts},
         names={info.id: info.name},
@@ -314,4 +340,5 @@ def test_pair(tracker_host: str, body: PairIn, request: Request, p: Auth, db: Db
         return PairTestOut(ok=False, by_hash=False, message=f"Not found. {why or ''}".strip())
     _note(db, p, host, f"found on indexer '{info.name}'")
     how = "by its info hash, so the pair is certain" if good[1] else "by size or name; this indexer shows no hashes"
-    return PairTestOut(ok=True, by_hash=good[1], message=f"{target.name} was found {how}.")
+    name = next(t.name for t in targets if t.key == good[0])
+    return PairTestOut(ok=True, by_hash=good[1], message=f"{name} was found {how}.")

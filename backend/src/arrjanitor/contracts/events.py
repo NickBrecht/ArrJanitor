@@ -42,6 +42,7 @@ class EventName(StrEnum):
     CLIENT_LIST_ACCEPTED = "client_list_accepted"
     LISTING_CHECK = "listing_check"  # one Prowlarr search for one torrent
     LISTING_CONTRADICTION = "listing_contradiction"  # tracker and site disagree, or agree again
+    TRACKER_NOT_CHECKABLE = "tracker_not_checkable"  # its control search failed on three days in a row (SPEC 5.9)
     WOULD_REMOVE = "would_remove"  # "Show only" (SPEC 5.10)
     PROWLARR_FAILED = "prowlarr_failed"
     CONFIG_CHANGED = "config_changed"

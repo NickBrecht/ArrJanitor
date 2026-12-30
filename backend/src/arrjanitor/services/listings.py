@@ -5,6 +5,7 @@ the stored evidence. How a torrent is looked for and what an answer means is the
 from __future__ import annotations
 
 import dataclasses
+import re
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -38,6 +39,8 @@ KEEP = timedelta(days=30)
 STEP_S = 120.0
 SEARCH_MIN_S = 5.0  # with less time left no search is started
 CONTROL_TRIES = 2
+CONTROL_DAYS = 3  # a tracker whose control failed on so many days in a row cannot be checked
+CONTROL_POOL = 500  # working torrents looked at to choose from
 V, X = ListingVerdict, ListingCause
 USED = ("confirmed", "proven")
 
@@ -144,6 +147,80 @@ def first_check_from(since: datetime, min_age: timedelta) -> datetime:
     return max(since, since + min_age - DAY)
 
 
+# ---------------------------------------------------------------------------------------------- the control
+
+
+@dataclass(frozen=True)
+class ControlState:
+    """What earlier control searches for the torrents of one tracker showed, from ``listing_search`` (30 days)."""
+
+    found: Mapping[TorrentKey, datetime] = field(default_factory=dict)
+    missed: Mapping[TorrentKey, datetime] = field(default_factory=dict)  # and not found later
+    failing_since: datetime | None = None  # first failure after the last success
+    failed_days: int = 0  # days with failures since then
+
+    @property
+    def cannot_check(self) -> bool:
+        return self.failed_days >= CONTROL_DAYS
+
+    def text(self, indexer: str) -> str:
+        n = len(self.missed)
+        return (
+            f"cannot be checked: on {self.failed_days} days in a row none of the working torrents that were looked for "
+            f"({n} so far) was found on '{indexer}'. Is this the right site for the tracker?"
+        )
+
+
+def control_state(db: Session, indexer_id: int, keys: Collection[TorrentKey]) -> ControlState:
+    """``keys``: the torrents of the tracker. An indexer that was down or not asked says nothing about them."""
+    s = models.ListingSearch
+    found: dict[TorrentKey, datetime] = {}
+    missed: dict[TorrentKey, datetime] = {}
+    failures: list[datetime] = []
+    rows = select(s).where(s.control.is_(True), s.searches > 0, s.indexer_id == indexer_id).order_by(s.at, s.id)
+    for r in db.scalars(rows):
+        key = (r.client_id, r.hash)
+        if key not in keys:
+            continue
+        if r.verdict in (V.LISTED.value, V.MAYBE_LISTED.value):
+            found[key] = r.at
+            missed.pop(key, None)
+            failures.clear()
+        elif r.cause not in (X.INDEXER_DOWN.value, X.FAILED.value, X.LIMIT.value):
+            missed[key] = r.at
+            failures.append(r.at)
+    return ControlState(found, missed, failures[0] if failures else None, len({t.date() for t in failures}))
+
+
+def kind_of(t: SearchTarget) -> int:
+    """How sites find a title: 0 a show with its season, 1 a film with its year, 2 neither."""
+    if re.search(r"\bS\d{2,4}$", t.query, re.IGNORECASE):
+        return 0
+    return 1 if re.search(r"\s(?:19|20)\d\d$", t.query) else 2
+
+
+def choose_controls(
+    targets: Iterable[SearchTarget], state: ControlState, like: SearchTarget | None, known_titles: Collection[str]
+) -> list[SearchTarget]:
+    """Found before, latest first; then the ones not tried yet; then the ones missed longest ago. So a failed control is
+    followed by other torrents the next day. Within that: the kind of the torrent that is checked, then what is easy to
+    find, then titles that an arr knew. ``targets`` in the order of preference otherwise."""
+    kind = kind_of(like) if like is not None else None
+
+    def rank(item: tuple[int, SearchTarget]) -> tuple:
+        n, t = item
+        found, missed = state.found.get(t.key), state.missed.get(t.key)
+        again = found is not None and missed is None
+        when = -found.timestamp() if again and found else missed.timestamp() if missed else 0.0
+        k = kind_of(t)
+        group = 0 if again else 2 if missed else 1
+        if group == 2:
+            return group, when, k != kind, k, t.key[1] not in known_titles, n
+        return group, k != kind, when if again else 0.0, k, t.key[1] not in known_titles, n
+
+    return [t for _, t in sorted(enumerate(targets), key=rank)][:CONTROL_TRIES]
+
+
 # ---------------------------------------------------------------------------------------------- one run
 
 
@@ -162,6 +239,8 @@ class Work:
     names: dict[int, str] = field(default_factory=dict)
     rows: list[models.ListingSearch] = field(default_factory=list)  # decided without asking
     waiting: int = 0
+    states: dict[str, ControlState] = field(default_factory=dict)
+    torrents: dict[str, frozenset[TorrentKey]] = field(default_factory=dict)  # tracker host -> its torrents
 
     def __bool__(self) -> bool:
         return bool(self.due or self.rows)
@@ -292,22 +371,23 @@ def prepare(
             work.indexer[host] = idx
             work.left[idx] = row.searches_per_day - used.get(idx, 0)
             work.counts[idx] = counts.get(idx, {})
-            last = (pair.control_client_id, pair.control_hash)
-            # the last good one first, then those with a title from an arr, then the newest: odd names are rare there
-            pool = sorted(
+            on_host = [k for k, x in torrents.items() if host in c.tracker_hosts(x.trackers)]
+            work.torrents[host] = frozenset(on_host)
+            work.states[host] = state = control_state(db, idx, work.torrents[host])
+            # the newest first, but never without the ones that were found before
+            newest = sorted(
                 by_host.get(host, ()),
                 key=lambda k: (
-                    k != last,
-                    k[1] not in titles,
-                    -(torrents[k].completed_at or datetime.min.replace(tzinfo=now.tzinfo)).timestamp()
-                    if torrents[k].completed_at
-                    else 0,
+                    k not in state.found,
+                    -(done.timestamp() if (done := torrents[k].completed_at) else 0),
                     k,
                 ),
             )
-            found = (target(k) for k in pool[:50])
-            work.controls[host] = [x for x in found if x is not None][:CONTROL_TRIES]
+            pool = [x for k in newest[:CONTROL_POOL] if (x := target(k)) is not None]
+            work.controls[host] = choose_controls(pool, state, t, titles)
         work.due.setdefault(host, []).append(t)
+    # trackers whose control works first: a wrong pair must not use up the searches of a right one on the same indexer
+    work.due = dict(sorted(work.due.items(), key=lambda x: work.states[x[0]].failed_days))
     return work
 
 
@@ -406,6 +486,10 @@ def ask(
                     out.problems[host] = "the indexer did not answer"
         if control_only or stop is X.LIMIT:
             continue  # LIMIT: tomorrow again
+        # without a control "not found" says nothing, but "found" is proof on its own
+        blind = stop if stop in (X.CONTROL_FAILED, X.NO_CONTROL) else None
+        if blind is not None:
+            stop = None
         for t in targets:
             if stop is not None:
                 out.rows.append(_row(now, name, t.key, no_answer(stop), control=False))
@@ -417,8 +501,11 @@ def ask(
                 return _cut_short(out, now, name, t.key, sent)
             if result.cause is X.LIMIT:
                 break
+            down = result.cause in (X.INDEXER_DOWN, X.FAILED)
+            if blind is not None and not down and result.verdict not in (V.LISTED, V.MAYBE_LISTED):
+                result = dataclasses.replace(result, verdict=V.NO_ANSWER, cause=blind)
             out.rows.append(_row(now, name, t.key, result, control=False, answers=sent))
-            if result.cause in (X.INDEXER_DOWN, X.FAILED):
+            if down:
                 break
     return out
 
@@ -432,11 +519,14 @@ def _cut_short(
     return out
 
 
-def store(db: Session, work: Work, out: Outcome, run_id: int | None, now: datetime) -> None:
-    """Right after the searches, whatever becomes of the run: they were sent. The caller commits."""
+def store(db: Session, work: Work, out: Outcome, run_id: int | None, now: datetime) -> list[tuple[str, str, str]]:
+    """Right after the searches, whatever becomes of the run: they were sent. The caller commits. Returns the trackers
+    that cannot be checked from now on: (host, indexer, why)."""
+    lost: list[tuple[str, str, str]] = []
     for r in out.rows:
         r.run_id = run_id
     db.add_all(out.rows)
+    db.flush()
     row = get(db)
     if row is not None:
         if out.error is not None:
@@ -455,7 +545,13 @@ def store(db: Session, work: Work, out: Outcome, run_id: int | None, now: dateti
                 p.state = "proven"
         elif host in out.problems:
             p.problem, p.last_checked_at = out.problems[host], now
+            state = control_state(db, p.indexer_id, work.torrents.get(host, frozenset()))
+            if state.cannot_check:
+                p.problem = state.text(p.indexer_name or "")
+                if not work.states.get(host, ControlState()).cannot_check:
+                    lost.append((host, p.indexer_name or "", p.problem))
     db.execute(delete(models.ListingSearch).where(models.ListingSearch.at < now - KEEP))
+    return lost
 
 
 # ---------------------------------------------------------------------------------------------- in words

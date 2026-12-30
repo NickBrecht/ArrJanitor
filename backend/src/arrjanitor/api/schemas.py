@@ -347,6 +347,10 @@ class PairOut(Model):
     state: PairState
     problem: str | None = None  # e.g. "the indexer no longer exists", "the last control search failed"
     last_checked_at: datetime | None = None
+    # its control search failed on three days in a row: no torrent of this tracker gets an answer, except when it is
+    # found. ``problem`` says why
+    cannot_check: bool = False
+    failing_since: datetime | None = None  # first failed control since the last good one
 
 
 class PairIn(Model):
