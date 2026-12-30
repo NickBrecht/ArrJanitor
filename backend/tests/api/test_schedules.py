@@ -157,6 +157,9 @@ def test_a_recheck_starts_and_counts_the_streak_and_a_full_scan_offers(rh: Harne
     assert late.hash not in [x["hash"] for x in rh.candidates()], "a candidate only in a full scan"
     x = m.cand(dead.hash)
     assert x["status"] == "waiting" and x["reasons"][0]["code"] == "awaits_full_scan" and x["unregistered"]["scans"] > 3
+    stats = rh.client.get("/api/v1/runs").json()["items"][0]["stats"]
+    statuses = [k["status"] for k in rh.candidates()]
+    assert (stats["eligible"], stats["waiting"], stats["unregistered"]) == (0, 1, 1) and statuses == ["waiting"]
     assert x["auto_removal"]["ready"] is False and "next full scan" in x["summary"], x["summary"]
     assert [k["verdict"] for k in x["listing"]["checks"]] == ["absent", "absent"], "Prowlarr is asked in a recheck, too"
     rh.client.app.state.integrations.make_arr_client = real

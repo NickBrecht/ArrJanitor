@@ -66,6 +66,10 @@ def unmet(u: UnmetRule) -> str:
     code, have, need = u.code, u.have, u.need
     if code is ReasonCode.UNREGISTERED_TRACKER_HOLD:
         return "held back, because many torrents of this tracker were reported at once"
+    if code is ReasonCode.UNREGISTERED_STILL_LISTED:
+        return "the tracker's own site still lists it"
+    if code.value.startswith("unregistered") and (have is None or need is None):
+        return "the tracker's answer is not certain yet"
     if code is ReasonCode.SEED_DATA_UNKNOWN or have is None or need is None:
         what = "ratio" if u.unit is UnmetUnit.RATIO else "seeding time"
         return f"{what} unknown" + (f", {_amount(need, u.unit)} needed" if need is not None else "")
@@ -174,6 +178,7 @@ def _waits(c: CandidateOut) -> str:
             return "waits, because the client does not show what its other trackers say"
         if ReasonCode.UNREGISTERED_NOT_PERSISTENT in codes:
             return f"waits until it has been seen in {u.required_scans} scans and until {day(u.confirmed_from)}"
+        return "waits; the next full scan looks at it again"
     needs = []
     if ReasonCode.SEED_TIME_NOT_MET in codes:
         needs.append("more seeding time")

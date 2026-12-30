@@ -384,6 +384,8 @@ class AutoRemovalOut(Model):
     reasons: list[ReasonOut]  # why not
     message: str  # one plain sentence
     since: datetime | None  # when it became ready
+    # when its site was searched and did not list it, as far as that counts: none, one, or the first and the latest
+    confirmed_at: list[datetime] = []
 
 
 class WouldRemoveOutcome(StrEnum):

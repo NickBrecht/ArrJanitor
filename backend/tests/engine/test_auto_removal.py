@@ -51,7 +51,7 @@ def test_still_listed_waits_with_a_date_and_can_be_forced() -> None:
     d = decide(snap(check(1, V.LISTED)))
     until = NOW + 6 * DAY
     assert d.status is DecisionStatus.WAITING and codes(d)[0] is R.UNREGISTERED_STILL_LISTED
-    assert d.eligible_at == until and "still listed" in d.reasons[0].message
+    assert d.eligible_at is None and "still listed" in d.reasons[0].message
     assert d.unmet == (UnmetRule(R.UNREGISTERED_STILL_LISTED, None, None, None, until),) and d.force_blockers == ()
     assert plan([d], mode=Mode.AUTO, approved=[KA], max_actions=9).actions == ()
     assert len(plan_forced([d], [ForceOrder(KA)]).plan.actions) == 1

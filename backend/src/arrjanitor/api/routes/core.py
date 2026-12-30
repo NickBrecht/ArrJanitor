@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import case, delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from arrjanitor.contracts.models import (
     CandidateKind,
@@ -420,6 +420,9 @@ def _check_verb(
                 if cand.requires_approval
                 else "approve is only available in manual mode"
             )
+        db = object_session(cand)
+        if unreg and db is not None and listings.contradicted_now(db, cand, datetime.now(UTC)):
+            raise ApiError(409, ErrorCode.CONFLICT, advance_service.STILL_LISTED, {"reason": "still_listed"})
         if current is CandidateStatus.WAITING:
             if not in_advance:
                 raise refused

@@ -102,6 +102,24 @@ def evidence(db: Session, since: Mapping[TorrentKey, datetime]) -> dict[TorrentK
     return {k: tuple(_check(r) for r in rows) for k, rows in rows_for(db, since).items()}
 
 
+def contradicted(checks: Iterable[ListingCheck], now: datetime) -> bool:
+    """P5: the latest real answer still counts and says that the site lists the torrent."""
+    real = [x for x in checks if x.result.verdict is not V.NO_ANSWER and x.checked_at > now - VALID]
+    return bool(real) and real[-1].result.verdict is V.LISTED
+
+
+def contradicted_now(db: Session, cand: models.Candidate, now: datetime) -> bool:
+    """For one candidate, also before the next run has drawn its conclusion from the last search."""
+    if cand.kind != c.CandidateKind.UNREGISTERED.value or not cand.unregistered:
+        return False
+    row = get(db)
+    if row is None or not row.enabled:
+        return False
+    key = (cand.client_id, cand.hash)
+    rows = rows_for(db, {key: datetime.fromisoformat(cand.unregistered["since"])}).get(key, ())
+    return contradicted((_check(r) for r in rows), now)
+
+
 def next_check(checks: Iterable[ListingCheck], from_: datetime) -> datetime:
     """P3: when a torrent is looked up (again). ``from_``: the earliest time for the first check."""
     checks = tuple(checks)

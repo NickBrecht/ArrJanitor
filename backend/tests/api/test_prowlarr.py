@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -138,11 +138,14 @@ def test_absent_twice_a_day_apart_is_shown_and_removes_nothing(rh: Harness) -> N
     after(m, 25)
     x = m.cand(dead.hash)["auto_removal"]
     assert x["ready"] is False and "would not remove it" in x["message"], x
+    assert len(x["confirmed_at"]) == 1 and "UTC" not in str([x["message"], x["reasons"]]), "the UI shows local time"
     after(m, 24.5)
     x = m.cand(dead.hash)
     assert x["status"] == "pending_approval" and x["auto_removal"]["ready"] is True, x["auto_removal"]
     assert "Nothing is removed yet" in x["auto_removal"]["message"] and x["auto_removal"]["since"]
     assert len(m.audit("would_remove")) == 1
+    times = [datetime.fromisoformat(t) for t in x["auto_removal"]["confirmed_at"]]
+    assert len(times) == 2 and times[1] - times[0] >= timedelta(hours=24)
     dash = rh.client.get("/api/v1/dashboard").json()
     assert (dash["would_remove"], dash["would_remove_not_yet"], dash["would_remove_wrong"]) == (1, 0, 0)
     assert dash["last_run"]["stats"]["would_remove"] == 1 and dash["prowlarr_error"] is None
@@ -165,7 +168,9 @@ def test_found_holds_it_and_ends_an_approval(rh: Harness) -> None:  # noqa: F811
     assert x["status"] == "waiting" and x["listing"]["contradicts"] is True and x["advance_approval"] is None
     assert x["approval_revoked"]["cause"] == "still_listed" and "site still lists it" in x["approval"]["message"]
     m.approve(dead.hash, 409)
-    assert "tracker's own site still lists it" in x["summary"]
+    assert "tracker's own site still lists it" in x["summary"] and x["eligible_at"] is None
+    assert "the tracker's own site still lists it" in [u["message"] for u in x["unmet"]]
+    assert "seeding" not in str([x["unmet"], x["summary"], x["reasons"]])
     assert m.audit("listing_contradiction")[0]["details"]["listed"] is True
     after(m, 40)
     assert m.cand(dead.hash)["status"] == "waiting", "the time is over, but tracker and site disagree"
@@ -404,7 +409,28 @@ def test_an_approval_right_after_the_search_uses_its_result(rh: Harness) -> None
     rh.scan()
     x = m.cand(dead.hash)
     assert x["status"] == "pending_approval" and x["listing"]["contradicts"] is True, "shown at once"
+    assert x["eligible_at"] is None and x["approval"]["ready_at"] is None and not x["approval"]["can_approve_now"]
+    for body in ({}, {"in_advance": True}):
+        r = rh.post(f"/api/v1/candidates/{x['id']}/approve", body)
+        assert r.status_code == 409 and "its own site still lists it" in r.json()["error"]["message"], r.text
+    bulk = rh.post("/api/v1/candidates/bulk", {"verb": "approve", "ids": [x["id"]]}).json()
+    assert bulk["updated"] == [] and "still lists it" in bulk["errors"][0]["message"] and bulk["apply_run_id"] is None
+    rh.wait()
+    assert m.calls == [] and m.cand(dead.hash)["status"] == "pending_approval"
+    m.verb(dead.hash, "skip")  # everything else stays possible
+
+
+def test_an_approval_from_before_the_contradiction_removes_nothing(rh: Harness) -> None:  # noqa: F811
+    """Approved, and stopped by the limit; then the site turns out to list it."""
+    m, site, dead = setup(rh, unregistered_min_hours=1, max_actions_per_run=0)
+    m.now += timedelta(hours=2)
+    rh.scan()
     m.verb(dead.hash, "approve")
+    assert m.cand(dead.hash)["status"] == "approved"
+    site.listed.add(dead.hash)
+    after(m, 25)
+    rh.patch("/api/v1/settings", {"max_actions_per_run": 10})
+    rh.scan()
     x = m.cand(dead.hash)
     assert m.calls == [] and x["status"] == "waiting" and x["approval_revoked"]["cause"] == "still_listed"
 

@@ -10,7 +10,6 @@ from sqlalchemy.sql import Select
 
 from arrjanitor.contracts.engine import UnmetRule, UnmetUnit
 from arrjanitor.contracts.models import CandidateKind, Mode, ReasonCode
-from arrjanitor.contracts.prowlarr import ListingVerdict
 from arrjanitor.db import models
 from arrjanitor.services import advance, client_lists, daily, force, listings, summary
 from arrjanitor.services.bootstrap import get_settings
@@ -307,11 +306,7 @@ def _listing_out(r: models.Candidate, rows: list[models.ListingSearch] | None, n
         )
         for x in reversed(checks[-10:])
     ]
-    # the latest real answer, also before the next run has drawn its conclusion from it
-    real = [
-        x for x in checks if x.result.verdict is not ListingVerdict.NO_ANSWER and x.checked_at > now - listings.VALID
-    ]
-    held = bool(real) and real[-1].result.verdict is ListingVerdict.LISTED
+    held = listings.contradicted(checks, now)
     return ListingOut(checks=out, contradicts=held, next_check_at=max(now, listings.next_check(checks, start)))
 
 
@@ -329,7 +324,9 @@ def _auto_out(r: models.Candidate) -> AutoRemovalOut | None:
     text = "Automatic mode would remove it without asking and keep its files. Nothing is removed yet: show only."
     if not a["ready"]:
         text = "Automatic mode would not remove it" + (f": {first[:1].lower()}{first[1:]}." if first else ".")
-    return AutoRemovalOut(ready=a["ready"], reasons=a["reasons"], message=text, since=a["since"])
+    return AutoRemovalOut(
+        ready=a["ready"], reasons=a["reasons"], message=text, since=a["since"], confirmed_at=a.get("confirmed_at") or []
+    )
 
 
 def _advance_out(
@@ -354,14 +351,14 @@ def _advance_out(
     )
 
 
-def _approval_out(r: models.Candidate, settings: dict) -> ApprovalInfoOut | None:
+def _approval_out(r: models.Candidate, settings: dict, contradicted: bool) -> ApprovalInfoOut | None:
     if r.status in (CandidateStatus.DONE.value, CandidateStatus.GONE.value):
         return None
-    may = advance.can(r, Mode(settings["mode"]), settings["daily_check_enabled"])
+    may = advance.can(r, Mode(settings["mode"]), settings["daily_check_enabled"], contradicted)
     return ApprovalInfoOut(
         can_approve_now=may.now,
         can_approve_in_advance=may.in_advance,
-        ready_at=r.eligible_at,
+        ready_at=None if contradicted else r.eligible_at,
         message=may.message,
         can_force=may.force,
     )
@@ -522,13 +519,15 @@ def candidate_out(
         listing = listing_rows(session, [r]) if session is not None else {}
     if settings is None:
         settings = get_settings(session) if session is not None else SETTINGS_DEFAULTS
+    shown = _listing_out(r, listing.get((r.client_id, r.hash)), datetime.now(UTC))
+    contradicted = shown is not None and shown.contradicts and r.kind == CandidateKind.UNREGISTERED.value
     out = CandidateOut(
         advance_approval=_advance_out(r, names, forecast),
-        approval=_approval_out(r, settings),
+        approval=_approval_out(r, settings, contradicted),
         unmet=_unmet_out(r.unmet),
         seeders=r.seeders,
         rare=bool(r.rare),
-        listing=_listing_out(r, listing.get((r.client_id, r.hash)), datetime.now(UTC)),
+        listing=shown,
         auto_removal=_auto_out(r),
         kind=r.kind,
         requires_approval=bool(r.requires_approval),
@@ -552,7 +551,7 @@ def candidate_out(
         status=r.status,
         decision=r.decision,
         superseded_at=r.superseded_at,
-        eligible_at=r.eligible_at,
+        eligible_at=None if contradicted else r.eligible_at,
         rule_id=r.rule_id,
         rule_name=r.rule_name,
         tracker_host=r.tracker_host,

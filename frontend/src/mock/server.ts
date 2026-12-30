@@ -254,7 +254,7 @@ function autoRemoval(c: Candidate): Candidate['auto_removal'] {
   if (c.unregistered?.data_choice === 'delete') reasons.push({ code: 'auto_data_not_kept', message: 'You decide about torrents whose files would be deleted.' })
   if (absent < 2) reasons.push({ code: 'auto_not_confirmed', message: fx.prowlarr.current ? `Its site has to be looked at twice, a day apart, without finding it. So far: ${absent}.` : 'Prowlarr is not set up, so its site cannot be looked at.' })
   const ready = reasons.length === 0
-  return { ready, reasons, since: ready ? checks[0].checked_at : null, message: ready ? 'It would be removed without asking; its files would stay.' : `It would not be removed without asking: ${reasons[0].message}` }
+  return { ready, reasons, confirmed_at: checks.filter((x) => x.verdict === 'absent').slice(0, 2).map((x) => x.checked_at), since: ready ? checks[0].checked_at : null, message: ready ? 'It would be removed without asking; its files would stay.' : `It would not be removed without asking: ${reasons[0].message}` }
 }
 function out(c: Candidate): Candidate {
   const a = c.advance_approval

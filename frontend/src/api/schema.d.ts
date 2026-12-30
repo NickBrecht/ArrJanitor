@@ -1173,6 +1173,11 @@ export interface components {
          * @description SPEC 5.10 "Show only": would automatic mode remove it without asking?
          */
         AutoRemovalOut: {
+            /**
+             * Confirmed At
+             * @default []
+             */
+            confirmed_at: string[];
             /** Message */
             message: string;
             /** Ready */

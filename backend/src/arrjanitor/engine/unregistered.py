@@ -184,7 +184,7 @@ class UnregisteredRules:
         listing = self._listing_reason(checks)
         if listing is not None and listing.code is ReasonCode.UNREGISTERED_STILL_LISTED:
             wait.insert(0, listing)
-            eligible_at = _not_before(eligible_at, as_utc(checks[-1].checked_at) + LISTING_VALID)
+            eligible_at = None  # nobody knows when tracker and site will agree
 
         choice, why = self._data_choice(a, t, same, other, linked, unread)
         delete = choice is DataChoice.DELETE
@@ -328,7 +328,7 @@ class UnregisteredRules:
             why.append(Reason(ReasonCode.AUTO_DATA_NOT_KEPT, text))
         confirmed = self._confirmed(checks)
         if len(confirmed) < 2:
-            have = "not yet" if not confirmed else f"once, on {fmt_dt(confirmed[0])}"
+            have = "not yet" if not confirmed else "once"  # when: ``confirmed_at``
             text = f"The tracker's site must miss it twice, at least a day apart, and lately; so far {have}"
             why.append(Reason(ReasonCode.AUTO_NOT_CONFIRMED, text))
         return AutoRemoval(not why, tuple(why), confirmed)

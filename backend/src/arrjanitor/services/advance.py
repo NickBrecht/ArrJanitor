@@ -30,6 +30,10 @@ _NEVER_ENDS = {
         "client, or exclude it."
     ),
 }
+STILL_LISTED = (
+    "The tracker says it is gone, but its own site still lists it. You can approve it when both agree, or remove it "
+    "now if you are sure."
+)
 _UNHEALTHY = ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY.value
 
 SENTENCES = {
@@ -102,7 +106,7 @@ class Can:
     force: bool
 
 
-def can(cand: models.Candidate, mode: Mode, daily_on: bool) -> Can:
+def can(cand: models.Candidate, mode: Mode, daily_on: bool, contradicted: bool = False) -> Can:
     """V1 and 6.8 W2/W7 for one candidate, from its stored row."""
     status = S(cand.status)
     codes = {r.get("code") for r in cand.reasons or ()}
@@ -128,6 +132,9 @@ def can(cand: models.Candidate, mode: Mode, daily_on: bool) -> Can:
     if not needs:
         when = "in the next scan" if status is not S.WAITING else "when it is ready"
         return no(f"Automatic mode removes it by itself {when}; it needs no approval.")
+    still_listed = contradicted or ReasonCode.UNREGISTERED_STILL_LISTED.value in codes
+    if cand.kind == CandidateKind.UNREGISTERED.value and still_listed:
+        return no(STILL_LISTED)
     if status is S.APPROVED:
         if cand.advance_approval is None:
             return no("You approved it; it is removed by the next run.")
@@ -141,11 +148,6 @@ def can(cand: models.Candidate, mode: Mode, daily_on: bool) -> Can:
         return no(
             "Its tracker has problems, so what it says about this torrent cannot be believed now. You can approve it "
             "when the tracker works again."
-        )
-    if cand.kind == CandidateKind.UNREGISTERED.value and ReasonCode.UNREGISTERED_STILL_LISTED.value in codes:
-        return no(
-            "The tracker says it is gone, but its own site still lists it. You can approve it when both agree, or "
-            "remove it now."
         )
     if cand.advance_approval is not None:
         return no("You approved it in advance: the daily check removes it when it is ready.")

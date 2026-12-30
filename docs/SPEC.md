@@ -955,7 +955,9 @@ stays `CUT_OFF`. This applies to the control as well.
 - `LISTED`: from the next run on the unregistered decision **waits** with `UNREGISTERED_STILL_LISTED`. An approval,
   ordinary or in advance, is withdrawn with cause `still_listed`. The superseded path (U9) is not affected. The owner
   can skip, exclude or force it (6.8: it is in `unmet`, and `hit_and_run` counts as for an unproven message). It ends
-  with a later answer or after 7 days;
+  with a later answer or after 7 days. No ready date is given (`eligible_at` null): nobody knows when the two will
+  agree. `CandidateOut.listing.contradicts` is true from the moment of the search, and from then on approving, single,
+  bulk or in advance, is refused with 409 and this reason, also before the next run has drawn its conclusion;
 - `MAYBE_LISTED`, `ABSENT`: status and action stay as in 5.7; the reasons `LISTING_MAYBE` / `LISTING_ABSENT` tell the
   owner;
 - no real answer: as in 5.7, with `LISTING_NO_ANSWER` and why, if a check was tried.
@@ -999,16 +1001,17 @@ Values: `off` (default), `show_only`, and later `on`. **2.1.0-rc.1 offers `off` 
 - found `ABSENT` twice in this streak, at least 24 h apart, the latest at most 7 days ago, and since the first of them
   neither `LISTED` nor `MAYBE_LISTED` (`AUTO_NOT_CONFIRMED`). `NO_ANSWER` in between neither counts nor resets.
 
-**A2 Show only.** The candidate says "would be removed automatically" or why not, in every mode; one `would_remove`
-audit entry per streak when it becomes ready; counts in `RunStats` and on the dashboard. Nothing else changes, and
-approving works as before. *The record* (`would_remove`, `GET /unregistered/would-remove`), from which the owner decides
-whether to trust the automatic path: one row per torrent, written when it first becomes ready, with the tracker's
-message, the start of the streak and the two searches. Every later evaluated run updates what became of it:
-`still_deleted`; `removed` (by ArrJanitor); `left_client`; `listed_again` (found on the site later); **`working_again`**
-(a tracker accepted it later). The last one means that the removal would have been wrong. It is final, whatever happens
-afterwards, gets a `would_remove` audit entry with result `failed`, and is counted on the dashboard. A silent client or
-an error that means nothing changes no outcome. Rows survive the torrent, the candidate and the client; they are deleted
-180 days after the last change.
+**A2 Show only.** The candidate says "would be removed automatically" or why not, in every mode; the times of the two
+searches are values (`confirmed_at`), not text, so that the UI shows them in local time; one `would_remove` audit entry
+per streak when it becomes ready; counts in `RunStats` and on the dashboard. Nothing else changes, and approving works
+as before. *The record* (`would_remove`, `GET /unregistered/would-remove`), from which the owner decides whether to
+trust the automatic path: one row per torrent, written when it first becomes ready, with the tracker's message, the
+start of the streak and the two searches. Every later evaluated run updates what became of it: `still_deleted`;
+`removed` (by ArrJanitor); `left_client`; `listed_again` (found on the site later); **`working_again`** (a tracker
+accepted it later). The last one means that the removal would have been wrong. It is final, whatever happens afterwards,
+gets a `would_remove` audit entry with result `failed`, and is counted on the dashboard. A silent client or an error
+that means nothing changes no outcome. Rows survive the torrent, the candidate and the client; they are deleted 180 days
+after the last change.
 
 **A3 On (specified, not built in rc.1).** Only in automatic mode, only in the daily check (6.7 V3), which then also
 starts when something is ready. The second `ABSENT` must be at most 26 h old, so Prowlarr down for a day means no

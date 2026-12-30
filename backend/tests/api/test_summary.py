@@ -174,3 +174,24 @@ def test_approved_in_advance_and_withdrawn(monkeypatch: pytest.MonkeyPatch) -> N
     }  # fmt: skip
     text = summary.sentence(cand("seed_time_not_met", approval_revoked=gone))
     assert text.endswith("; your approval in advance was withdrawn: it was gone from the client and came back.")
+
+
+def test_no_seeding_words_for_unregistered_torrents() -> None:
+    """The owner read "seeding time unknown" as a duty that is not met. Every code of that path, with and without
+    numbers."""
+    from arrjanitor.contracts.engine import UnmetRule, UnmetUnit
+    from arrjanitor.contracts.models import ReasonCode
+
+    codes = [
+        x
+        for x in ReasonCode
+        if x.value.startswith(("unregistered", "listing_", "auto_")) or x is ReasonCode.AWAITS_FULL_SCAN
+    ]
+    assert len(codes) >= 14
+    for code in codes:
+        text = summary.sentence(cand(code.value, **UNREG))
+        assert "seed" not in text and "ratio" not in text and "its safety rules" not in text, (code, text)
+    for code in (x for x in codes if x.value.startswith("unregistered")):
+        for unit, have, need in ((None, None, None), (UnmetUnit.SECONDS, 3600, 7200), (UnmetUnit.SCANS, 1, 3)):
+            text = summary.unmet(UnmetRule(code, unit, have, need))
+            assert "seed" not in text and "ratio" not in text, (code, text)

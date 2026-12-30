@@ -491,6 +491,15 @@
         "additionalProperties": false,
         "description": "SPEC 5.10 \"Show only\": would automatic mode remove it without asking?",
         "properties": {
+          "confirmed_at": {
+            "default": [],
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Confirmed At",
+            "type": "array"
+          },
           "message": {
             "title": "Message",
             "type": "string"

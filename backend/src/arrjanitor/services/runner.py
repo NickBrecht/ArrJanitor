@@ -2377,16 +2377,14 @@ class RunManager:
             a = d.assessment
             unreg = d.kind is c.CandidateKind.UNREGISTERED
             since = a.superseded_at if not unreg else (a.unregistered.since if a.unregistered else None)
-            stats.superseded += not unreg
-            stats.unregistered += unreg
-            stats.bytes_reclaimable += d.reclaimable_bytes
-            stats.waiting += d.status is c.DecisionStatus.WAITING
-            stats.eligible += d.status is c.DecisionStatus.ELIGIBLE
             res = res_by_key.get(key)
             real = res if res is not None and res.status is not c.ActionStatus.DRY_RUN else None
             cand = cands.get(key)
             if recheck and cand is None:
                 continue  # a streak may begin here, a candidate only in a full scan
+            stats.superseded += not unreg
+            stats.unregistered += unreg
+            stats.bytes_reclaimable += d.reclaimable_bytes
             prev = CandidateStatus(cand.status) if cand and key not in came_back else None
             if real is not None and prev in lifecycle.STICKY:
                 prev = None  # decided while the action was already running: what happened counts
@@ -2418,6 +2416,8 @@ class RunManager:
             )
             if early:
                 new = CandidateStatus.WAITING
+            stats.waiting += early or d.status is c.DecisionStatus.WAITING
+            stats.eligible += d.status is c.DecisionStatus.ELIGIBLE and not early
             escalated = key in revoked and ordinary and new is CandidateStatus.APPROVED
             if escalated:  # approval no longer covers the action: ask again
                 new = CandidateStatus.PENDING_APPROVAL
