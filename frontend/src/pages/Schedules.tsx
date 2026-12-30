@@ -10,7 +10,8 @@ import { dailyCheckOff } from '../lib/advance'
 import { useApp, useFeedback } from '../lib/ctx'
 import { formatDate, formatRelative } from '../lib/format'
 import { runSummary } from '../lib/labels'
-import { FULL_SCAN_HELP, intervalText, RECHECK_HELP } from '../lib/schedules'
+import { Link } from '../lib/router'
+import { FULL_SCAN_HELP, intervalText, LATER_HELP, RECHECK_HELP } from '../lib/schedules'
 import { DailyCheckStatus } from './DailyCheck'
 
 /** When it runs next and how the last one ended. */
@@ -43,12 +44,47 @@ export function ScheduleStatus({ on, next, last, brief }: { on: boolean; next: s
   )
 }
 
+const OFFER_KEY = 'arrjanitor.schedules-offer'
+/** After an upgrade both schedules are off; say once that they exist. Kept per browser. */
+function Offer() {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(OFFER_KEY) === 'no'
+    } catch {
+      return false
+    }
+  })
+  if (hidden) return null
+  const hide = () => {
+    setHidden(true)
+    try {
+      localStorage.setItem(OFFER_KEY, 'no')
+    } catch {
+      // private window: it comes back next time
+    }
+  }
+  return (
+    <Callout tone="info" title="New: two schedules.">
+      ArrJanitor can check the torrents on the list every few hours, and scan everything only once a day. Both are off until you turn them on.
+      <div className="row mt">
+        <Link to="/settings" className="btn sm">
+          Settings
+        </Link>
+        <button type="button" className="btn sm" onClick={hide}>
+          Not now
+        </button>
+      </div>
+    </Callout>
+  )
+}
+
 /** Both schedules on the dashboard. `s` is null until the settings are loaded. */
 export function SchedulesOverview({ d, s }: { d: Dashboard; s: Settings | null }) {
   if (!s) return null
   const joined = s.full_scan_daily && s.scheduler_enabled
   return (
     <>
+      {!s.recheck_enabled && !s.full_scan_daily && <Offer />}
       <h3 className="section-title">Check torrents on the list</h3>
       <p className="small muted schedule-what">{s.recheck_enabled ? `Every ${intervalText(s.recheck_interval_minutes)}. ` : ''}Removes nothing.</p>
       <ScheduleStatus on={s.recheck_enabled} next={d.next_recheck_at ?? null} last={d.last_recheck ?? null} brief={d.last_run?.id === d.last_recheck?.id} />
@@ -164,7 +200,7 @@ export function FullScanPanel({ s, onSaved }: { s: Settings; onSaved: () => void
           onValue={(v) => set('full_scan_daily', v === 'daily')}
           disabled={!f.scheduler_enabled}
           options={[{ value: 'daily', label: 'Once a day' }, { value: 'interval', label: 'Every so many minutes' }]}
-          help={f.full_scan_daily ? 'A torrent that Sonarr/Radarr replaced is found by the next full scan, so up to a day later.' : undefined}
+          help={LATER_HELP}
         />
         {!f.full_scan_daily && <NumberField label="Scan every (minutes)" value={every} onValue={setEvery} error={errors.scan_interval_minutes} min={5} max={10080} step={5} disabled={!f.scheduler_enabled} help="Measured from the start of the previous full scan." />}
         <CheckField label="Daily check: remove what you approved in advance" checked={f.daily_check_enabled} onChange={(v) => set('daily_check_enabled', v)} help={`${joined ? 'Part of the full scan. ' : ''}You can approve a torrent before it is ready. It is removed as soon as all its rules are met, and never before.`} />
