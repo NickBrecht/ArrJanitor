@@ -959,3 +959,10 @@ function handle(req: RawRequest): RawResponse {
 
 export const mockTransport: Transport = (req) =>
   new Promise((resolve) => window.setTimeout(() => resolve(handle(req)), LATENCY_MS * (0.5 + Math.random())))
+// ?mock_blind=1: the site of a tracker cannot be checked.
+if (new URLSearchParams(window.location.search).get('mock_blind')) {
+  const p = fx.pairs.find((x) => x.tracker_host === 'tracker.public.example')!
+  Object.assign(p, { cannot_check: true, failing_since: new Date(Date.now() - 4 * 24 * HOUR).toISOString(), problem: `cannot be checked: on 4 days in a row none of the working torrents that were looked for (8 so far) was found on '${p.indexer_name}'. Is this the right site for the tracker?` })
+  for (const c of fx.candidates.filter((x) => x.kind === 'unregistered' && x.tracker_host === p.tracker_host && x.listing))
+    c.listing = { contradicts: false, next_check_at: new Date(Date.now() + 20 * HOUR).toISOString(), checks: [4, 28, 52].map((h) => ({ checked_at: new Date(Date.now() - h * HOUR).toISOString(), verdict: 'no_answer', cause: 'control_failed', indexer_name: p.indexer_name!, message: 'a working torrent of this tracker was not found either, so the search proves nothing' })) }
+}

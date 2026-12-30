@@ -10,6 +10,7 @@ import { formatBytes, formatDate, formatHours, formatRatio, formatRelative, form
 import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, statusLabel, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
 import { pendingRevocation, revocationText } from '../lib/approvalScope'
 import { Link } from '../lib/router'
+import { testFailed, useUncheckable } from '../lib/uncheckable'
 import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { eligibility } from '../lib/eligibility'
@@ -124,6 +125,7 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
   const [copied, setCopied] = useState(false)
   const [now] = useState(() => Date.now())
   const unreg = c.kind === 'unregistered'
+  const blind = useUncheckable(unreg && testFailed(c))
   const noTracker = c.reasons.some((r) => r.code === 'no_tracker_host')
   const revocation = pendingRevocation(c)
   // The hardlinks setting decides how linked copies are worded (SPEC 6.4); null while loading or unreadable.
@@ -238,7 +240,7 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
         </p>
       )}
       {unreg && <UnregisteredDetail c={c} now={now} torrent={torrent.data?.items[0]} />}
-      <ListingInfo c={c} />
+      <ListingInfo c={c} blind={testFailed(c) ? blind.get(c.tracker_host ?? '') : undefined} />
       {c.auto_removal && (
         <>
           <h3 className="section-title">If ArrJanitor removed by itself</h3>

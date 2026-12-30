@@ -1,7 +1,8 @@
 // Parts of the UI that exist only for unregistered torrents (SPEC 5.7).
 import { useState } from 'react'
 import { api } from '../api/endpoints'
-import type { Candidate, Settings, TrackerHealth, Torrent, UnregisteredAuto } from '../api/types'
+import type { Candidate, Settings, TrackerHealth, Torrent, UnregisteredAuto, Pair } from '../api/types'
+import { CannotCheckBadge, CannotCheckNote } from '../components/CannotCheck'
 import { CheckField, NumberField, SelectField } from '../components/fields'
 import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/ui'
 import { useFeedback } from '../lib/ctx'
@@ -78,8 +79,10 @@ export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[
 }
 
 /** Every tracker in the last scan: how many torrents work, fail or are reported as deleted (U5b). */
-export function TrackerTable({ trackers }: { trackers: TrackerHealth[] }) {
+export function TrackerTable({ trackers, blind }: { trackers: TrackerHealth[]; blind?: Map<string, Pair> }) {
   return (
+    <>
+    {trackers.map((h) => blind?.get(h.tracker_host)).filter((p) => p !== undefined).map((p) => <CannotCheckNote key={p.tracker_host} p={p} named />)}
     <Panel title="Trackers in the last scan" bodyless>
       <p className="small muted panel-text">{TRACKERS_HELP}</p>
       {trackers.length === 0 ? (
@@ -103,6 +106,7 @@ export function TrackerTable({ trackers }: { trackers: TrackerHealth[] }) {
             <tbody>
               {trackers.map((h) => {
                 const st = trackerState(h)
+                const no = blind?.get(h.tracker_host)
                 return (
                   <tr key={h.tracker_host}>
                     <td className="primary-cell name">
@@ -111,6 +115,12 @@ export function TrackerTable({ trackers }: { trackers: TrackerHealth[] }) {
                     </td>
                     <td data-label="State">
                       <Badge tone={st.tone}>{st.label}</Badge>
+                      {no && (
+                        <>
+                          {' '}
+                          <CannotCheckBadge />
+                        </>
+                      )}
                     </td>
                     <td data-label="Work" className="num">{formatCount(h.working)}</td>
                     <td data-label="Problems" className={`num${h.problems && h.healthy === false ? ' text-danger' : ''}`}>{formatCount(h.problems)}</td>
@@ -128,6 +138,7 @@ export function TrackerTable({ trackers }: { trackers: TrackerHealth[] }) {
         </div>
       )}
     </Panel>
+    </>
   )
 }
 

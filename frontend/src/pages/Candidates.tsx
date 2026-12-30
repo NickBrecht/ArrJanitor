@@ -12,6 +12,7 @@ import { pendingRevocation, revocationShort, revocationText } from '../lib/appro
 import { showMayNotFree } from '../lib/dataNotes'
 import { useSearchParam } from '../lib/ctx'
 import { Link } from '../lib/router'
+import { CANNOT_CHECK, testFailed, useUncheckable } from '../lib/uncheckable'
 import { useApi } from '../lib/useApi'
 import { runVerb } from './candidateActions'
 import { CandidateDetail } from './CandidateDetail'
@@ -112,6 +113,7 @@ export function CandidatesPage() {
   const keptMatches = useApi(() => api.torrents.list({ reason: 'still_in_media_server', q: qParam ?? undefined, client_id: clientId, page_size: 1 }), [qParam, clientParam], { enabled: !!qParam && listing && !unreg })
   const trackers = useApi(() => api.unregistered.trackers(), [unreg], { enabled: unreg })
   const items: Candidate[] = q.data?.items ?? []
+  const blind = useUncheckable(unreg && items.some(testFailed))
   const selItems = items.filter((c) => selected.has(c.id))
   const counts = kindCounts(dashboard, listKind)
   const daily = dashboard?.daily_check ?? null
@@ -429,7 +431,7 @@ export function CandidatesPage() {
                               )}
                               {u && c.listing && evidence(c) && (
                                 <span className={`secondary ${c.listing.contradicts ? 'text-danger' : ''}`}>
-                                  {c.listing.contradicts && <Icon name="alert" size={12} />} {evidence(c)!.title}
+                                  {c.listing.contradicts && <Icon name="alert" size={12} />} {evidence(c)!.tone === 'muted' && testFailed(c) && blind.has(c.tracker_host ?? '') ? `${CANNOT_CHECK} on its site.` : evidence(c)!.title}
                                 </span>
                               )}
                               {u && (
