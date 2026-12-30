@@ -228,7 +228,7 @@ describe('candidates', () => {
   it('lead to the "Show only" list only while it is on', async () => {
     expect((await open('/candidates?kind=unregistered', [])).container.querySelector('.auto-link')!.textContent).toContain('3 torrents would have been removed')
     vi.restoreAllMocks()
-    expect((await open('/candidates?kind=unregistered', [], { unregistered_auto: 'off' })).container.querySelector('.auto-link')).toBeNull()
+    expect((await open('/candidates?kind=unregistered', [], { unregistered_auto: 'off', outage_hold_expires: false, outage_hold_days: 14 })).container.querySelector('.auto-link')).toBeNull()
   })
   it('do not let an unregistered torrent look like a seeding duty', async () => {
     const a = await render(<WaitInfo c={cand(1, { status: 'waiting', unmet: [{ code: 'unregistered_not_persistent', unit: 'scans', have: 2, need: 3, until: null, message: 'reported in 2 of 3 scans' }] })} now={Date.now()} full />)
@@ -308,7 +308,7 @@ describe('"Show only"', () => {
   })
   it('is chosen under Rules, off or show only, nothing else', async () => {
     const update = vi.spyOn(api.settings, 'update').mockResolvedValue({} as never)
-    const { container } = await wrap(<UnregisteredForm s={{ clean_unregistered: true, unregistered_min_scans: 3, unregistered_min_hours: 48, unregistered_auto: 'off' }} onSaved={() => undefined} />)
+    const { container } = await wrap(<UnregisteredForm s={{ clean_unregistered: true, unregistered_min_scans: 3, unregistered_min_hours: 48, unregistered_auto: 'off', outage_hold_expires: false, outage_hold_days: 14 }} onSaved={() => undefined} />)
     const sel = byLabel(container, 'Remove by itself')
     expect([...sel.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Off', 'Show only'])
     await pick(sel, 'show_only')

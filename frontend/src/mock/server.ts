@@ -208,7 +208,7 @@ function unmetOf(c: Candidate): UnmetRule[] {
     const u = c.unregistered
     const out: UnmetRule[] = []
     if (has(c, 'unregistered_not_persistent')) out.push({ code: 'unregistered_not_persistent', unit: 'scans', have: u.scans, need: u.required_scans, until: u.confirmed_from, message: `reported as deleted in ${u.scans} of ${u.required_scans} scans, for ${Math.round((Date.now() - Date.parse(u.since)) / HOUR)} of ${fx.settings.unregistered_min_hours} hours` })
-    if (has(c, 'unregistered_tracker_hold')) out.push({ code: 'unregistered_tracker_hold', unit: null, have: null, need: null, until: fx.trackers.find((t) => t.tracker_host === c.tracker_host)?.until ?? null, message: `the hold on ${c.tracker_host}: too few torrents there to tell a deleted one from a tracker problem` })
+    if (has(c, 'unregistered_tracker_hold')) out.push({ code: 'unregistered_tracker_hold', unit: null, have: null, need: null, until: fx.trackers.filter((t) => t.tracker_host === c.tracker_host).map(fx.holdUntil)[0] ?? null, message: `the hold on ${c.tracker_host}: too few torrents there to tell a deleted one from a tracker problem` })
     if (has(c, 'unregistered_still_listed')) out.push({ code: 'unregistered_still_listed', unit: null, have: null, need: null, until: null, message: "the tracker's own site still lists it" })
     return out
   }
@@ -567,6 +567,7 @@ const routes: Route[] = [
       n('file_fetch_batch_size', 1, 100)
       n('unregistered_min_scans', 2, 100)
       n('unregistered_min_hours', 1, 720)
+      n('outage_hold_days', 2, 365)
       n('file_fetch_pause_ms', 0, 10000)
       n('file_fetch_max_batches', 1, 1000)
       const fields = Object.keys(b).filter((k) => b[k] !== undefined && b[k] !== null)
@@ -660,7 +661,7 @@ const routes: Route[] = [
     },
   },
   { method: 'GET', re: /^\/unregistered\/messages$/, fn: () => fx.trackerMessages },
-  { method: 'GET', re: /^\/unregistered\/trackers$/, fn: () => (fx.settings.clean_unregistered ? fx.trackers : []) },
+  { method: 'GET', re: /^\/unregistered\/trackers$/, fn: () => (fx.settings.clean_unregistered ? fx.trackers.map((t) => ({ ...t, until: fx.holdUntil(t) })) : []) },
   {
     method: 'GET', re: /^\/unregistered\/would-remove$/, fn: (_m, q) => {
       const all = fx.wouldRemoveHistory()
@@ -966,3 +967,5 @@ if (new URLSearchParams(window.location.search).get('mock_blind')) {
   for (const c of fx.candidates.filter((x) => x.kind === 'unregistered' && x.tracker_host === p.tracker_host && x.listing))
     c.listing = { contradicts: false, next_check_at: new Date(Date.now() + 20 * HOUR).toISOString(), checks: [4, 28, 52].map((h) => ({ checked_at: new Date(Date.now() - h * HOUR).toISOString(), verdict: 'no_answer', cause: 'control_failed', indexer_name: p.indexer_name!, message: 'a working torrent of this tracker was not found either, so the search proves nothing' })) }
 }
+// ?mock_expires=1: holds after a suspected outage end by themselves.
+if (new URLSearchParams(window.location.search).get('mock_expires')) fx.settings.outage_hold_expires = true

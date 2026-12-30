@@ -37,6 +37,8 @@ export const settings: Settings = {
   full_scan_daily: true,
   recheck_enabled: true,
   recheck_interval_minutes: 180,
+  outage_hold_expires: false,
+  outage_hold_days: 14,
   daily_check_enabled: true,
   daily_check_time: '04:00',
   unregistered_min_scans: 3,
@@ -347,7 +349,7 @@ export function markRare() {
 markRare()
 
 // ---------- unregistered torrents (SPEC 5.7), ids 38 and up ----------
-const HELD_HOST = 'tracker.small.example' // few torrents there: a deleted one waits 8 days
+const HELD_HOST = 'tracker.small.example' // few torrents there: a deleted one is always held
 const BAD_HOST = 'tracker.flaky.example' // has problems now
 interface UnregSeed {
   name: string
@@ -377,7 +379,7 @@ const unregSeeds: UnregSeed[] = [
   { name: 'Coral.Bay.2019.1080p.WEB-DL.H264-GRP', title: 'Coral Bay (2019)', host: 'tracker.public.example', message: 'Unregistered torrent', sinceH: 19, scans: 2, size: 6.1, choice: 'delete', status: 'waiting', code: 'unregistered_not_persistent', codeMsg: 'Seen in 2 of 3 scans, for 19 h of 48 h' },
   { name: 'Amber.Lane.2013.1080p.BluRay.x264-GRP', title: 'Amber Lane (2013)', host: null, message: 'Unregistered torrent', sinceH: 100, scans: 98, size: 9.0, choice: 'delete', status: 'waiting', code: 'unregistered_other_trackers', codeMsg: 'It has 2 trackers and Deluge reports only one of them. The other one may still have it.', trackers: [{ host: null, message: 'Unregistered torrent', state: 'error', tracker_class: 'unregistered' }] },
   { name: 'Paper.Lantern.2014.720p.BluRay.x264-GRP', title: 'Paper Lantern (2014)', host: 'tracker.private-hd.example', message: 'Unregistered torrent', sinceH: 75, scans: 70, size: 4.5, site: ['no_answer'], choice: 'delete', status: 'waiting', code: 'unregistered_not_confirmed', codeMsg: 'Its tracker was not read in this scan. It is checked again in the next one.' },
-  ...[1, 2, 3].map((n): UnregSeed => ({ name: `Morning.Ledger.S01E0${n}.1080p.WEB.h264-GRP`, title: ep('Morning Ledger', 1, n, `Page ${n}`), host: HELD_HOST, message: 'Unregistered torrent', sinceH: 60, scans: 58, size: 1.6, choice: 'delete', status: 'waiting', code: 'unregistered_tracker_hold', codeMsg: `3 of 5 torrents of ${HELD_HOST} are unregistered, which looks like a tracker problem; held for 6 more days, or until you release the tracker` })),
+  ...[1, 2, 3].map((n): UnregSeed => ({ name: `Morning.Ledger.S01E0${n}.1080p.WEB.h264-GRP`, title: ep('Morning Ledger', 1, n, `Page ${n}`), host: HELD_HOST, message: 'Unregistered torrent', sinceH: 60, scans: 58, size: 1.6, choice: 'delete', status: 'waiting', code: 'unregistered_tracker_hold', codeMsg: `3 of 5 torrents of ${HELD_HOST} are unregistered, which looks like a tracker problem` })),
   ...['Hidden.Creek.2011.720p.BluRay.x264-GRP', 'Second.Harvest.2018.1080p.WEB-DL.H264-GRP'].map((name, i): UnregSeed => ({ name, title: i ? 'Second Harvest (2018)' : 'Hidden Creek (2011)', host: BAD_HOST, message: 'Torrent not found', sinceH: 90, scans: 61, size: 5.5 + i, choice: 'delete', status: 'waiting', code: 'unregistered_tracker_unhealthy', codeMsg: `${BAD_HOST} has problems: 14 of 40 torrents report errors and 23 work, so we cannot tell a deleted torrent from a tracker problem`, withdrawn: i === 0 })),
   { name: 'Winter.Palace.2012.1080p.BluRay.x264-GRP', title: 'Winter Palace (2012)', host: 'tracker.private-hd.example', message: 'Torrent not found', sinceH: 96, scans: 94, size: 8.8, site: ['listed', 'absent'], choice: 'keep_required', why: 'Your library still uses these files (Winter Palace (2012)).', status: 'waiting', code: 'unregistered_still_listed', codeMsg: 'Its site still lists it, so tracker and site disagree' },
   { name: 'Stone.Bridge.2010.1080p.BluRay.x264-GRP', title: 'Stone Bridge (2010)', host: 'tracker.public.example', message: 'Unregistered torrent', sinceH: 500, scans: 90, size: 7.0, choice: 'delete', status: 'not_superseded' },
@@ -434,7 +436,7 @@ const health = (tracker_host: string, working: number, problems: number, silent:
 }
 export const trackers: TrackerHealth[] = [
   health(BAD_HOST, 23, 14, 1, { healthy: false, hold: 'unhealthy', held: reported(BAD_HOST), since: iso(2 * H) }),
-  health(HELD_HOST, 2, 0, 0, { hold: 'share', held: reported(HELD_HOST), since: iso(60 * H), until: iso(-6 * 24 * H), can_release: true }),
+  health(HELD_HOST, 2, 0, 0, { hold: 'share', held: reported(HELD_HOST), since: iso(60 * H), can_release: true }),
   health('tracker.private-hd.example', 187, 3, 2),
   health('tracker.public.example', 121, 2, 4),
   health('anime.example.net', 48, 0, 0),
@@ -460,8 +462,10 @@ export const logging: Logging = {
   status: { queued: 0, sent: 1284, dropped: 0, last_sent_at: iso(0.4 * H), last_error: null, last_error_at: null },
 }
 
+/** The date on which a hold ends by itself; none while the setting is off. */
+export const holdUntil = (h: TrackerHealth): string | null => (h.hold && h.can_release && settings.outage_hold_expires && h.since ? new Date(Date.parse(h.since) + settings.outage_hold_days * 24 * H).toISOString() : null)
 export const trackerHolds = (): TrackerHold[] =>
-  trackers.filter((h) => h.hold).map((h) => ({ tracker_host: h.tracker_host, kind: h.hold!, held: h.held, unregistered: h.unregistered, total: h.torrents, since: h.since!, until: h.until, can_release: h.can_release, released: h.released }))
+  trackers.filter((h) => h.hold).map((h) => ({ tracker_host: h.tracker_host, kind: h.hold!, held: h.held, unregistered: h.unregistered, total: h.torrents, since: h.since!, until: holdUntil(h), can_release: h.can_release, released: h.released }))
 
 const msg = (message: string, tracker_host: string | null, torrents: number, cls: TrackerMessage['tracker_class'], mark_id: number | null = null, builtin = cls): TrackerMessage => ({
   torrents_all_trackers: torrents, message, message_key: message.toLowerCase().replace(/\d+/g, '#'), tracker_host, torrents, tracker_class: cls, builtin_class: builtin, mark_id, can_mark_removed: builtin !== 'tracker_problem',

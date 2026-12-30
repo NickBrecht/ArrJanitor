@@ -3064,6 +3064,16 @@ export interface components {
             max_actions_per_run: number;
             mode: components["schemas"]["Mode"];
             /**
+             * Outage Hold Days
+             * @default 14
+             */
+            outage_hold_days: number;
+            /**
+             * Outage Hold Expires
+             * @default false
+             */
+            outage_hold_expires: boolean;
+            /**
              * Protect Rare
              * @default false
              */
@@ -3126,6 +3136,10 @@ export interface components {
             /** Max Actions Per Run */
             max_actions_per_run?: number | null;
             mode?: components["schemas"]["Mode"] | null;
+            /** Outage Hold Days */
+            outage_hold_days?: number | null;
+            /** Outage Hold Expires */
+            outage_hold_expires?: boolean | null;
             /** Protect Rare */
             protect_rare?: boolean | null;
             /** Rare Max Seeders */

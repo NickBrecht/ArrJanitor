@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api } from '../api/endpoints'
 import type { Candidate, CandidateStatus, WouldRemove, WouldRemoveOutcome } from '../api/types'
 import { Icon } from '../components/Icon'
+import { ReleaseButton } from '../components/ReleaseHold'
 import { Badge, Breakable, Callout, Empty, PageHead, Pager, QueryView } from '../components/ui'
 import { copyText } from '../lib/copy'
 import { useApp, useFeedback, useSearchParam } from '../lib/ctx'
@@ -10,7 +11,7 @@ import { evidence, OUTCOME_LABEL, OUTCOME_TONE, WRONG_TEXT, wrongTitle } from '.
 import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
 import { REASON_LABEL } from '../lib/labels'
 import { Link } from '../lib/router'
-import { filesPlan } from '../lib/unregistered'
+import { filesPlan, HOLD_RELEASED, holdEnd, holdOf } from '../lib/unregistered'
 import { CANNOT_CHECK, CANNOT_CHECK_TEXT, testFailed, useUncheckable } from '../lib/uncheckable'
 import { useApi } from '../lib/useApi'
 import { CandidateDetail } from './CandidateDetail'
@@ -187,6 +188,8 @@ export function AutoCard({ c, blind, onOpen }: { c: Candidate; blind?: boolean; 
   const u = c.unregistered
   const a = c.auto_removal
   const e = evidence(c)
+  const { dashboard, refreshDashboard } = useApp()
+  const hold = holdOf(c, dashboard)
   const absent = c.listing?.checks.filter((x) => x.verdict === 'absent') ?? []
   return (
     <li className="auto-card">
@@ -237,8 +240,10 @@ export function AutoCard({ c, blind, onOpen }: { c: Candidate; blind?: boolean; 
           </ul>
         </>
       )}
+      {hold && <div className="small text-warn">{hold.released ? HOLD_RELEASED : `Held ${hold.can_release ? holdEnd(hold.until) : 'until the tracker works again'}.`}</div>}
       <div className="card-actions">
         <CopyName name={c.name} />
+        {hold?.can_release && !hold.released && <ReleaseButton host={hold.tracker_host} held={hold.held} onDone={refreshDashboard} />}
         <button type="button" className="btn sm" onClick={onOpen}>
           Details
         </button>

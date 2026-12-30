@@ -42,6 +42,9 @@ export function readyText(c: Pick<Candidate, 'approval' | 'eligible_at' | 'unmet
   // The date would only be the day on which the last answer of the site runs out.
   if (c.unmet.some((u) => u.code === 'unregistered_still_listed')) return 'No date: until the tracker and its site agree'
   if (c.reasons.some((r) => r.code === 'awaits_full_scan')) return 'Ready at the next full scan'
+  const held = c.unmet.find((u) => u.code === 'unregistered_tracker_hold')?.until
+  if (held) return `Held until ${formatDayTime(held)}, or until you release it`
+  if (c.reasons.some((r) => r.code === 'unregistered_tracker_hold')) return 'No date: until the tracker is fine again or you release it'
   const at = c.approval ? c.approval.ready_at : c.eligible_at
   if (at) return new Date(at).getTime() <= now ? 'Ready at the next scan' : `Ready about ${formatDayTime(at)}`
   if (c.reasons.some((r) => r.code === 'no_tracker_host')) return 'Never removed automatically'

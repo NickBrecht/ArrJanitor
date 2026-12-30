@@ -17,6 +17,7 @@ const hostLabel = (h: string | null) => h ?? 'unknown tracker'
 
 export function TrackersView() {
   const blind = useUncheckable(true)
+  const settings = useApi(() => api.settings.get(), [])
   const q = useApi(async () => {
     const [trackers, messages, marks] = await Promise.all([api.unregistered.trackers(), api.unregistered.messages(), api.unregistered.marks()])
     return { trackers, messages, marks }
@@ -24,7 +25,7 @@ export function TrackersView() {
   return <QueryView q={q} loadingLabel="Loading trackers…">{(d) => (
         <>
           <TrackerHolds trackers={d.trackers} onChanged={q.reload} />
-          <TrackerTable trackers={d.trackers} blind={blind} />
+          <TrackerTable trackers={d.trackers} blind={blind} settings={settings.data ?? null} />
           <MessageLists messages={d.messages} marks={d.marks} onChanged={q.reload} />
         </>
       )}</QueryView>

@@ -224,6 +224,7 @@ input[type='text'], input[type='password'], input[type='number'], input[type='ur
 input:hover, select:hover, textarea:hover { border-color: #6a6a6a; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
 input[aria-invalid='true'], select[aria-invalid='true'] { border-color: var(--danger); }
+input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-allowed; }
 input::placeholder { color: #8a8a8a; }
 textarea { min-height: 70px; resize: vertical; }
 .input-group { display: flex; gap: 6px; }
@@ -516,6 +517,8 @@ dialog.modal::backdrop { background: #000a; }
 .no-duty { color: var(--text-strong); }
 .schedule-what { margin: 0 0 4px; }
 .schedule-status { display: grid; gap: 4px; margin-bottom: 6px; }
+.hold-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.hold-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .test-code { margin-top: 6px; }
 .test-code code { font-size: 1.15rem; font-weight: 700; color: var(--text-strong); user-select: all; }
 .outcomes { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 0; list-style: none; }

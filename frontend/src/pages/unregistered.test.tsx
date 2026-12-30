@@ -229,7 +229,7 @@ describe('candidate detail', () => {
 })
 
 describe('setting', () => {
-  const s = { clean_unregistered: false, unregistered_min_scans: 3, unregistered_min_hours: 48, unregistered_auto: 'off' as const }
+  const s = { clean_unregistered: false, unregistered_min_scans: 3, unregistered_min_hours: 48, unregistered_auto: 'off' as const, outage_hold_expires: false, outage_hold_days: 14 }
   it('explains itself while off, and saves switch and minimums', async () => {
     const update = vi.spyOn(api.settings, 'update').mockResolvedValue({} as never)
     const { container } = await wrap(<UnregisteredForm s={s} onSaved={() => undefined} />)
@@ -238,7 +238,7 @@ describe('setting', () => {
     await click(container.querySelector('input[type=checkbox]'))
     await type(container.querySelectorAll('input[type=number]')[1], '72')
     await click(button('Save', container))
-    expect(update).toHaveBeenCalledWith({ clean_unregistered: true, unregistered_min_scans: 3, unregistered_min_hours: 72, unregistered_auto: 'off' })
+    expect(update).toHaveBeenCalledWith({ clean_unregistered: true, unregistered_min_scans: 3, unregistered_min_hours: 72, unregistered_auto: 'off', outage_hold_expires: false })
   })
   it('refuses minimums the server would refuse', async () => {
     const update = vi.spyOn(api.settings, 'update')

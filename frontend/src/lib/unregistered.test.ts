@@ -3,7 +3,7 @@ import type { Candidate, ClientListHold, TrackerHealth, TrackerMessage } from '.
 import { pendingRevocation, revocationShort, revocationText } from './approvalScope'
 import { eligibility } from './eligibility'
 import { allowedVerbs, candidateHeadline, EVENT_LABEL, failureHint, REASON_LABEL, reasonTone, runSummary, statusHelp, statusLabel } from './labels'
-import { acceptLabel, affected, CLEAN_UNREGISTERED_HELP, filesPlan, groupMessages, listHoldCause, listHoldTitle, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, TRACKERS_HELP, trackerState, unaccountedText, undecided } from './unregistered'
+import { acceptLabel, affected, CLEAN_UNREGISTERED_HELP, filesPlan, groupMessages, listHoldCause, listHoldTitle, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, trackersHelp, trackerState, unaccountedText, undecided } from './unregistered'
 
 const H = 3_600_000
 const now = Date.UTC(2026, 11, 28, 12)
@@ -63,9 +63,9 @@ describe('holds', () => {
   })
   it('a small tracker, the only torrent of one, a large part, and a burst', () => {
     const until = at(8 * 24)
-    expect(text({ torrents: 5, working: 4, unregistered: 1, held: 1, until })).toMatch(/^1 of your 5 torrents on a\.example is reported as deleted\. With so few torrents there, ArrJanitor cannot tell a deleted torrent from a tracker problem\. 1 torrent waits until .*, or until you release the hold\.$/)
+    expect(text({ torrents: 5, working: 4, unregistered: 1, held: 1, until })).toMatch(/^1 of your 5 torrents on a\.example is reported as deleted\. With so few torrents there, ArrJanitor cannot tell a deleted torrent from a tracker problem\. 1 torrent waits until .*, or until you release it\.$/)
     expect(text({ torrents: 1, working: 0, unregistered: 1, held: 1, until })).toMatch(/^No other torrent shows that a\.example works/)
-    expect(text({})).toMatch(/^40 of your 60 torrents on a\.example are reported as deleted\. That is a large part of them.* 40 torrents wait as long as that lasts/)
+    expect(text({})).toMatch(/^40 of your 60 torrents on a\.example are reported as deleted\. That is a large part of them.* 40 torrents wait until the tracker is fine again or you release it\./)
     expect(text({ hold: 'burst', torrents: 900, until })).toMatch(/^Many torrents on a\.example were reported as deleted within a short time/)
   })
   it('says why fewer torrents are on hold than reported', () => {
@@ -74,7 +74,9 @@ describe('holds', () => {
   })
   it('names the state of a tracker', () => {
     expect([h({ healthy: false, hold: 'unhealthy' }), h({ healthy: null }), h(), h({ released: true }), h({ hold: null })].map((x) => trackerState(x).label)).toEqual(['Has problems', 'No answer yet', 'On hold', 'Released', 'Works'])
-    expect(TRACKERS_HELP).toMatch(/up to 10 of your torrents waits 8 days, or until you release it/)
+    expect(trackersHelp({ outage_hold_expires: true, outage_hold_days: 14 })).toMatch(/9 or fewer of your others work is always held, for 14 days or until you release it\.$/)
+    expect(trackersHelp({ outage_hold_expires: false, outage_hold_days: 14 })).toMatch(/is always held until the tracker is fine again or you release it\. On such a small tracker that can take for ever\.$/)
+    expect(trackersHelp(null)).toMatch(/is always held\.$/)
   })
   it('says what releasing does', () => {
     expect(releaseHelp(38)).toBe('Releasing removes nothing. The 38 torrents on hold go back to the normal checks, and each one still needs your approval.')

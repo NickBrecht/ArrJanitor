@@ -1,5 +1,5 @@
 // Wording and small calculations for unregistered torrents (SPEC 5.7) and client list holds (SPEC 4.6).
-import type { Candidate, ClientListHold, TrackerClass, TrackerHealth, TrackerMessage } from '../api/types'
+import type { Candidate, ClientListHold, Dashboard, Settings, TrackerClass, TrackerHealth, TrackerMessage } from '../api/types'
 import { formatCount, formatDate, formatHours, plural } from './format'
 
 /** "1 torrent", "3,400 torrents" */
@@ -45,6 +45,22 @@ export function filesPlan(c: Pick<Candidate, 'delete_data' | 'reasons' | 'unregi
   }
 }
 
+type HoldSettings = Pick<Settings, 'outage_hold_expires' | 'outage_hold_days'>
+const FINE_AGAIN = 'until the tracker is fine again or you release it'
+/** How long a hold lasts. The server gives a date only while holds end by themselves (setting outage_hold_expires). */
+export const holdEnd = (until: string | null | undefined): string => (until ? `until ${formatDate(until)}, or until you release it` : FINE_AGAIN)
+export const HOLD_EXPIRES_LABEL = 'Let go of torrents after a suspected outage'
+/** One sentence for each state of the setting. */
+export const holdExpiresHelp = (on: boolean, days: number | null): string =>
+  on
+    ? `When a tracker seems to have an outage, torrents it reports as deleted are held for ${days === null ? 'some days' : plural(days, 'day')} at most, counted from the first report of each. Then they ask you as usual.`
+    : 'When a tracker seems to have an outage, torrents it reports as deleted are held until the tracker is fine again or you release them.'
+export const HOLD_FIRST_RUN = 'First run? Switch this on with 2 days, because torrents that were deleted long ago look like an outage then. Look through what turns up, and afterwards choose 14 days or switch it off.'
+/** The hold that keeps this torrent back, if one does. */
+export function holdOf(c: Pick<Candidate, 'reasons' | 'tracker_host'>, d: Pick<Dashboard, 'tracker_holds'> | null) {
+  return c.reasons.some((r) => r.code === 'unregistered_tracker_hold') ? d?.tracker_holds.find((h) => h.tracker_host === c.tracker_host) : undefined
+}
+
 const CANNOT_TELL = 'ArrJanitor cannot tell a deleted torrent from a tracker problem'
 /** Why torrents of a tracker are on hold and when that ends (SPEC 5.7 U5, U5b). */
 export function trackerHoldText(h: TrackerHealth): string[] {
@@ -57,7 +73,7 @@ export function trackerHoldText(h: TrackerHealth): string[] {
     ]
   }
   const rest = h.unregistered - h.held
-  const end = h.until ? `until ${formatDate(h.until)}, or until you release the hold` : 'as long as that lasts, or until you release the hold'
+  const end = holdEnd(h.until)
   const why =
     h.hold === 'burst'
       ? `Many torrents on ${h.tracker_host} were reported as deleted within a short time. That often is a tracker problem.`
@@ -80,8 +96,8 @@ export function trackerState(h: TrackerHealth): { label: string; tone: 'ok' | 'w
 }
 /** The numbers of a released hold stay as they were until the next scan. */
 export const HOLD_RELEASED = 'Released, checked again at the next scan.'
-export const TRACKERS_HELP =
-  'A tracker with problems can report good torrents as deleted. ArrJanitor compares all your torrents on it: if too many fail, or if you have too few there to compare, the reported ones wait. A deleted torrent on a tracker with up to 10 of your torrents waits 8 days, or until you release it.'
+export const trackersHelp = (s: HoldSettings | null): string =>
+  `A tracker with problems can report good torrents as deleted. ArrJanitor compares all your torrents on it: if too many fail, or if you have too few there to compare, the reported ones wait. A deleted torrent on a tracker where 9 or fewer of your others work is always held${!s ? '' : s.outage_hold_expires ? `, for ${plural(s.outage_hold_days, 'day')} or until you release it` : ` ${FINE_AGAIN}. On such a small tracker that can take for ever`}.`
 
 /** SPEC 5.8: videos in the torrent that no import accounts for. Null when there is nothing to say. */
 export function unaccountedText(c: Pick<Candidate, 'unaccounted_files' | 'reasons'>): string | null {

@@ -4,12 +4,13 @@ import { api } from '../api/endpoints'
 import type { Candidate, Settings, TrackerHealth, Torrent, UnregisteredAuto, Pair } from '../api/types'
 import { CannotCheckBadge, CannotCheckNote } from '../components/CannotCheck'
 import { CheckField, NumberField, SelectField } from '../components/fields'
+import { ReleaseButton } from '../components/ReleaseHold'
 import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/ui'
 import { useFeedback } from '../lib/ctx'
 import { AUTO_HELP, AUTO_LABEL } from '../lib/evidence'
 import { formatCount, formatDate, formatRelative, plural } from '../lib/format'
 import { Link } from '../lib/router'
-import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, HOLD_LABEL, HOLD_RELEASED, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, TRACKERS_HELP, trackerState, unaccountedText } from '../lib/unregistered'
+import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, HOLD_LABEL, HOLD_RELEASED, NO_SEEDING_RULES, HOLD_EXPIRES_LABEL, HOLD_FIRST_RUN, holdExpiresHelp, persistence, releaseHelp, trackerHoldText, trackersHelp, trackerState, unaccountedText } from '../lib/unregistered'
 import { useApi } from '../lib/useApi'
 
 type Cand = Pick<Candidate, 'unregistered' | 'delete_data' | 'reasons'>
@@ -18,31 +19,6 @@ const MAX_NOTES = 3
 
 /** One note per tracker whose reported torrents wait (U5, U5b), with a release button where the hold can be released. */
 export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[]; onChanged: () => void }) {
-  const { confirm, toast } = useFeedback()
-  const [busy, setBusy] = useState<string | null>(null)
-  const release = async (h: TrackerHealth) => {
-    const ok = await confirm({
-      title: `Release the hold on ${h.tracker_host}?`,
-      body: (
-        <>
-          <p>Do this only if you know that {h.tracker_host} really deleted {h.held === 1 ? 'this torrent' : 'these torrents'}, for example because you saw it on its website.</p>
-          <p>{releaseHelp(h.held)} Torrents that are reported later are held again.</p>
-        </>
-      ),
-      confirmLabel: 'Release hold',
-    })
-    if (!ok) return
-    setBusy(h.tracker_host)
-    try {
-      const r = await api.unregistered.releaseHold(h.tracker_host)
-      toast(`Hold released for ${plural(r.released, 'torrent')}. It counts from the next scan.`)
-    } catch (e) {
-      toast((e as Error).message, 'danger')
-    } finally {
-      setBusy(null)
-      onChanged()
-    }
-  }
   const note = (h: TrackerHealth) => (
     <Callout key={h.tracker_host} tone={h.released ? 'info' : 'warn'} title={`${HOLD_LABEL[h.hold!] ?? 'On hold'}: ${h.tracker_host}.`}>
       {(h.released ? [HOLD_RELEASED] : trackerHoldText(h)).map((t) => (
@@ -51,9 +27,7 @@ export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[
       {h.can_release && !h.released && (
         <>
           <p>{releaseHelp(h.held)}</p>
-          <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void release(h)}>
-            {busy === h.tracker_host && <Spinner small />} Release hold
-          </button>
+          <ReleaseButton host={h.tracker_host} held={h.held} onDone={onChanged} />
         </>
       )}
     </Callout>
@@ -79,12 +53,12 @@ export function TrackerHolds({ trackers, onChanged }: { trackers: TrackerHealth[
 }
 
 /** Every tracker in the last scan: how many torrents work, fail or are reported as deleted (U5b). */
-export function TrackerTable({ trackers, blind }: { trackers: TrackerHealth[]; blind?: Map<string, Pair> }) {
+export function TrackerTable({ trackers, blind, settings = null }: { trackers: TrackerHealth[]; blind?: Map<string, Pair>; settings?: Settings | null }) {
   return (
     <>
     {trackers.map((h) => blind?.get(h.tracker_host)).filter((p) => p !== undefined).map((p) => <CannotCheckNote key={p.tracker_host} p={p} named />)}
     <Panel title="Trackers in the last scan" bodyless>
-      <p className="small muted panel-text">{TRACKERS_HELP}</p>
+      <p className="small muted panel-text">{trackersHelp(settings)}</p>
       {trackers.length === 0 ? (
         <Empty icon="info" title="No tracker checked yet">
           The next scan fills this list.
@@ -161,6 +135,7 @@ export function UnregisteredDetail({ c, now, torrent }: { c: Cand; now: number; 
   const files = filesPlan(c)
   const trackers = torrent?.tracker_status ?? []
   const paused = c.reasons.some((r) => r.code === 'unregistered_tracker_unhealthy')
+  const held = c.reasons.some((r) => r.code === 'unregistered_tracker_hold')
   return (
     <>
       <h3 className="section-title">What the tracker says</h3>
@@ -182,8 +157,8 @@ export function UnregisteredDetail({ c, now, torrent }: { c: Cand; now: number; 
         </div>
         <div className="req">
           <div className="label">To rule out an outage</div>
-          <div className="value">{paused ? 'Starts again' : p.hoursLeft ? formatRelative(u.confirmed_from, now) : 'Over'}</div>
-          <div className="vs">{paused ? 'when the tracker works again' : p.hoursLeft ? `until ${formatDate(u.confirmed_from)}` : <span className="text-ok">met</span>}</div>
+          <div className="value">{paused ? 'Starts again' : held ? 'On hold' : p.hoursLeft ? formatRelative(u.confirmed_from, now) : 'Over'}</div>
+          <div className="vs">{paused ? 'when the tracker works again' : held ? <span className="text-warn">not ruled out yet</span> : p.hoursLeft ? `until ${formatDate(u.confirmed_from)}` : <span className="text-ok">met</span>}</div>
         </div>
         <div className="req">
           <div className="label">If you approve</div>
@@ -210,28 +185,30 @@ export function UnregisteredSettings() {
   const q = useApi(() => api.settings.get(), [])
   return (
     <Panel title="Unregistered torrents">
-      <QueryView q={q}>{(s) => <UnregisteredForm key={`${s.unregistered_auto}|${s.clean_unregistered}|${s.unregistered_min_scans}|${s.unregistered_min_hours}`} s={s} onSaved={q.reload} />}</QueryView>
+      <QueryView q={q}>{(s) => <UnregisteredForm key={`${s.unregistered_auto}|${s.clean_unregistered}|${s.unregistered_min_scans}|${s.unregistered_min_hours}|${s.outage_hold_expires}|${s.outage_hold_days}`} s={s} onSaved={q.reload} />}</QueryView>
     </Panel>
   )
 }
 
-export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unregistered' | 'unregistered_min_scans' | 'unregistered_min_hours' | 'unregistered_auto'>; onSaved: () => void }) {
+export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unregistered' | 'unregistered_min_scans' | 'unregistered_min_hours' | 'unregistered_auto' | 'outage_hold_expires' | 'outage_hold_days'>; onSaved: () => void }) {
   const { toast } = useFeedback()
   const [on, setOn] = useState(s.clean_unregistered)
   const [scans, setScans] = useState<number | null>(s.unregistered_min_scans)
   const [hours, setHours] = useState<number | null>(s.unregistered_min_hours)
   const [auto, setAuto] = useState<UnregisteredAuto>(s.unregistered_auto)
-  const [errors, setErrors] = useState<{ scans?: string; hours?: string }>({})
+  const [expires, setExpires] = useState(s.outage_hold_expires)
+  const [days, setDays] = useState<number | null>(s.outage_hold_days)
+  const [errors, setErrors] = useState<{ scans?: string; hours?: string; days?: string }>({})
   const [busy, setBusy] = useState(false)
-  const dirty = auto !== s.unregistered_auto || on !== s.clean_unregistered || scans !== s.unregistered_min_scans || hours !== s.unregistered_min_hours
+  const dirty = expires !== s.outage_hold_expires || days !== s.outage_hold_days || auto !== s.unregistered_auto || on !== s.clean_unregistered || scans !== s.unregistered_min_scans || hours !== s.unregistered_min_hours
   const whole = (v: number | null, lo: number, hi: number) => (v === null || !Number.isInteger(v) || v < lo || v > hi ? `A whole number from ${lo} to ${hi}.` : undefined)
   const save = async () => {
-    const e = { scans: whole(scans, 2, 100), hours: whole(hours, 1, 720) }
+    const e = { scans: whole(scans, 2, 100), hours: whole(hours, 1, 720), days: expires ? whole(days, 2, 365) : undefined }
     setErrors(e)
-    if (e.scans || e.hours) return
+    if (e.scans || e.hours || e.days) return
     setBusy(true)
     try {
-      await api.settings.update({ clean_unregistered: on, unregistered_min_scans: scans, unregistered_min_hours: hours, unregistered_auto: auto })
+      await api.settings.update({ clean_unregistered: on, unregistered_min_scans: scans, unregistered_min_hours: hours, unregistered_auto: auto, outage_hold_expires: expires, ...(expires ? { outage_hold_days: days } : {}) })
       toast(on && !s.clean_unregistered ? 'Saved. The next scan starts checking what the trackers say.' : 'Saved')
       onSaved()
     } catch (err) {
@@ -256,6 +233,8 @@ export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unre
       )}
       {on && (
         <>
+          <CheckField label={HOLD_EXPIRES_LABEL} checked={expires} onChange={setExpires} help={`${holdExpiresHelp(expires, days)}${expires ? '' : ` ${HOLD_FIRST_RUN}`}`} />
+          <NumberField label="After this many days" value={days} onValue={setDays} error={errors.days} min={2} max={365} step={1} disabled={!expires} />
           <SelectField label="Remove by itself" value={auto} onValue={setAuto} options={[{ value: 'off', label: AUTO_LABEL.off }, { value: 'show_only', label: AUTO_LABEL.show_only }]} help={AUTO_HELP[auto]} />
           {auto === 'show_only' && (
             <p className="small muted m0">

@@ -4,6 +4,7 @@ import { api } from '../api/endpoints'
 import type { Audit, Dashboard } from '../api/types'
 import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
+import { ReleaseButton } from '../components/ReleaseHold'
 import { RunProgress, RunStatusBadge } from '../components/RunProgress'
 import { Badge, Callout, Empty, PageHead, Panel, QueryView, StatusDot } from '../components/ui'
 import { useApp } from '../lib/ctx'
@@ -14,6 +15,7 @@ import { Link } from '../lib/router'
 import { RUN_KIND } from '../lib/schedules'
 import { SchedulesOverview } from './Schedules'
 import { affectedTrackers, CANNOT_CHECK } from '../lib/uncheckable'
+import { holdEnd } from '../lib/unregistered'
 import { useApi } from '../lib/useApi'
 
 export function DashboardPage() {
@@ -73,13 +75,16 @@ export function DashboardPage() {
         </Panel>
       )}
       <QueryView q={q} loadingLabel="Loading dashboard…">
-        {(d) => <DashboardBody d={d} />}
+        {(d) => <DashboardBody d={d} onChanged={() => { q.reload(); refreshDashboard() }} />}
       </QueryView>
     </>
   )
 }
 
-function DashboardBody({ d }: { d: Dashboard }) {
+const MAX_HOLDS = 3
+
+function DashboardBody({ d, onChanged }: { d: Dashboard; onChanged: () => void }) {
+  const holds = d.tracker_holds.filter((h) => !h.released)
   const counts = d.candidate_counts
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
   const s = d.sources
@@ -99,9 +104,24 @@ function DashboardBody({ d }: { d: Dashboard }) {
           Runs with a failing source execute no actions. Check <Link to="/instances">Instances</Link>, <Link to="/clients">Download clients</Link> and <Link to="/media-servers">Media servers</Link>.
         </Callout>
       )}
-      {d.tracker_holds.some((h) => !h.released) && (
-        <Callout tone="warn" title={`On hold: ${d.tracker_holds.filter((h) => !h.released).map((h) => h.tracker_host).join(', ')}.`}>
-          These trackers may have a problem, so torrents they report as deleted wait. <Link to="/candidates?kind=unregistered">See unregistered torrents</Link>
+      {holds.length > 0 && (
+        <Callout tone="warn" title={`On hold: ${holds.map((h) => h.tracker_host).join(', ')}.`}>
+          {holds.length === 1 ? 'This tracker' : 'These trackers'} may have a problem, so torrents {holds.length === 1 ? 'it reports' : 'they report'} as deleted wait. <Link to="/candidates?kind=unregistered">See unregistered torrents</Link>
+          <ul className="hold-list">
+            {holds.slice(0, MAX_HOLDS).map((h) => (
+              <li key={h.tracker_host}>
+                <span>
+                  <strong>{h.tracker_host}</strong>: {plural(h.held, 'torrent')}, {h.can_release ? holdEnd(h.until) : 'until the tracker works again'}.
+                </span>
+                {h.can_release && <ReleaseButton host={h.tracker_host} held={h.held} onDone={onChanged} />}
+              </li>
+            ))}
+          </ul>
+          {holds.length > MAX_HOLDS && (
+            <Link to="/candidates?view=trackers">
+              {holds.length - MAX_HOLDS} more
+            </Link>
+          )}
         </Callout>
       )}
       {d.unregistered_pending > 0 && (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api/endpoints'
 import type { Candidate, CandidateVerb, MediaServer, Mode, Rule } from '../api/types'
-import { useFeedback } from '../lib/ctx'
+import { useApp, useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { Badge, Breakable, Callout, CrossSeedBadge, UnregisteredBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
@@ -16,10 +16,11 @@ import { runVerb } from './candidateActions'
 import { eligibility } from '../lib/eligibility'
 import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
 import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, type NoteInput } from '../lib/dataNotes'
-import { filesPlan } from '../lib/unregistered'
+import { filesPlan, holdOf } from '../lib/unregistered'
 import { APPROVE_LATER, CANCEL_APPROVAL, offers } from '../lib/advance'
 import { evidence, rareText } from '../lib/evidence'
 import { ListingInfo } from '../components/ListingInfo'
+import { HoldNote } from '../components/ReleaseHold'
 import { WaitInfo } from '../components/WaitInfo'
 import { ForceDialog } from './ForceDialog'
 import { NeverImported, UnregisteredDetail } from './Unregistered'
@@ -125,6 +126,7 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
   const [copied, setCopied] = useState(false)
   const [now] = useState(() => Date.now())
   const unreg = c.kind === 'unregistered'
+  const hold = holdOf(c, useApp().dashboard)
   const blind = useUncheckable(unreg && testFailed(c))
   const noTracker = c.reasons.some((r) => r.code === 'no_tracker_host')
   const revocation = pendingRevocation(c)
@@ -152,6 +154,7 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
       </div>
       <SummaryAndNotes c={c} />
       <NeverImported c={c} />
+      {hold && <HoldNote hold={hold} />}
       {c.listing?.contradicts && <Callout tone="danger" title={evidence(c)!.title}>{evidence(c)!.text}</Callout>}
       {rareText(c) && <Callout tone="warn" title="Rare.">{rareText(c)}</Callout>}
       {revocation && (
