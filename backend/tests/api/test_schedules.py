@@ -314,3 +314,25 @@ def test_upgrade_keeps_the_interval_and_new_installations_get_both(env, rh: Harn
         seed_defaults(db)
         got = get_settings(db)
     assert (got["scan_interval_minutes"], got["full_scan_daily"], got["recheck_enabled"]) == (600, False, False)
+
+
+@pytest.mark.parametrize("remembers", [True, False])
+def test_the_numbers_of_a_recheck_agree_with_the_list(rh: Harness, no_arr, remembers: bool) -> None:  # noqa: ANN001, F811
+    m, _, _ = prowlarr(rh, unregistered_min_hours=3)
+    put(rh, m.cid, *(tr(400 + n, m.cid, HOST) for n in range(80)))
+    rh.scan()
+    m.now += timedelta(hours=4)
+    rh.scan()  # the first one is offered
+    late = [t for t in m.client.torrents.values() if t.tracker_status[0].state is c.TrackerState.WORKING][-3:]
+    for t in late:
+        says(rh, m.cid, t, UNREG)
+    rh.scan()  # three more on the list, waiting
+    if not remembers:
+        m.runs._library = None
+    no_arr()
+    for _ in range(2):
+        m.now += timedelta(hours=3)
+        stats = recheck(m)["stats"]
+    got = [x["status"] for x in rh.candidates()]
+    assert (stats["eligible"], stats["waiting"]) == (got.count("pending_approval"), got.count("waiting")) == (1, 3)
+    assert stats["unregistered"] == 4

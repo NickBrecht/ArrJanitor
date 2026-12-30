@@ -2313,6 +2313,15 @@ class RunManager:
         if partial:
             stats.evaluated = False
             stats.kept_by_media_server = kept_rows  # last evaluated verdicts, kept in the snapshot above
+            if recheck:  # it leaves the candidates as they are, so its numbers are those of the list
+                active = [x.value for x in lifecycle.ACTIVE]
+                for x in db.scalars(select(models.Candidate).where(models.Candidate.status.in_(active))):
+                    stats.superseded += x.kind != c.CandidateKind.UNREGISTERED.value
+                    stats.unregistered += x.kind == c.CandidateKind.UNREGISTERED.value
+                    stats.bytes_reclaimable += x.reclaimable_bytes
+                    stats.waiting += x.status == CandidateStatus.WAITING.value
+                    stats.eligible += x.status != CandidateStatus.WAITING.value
+                return stats
             for d in decisions:
                 stats.superseded += d.kind is c.CandidateKind.SUPERSEDED
                 stats.unregistered += d.kind is c.CandidateKind.UNREGISTERED

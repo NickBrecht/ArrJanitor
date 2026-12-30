@@ -50,6 +50,7 @@ def test_0010_with_data_migrates_and_back(env: EnvConfig) -> None:
 def test_the_daily_check_does_nothing_after_the_upgrade(rh: Harness) -> None:  # noqa: F811
     """On by default, and still no run, no read and no removal: nothing is approved in advance."""
     m = Movies(rh)
+    rh.patch("/api/v1/settings", {"full_scan_daily": False, "recheck_enabled": False})  # as an upgraded one (7.1 S5)
     rh.set_mode("manual")
     rh.scan()
     with rh.client.app.state.sessionmaker() as db:  # as left by rc.5
