@@ -42,7 +42,7 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
-  const current = NAV.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)))
+  const current = NAV.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to) || (n.to === '/candidates' && path === '/automatic')))
 
   return (
     <div className="shell">

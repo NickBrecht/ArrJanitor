@@ -1,10 +1,11 @@
 // Parts of the UI that exist only for unregistered torrents (SPEC 5.7).
 import { useState } from 'react'
 import { api } from '../api/endpoints'
-import type { Candidate, Settings, TrackerHealth, Torrent } from '../api/types'
-import { CheckField, NumberField } from '../components/fields'
+import type { Candidate, Settings, TrackerHealth, Torrent, UnregisteredAuto } from '../api/types'
+import { CheckField, NumberField, SelectField } from '../components/fields'
 import { Badge, Callout, Empty, Panel, QueryView, Spinner } from '../components/ui'
 import { useFeedback } from '../lib/ctx'
+import { AUTO_HELP, AUTO_LABEL } from '../lib/evidence'
 import { formatCount, formatDate, formatRelative, plural } from '../lib/format'
 import { Link } from '../lib/router'
 import { CLASS_LABEL, CLEAN_UNREGISTERED_HELP, CLEAN_UNREGISTERED_LABEL, filesPlan, HOLD_LABEL, HOLD_RELEASED, NO_SEEDING_RULES, persistence, releaseHelp, trackerHoldText, TRACKERS_HELP, trackerState, unaccountedText } from '../lib/unregistered'
@@ -169,7 +170,7 @@ export function UnregisteredDetail({ c, now, torrent }: { c: Cand; now: number; 
           </div>
         </div>
         <div className="req">
-          <div className="label">Waiting time</div>
+          <div className="label">To rule out an outage</div>
           <div className="value">{paused ? 'Starts again' : p.hoursLeft ? formatRelative(u.confirmed_from, now) : 'Over'}</div>
           <div className="vs">{paused ? 'when the tracker works again' : p.hoursLeft ? `until ${formatDate(u.confirmed_from)}` : <span className="text-ok">met</span>}</div>
         </div>
@@ -198,19 +199,20 @@ export function UnregisteredSettings() {
   const q = useApi(() => api.settings.get(), [])
   return (
     <Panel title="Unregistered torrents">
-      <QueryView q={q}>{(s) => <UnregisteredForm key={`${s.clean_unregistered}|${s.unregistered_min_scans}|${s.unregistered_min_hours}`} s={s} onSaved={q.reload} />}</QueryView>
+      <QueryView q={q}>{(s) => <UnregisteredForm key={`${s.unregistered_auto}|${s.clean_unregistered}|${s.unregistered_min_scans}|${s.unregistered_min_hours}`} s={s} onSaved={q.reload} />}</QueryView>
     </Panel>
   )
 }
 
-export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unregistered' | 'unregistered_min_scans' | 'unregistered_min_hours'>; onSaved: () => void }) {
+export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unregistered' | 'unregistered_min_scans' | 'unregistered_min_hours' | 'unregistered_auto'>; onSaved: () => void }) {
   const { toast } = useFeedback()
   const [on, setOn] = useState(s.clean_unregistered)
   const [scans, setScans] = useState<number | null>(s.unregistered_min_scans)
   const [hours, setHours] = useState<number | null>(s.unregistered_min_hours)
+  const [auto, setAuto] = useState<UnregisteredAuto>(s.unregistered_auto)
   const [errors, setErrors] = useState<{ scans?: string; hours?: string }>({})
   const [busy, setBusy] = useState(false)
-  const dirty = on !== s.clean_unregistered || scans !== s.unregistered_min_scans || hours !== s.unregistered_min_hours
+  const dirty = auto !== s.unregistered_auto || on !== s.clean_unregistered || scans !== s.unregistered_min_scans || hours !== s.unregistered_min_hours
   const whole = (v: number | null, lo: number, hi: number) => (v === null || !Number.isInteger(v) || v < lo || v > hi ? `A whole number from ${lo} to ${hi}.` : undefined)
   const save = async () => {
     const e = { scans: whole(scans, 2, 100), hours: whole(hours, 1, 720) }
@@ -218,7 +220,7 @@ export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unre
     if (e.scans || e.hours) return
     setBusy(true)
     try {
-      await api.settings.update({ clean_unregistered: on, unregistered_min_scans: scans, unregistered_min_hours: hours })
+      await api.settings.update({ clean_unregistered: on, unregistered_min_scans: scans, unregistered_min_hours: hours, unregistered_auto: auto })
       toast(on && !s.clean_unregistered ? 'Saved. The next scan starts checking what the trackers say.' : 'Saved')
       onSaved()
     } catch (err) {
@@ -239,6 +241,16 @@ export function UnregisteredForm({ s, onSaved }: { s: Pick<Settings, 'clean_unre
           <p className="small muted m0">
             Trackers sometimes give a wrong answer for a while. A torrent counts only when both numbers are reached. {s.clean_unregistered && <Link to="/candidates?view=trackers">See what your trackers say</Link>}
           </p>
+        </>
+      )}
+      {on && (
+        <>
+          <SelectField label="Remove by itself" value={auto} onValue={setAuto} options={[{ value: 'off', label: AUTO_LABEL.off }, { value: 'show_only', label: AUTO_LABEL.show_only }]} help={AUTO_HELP[auto]} />
+          {auto === 'show_only' && (
+            <p className="small muted m0">
+              It needs <Link to="/settings?tab=prowlarr">Prowlarr</Link> and a confirmed site for the tracker. {s.unregistered_auto === 'show_only' && <Link to="/automatic">Open the list</Link>}
+            </p>
+          )}
         </>
       )}
       <div>

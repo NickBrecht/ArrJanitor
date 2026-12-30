@@ -103,6 +103,26 @@ function DashboardBody({ d }: { d: Dashboard }) {
           Their trackers no longer have them. <Link to="/candidates?kind=unregistered&status=pending_approval">Review</Link>
         </Callout>
       )}
+      {d.would_remove > 0 && (
+        <Callout tone="info" title={`${plural(d.would_remove, 'torrent')} would have been removed automatically.`}>
+          Nothing was removed. <Link to="/automatic">Go through the list</Link>
+        </Callout>
+      )}
+      {d.rare_pending > 0 && (
+        <Callout tone="info" title={`${plural(d.rare_pending, 'rare torrent')} ${d.rare_pending === 1 ? 'waits' : 'wait'} for your decision.`}>
+          Hardly anyone else seeds {d.rare_pending === 1 ? 'it' : 'them'}. <Link to="/candidates?rare=1">Review</Link>
+        </Callout>
+      )}
+      {d.prowlarr_error && (
+        <Callout tone="warn" title="Prowlarr could not be asked.">
+          {d.prowlarr_error} Scans go on without it. <Link to="/settings?tab=prowlarr">Settings</Link>
+        </Callout>
+      )}
+      {d.log_error && (
+        <Callout tone="warn" title="Log events are not getting through.">
+          {d.log_error.replace(/\.?$/, '.')} Activity has all of them. <Link to="/settings?tab=logging">Settings</Link>
+        </Callout>
+      )}
       {d.file_indexing.length > 0 && (
         <Callout tone="info" title="Indexing file lists.">
           {d.file_indexing.map((f) => (

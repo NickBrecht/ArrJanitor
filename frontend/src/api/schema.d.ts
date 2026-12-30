@@ -533,6 +533,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/logging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Logging */
+        get: operations["get_logging_api_v1_logging_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Takes effect at once */
+        patch: operations["patch_logging_api_v1_logging_patch"];
+        trace?: never;
+    };
+    "/api/v1/logging/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sends one test event with the given, unsaved values */
+        post: operations["test_logging_api_v1_logging_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media-servers": {
         parameters: {
             query?: never;
@@ -598,6 +633,113 @@ export interface paths {
         put?: never;
         /** Test saved media server */
         post: operations["test_media_server_api_v1_media_servers__server_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prowlarr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** null when it is not set up */
+        get: operations["get_prowlarr_api_v1_prowlarr_get"];
+        /** Put Prowlarr */
+        put: operations["put_prowlarr_api_v1_prowlarr_put"];
+        post?: never;
+        /** Also forgets the pairs and every search */
+        delete: operations["delete_prowlarr_api_v1_prowlarr_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prowlarr/indexers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Asks Prowlarr now; 409 when it does not answer */
+        get: operations["list_indexers_api_v1_prowlarr_indexers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prowlarr/pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One entry per tracker of the current torrents */
+        get: operations["list_pairs_api_v1_prowlarr_pairs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prowlarr/pairs/{tracker_host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Pair */
+        put: operations["put_pair_api_v1_prowlarr_pairs__tracker_host__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prowlarr/pairs/{tracker_host}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Pair
+         * @description Looks for a working torrent of this tracker on the indexer. Found by its hash: the pair becomes "proven".
+         */
+        post: operations["test_pair_api_v1_prowlarr_pairs__tracker_host__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prowlarr/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test unsaved settings; api_key MASK uses the stored key */
+        post: operations["test_prowlarr_api_v1_prowlarr_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -870,6 +1012,11 @@ export interface components {
             delete_data: boolean;
             /** Expected Removal At */
             expected_removal_at: string | null;
+            /**
+             * Rare
+             * @default false
+             */
+            rare: boolean;
             /** Ready At */
             ready_at: string | null;
             /** Ready At When Approved */
@@ -937,7 +1084,7 @@ export interface components {
          * AuditEvent
          * @enum {string}
          */
-        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "tracker_hold_started" | "tracker_hold_ended" | "approval_withdrawn" | "daily_check" | "force" | "removal_confirmed" | "client_list_held" | "client_list_accepted" | "auth";
+        AuditEvent: "run_started" | "run_finished" | "candidate_status" | "action" | "user_decision" | "config_changed" | "group_aborted" | "tracker_hold_started" | "tracker_hold_ended" | "approval_withdrawn" | "daily_check" | "force" | "removal_confirmed" | "client_list_held" | "client_list_accepted" | "listing_contradiction" | "would_remove" | "auth";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["RuleAction"] | null;
@@ -996,6 +1143,20 @@ export interface components {
             setup_required: boolean;
             /** Username */
             username?: string | null;
+        };
+        /**
+         * AutoRemovalOut
+         * @description SPEC 5.10 "Show only": would automatic mode remove it without asking?
+         */
+        AutoRemovalOut: {
+            /** Message */
+            message: string;
+            /** Ready */
+            ready: boolean;
+            /** Reasons */
+            reasons: components["schemas"]["ReasonOut"][];
+            /** Since */
+            since: string | null;
         };
         /**
          * BulkApproveTotals
@@ -1101,6 +1262,7 @@ export interface components {
             advance_approval?: components["schemas"]["AdvanceApprovalOut"] | null;
             approval?: components["schemas"]["ApprovalInfoOut"] | null;
             approval_revoked?: components["schemas"]["ApprovalRevokedOut"] | null;
+            auto_removal?: components["schemas"]["AutoRemovalOut"] | null;
             /** Client Id */
             client_id: number;
             /** Client Name */
@@ -1146,6 +1308,7 @@ export interface components {
             is_cross_seed: boolean;
             /** @default superseded */
             kind: components["schemas"]["CandidateKind"];
+            listing?: components["schemas"]["ListingOut"] | null;
             /** Media */
             media: components["schemas"]["MediaOut"][];
             /** Media Server Checks */
@@ -1163,6 +1326,11 @@ export interface components {
              * @default []
              */
             possible_linked_copies: string[];
+            /**
+             * Rare
+             * @default false
+             */
+            rare: boolean;
             /** Ratio */
             ratio: number | null;
             /** Reappeared At */
@@ -1189,6 +1357,8 @@ export interface components {
             rule_id: number | null;
             /** Rule Name */
             rule_name: string | null;
+            /** Seeders */
+            seeders?: number | null;
             /** Seeding Time S */
             seeding_time_s: number | null;
             /** Shares Data With */
@@ -1513,9 +1683,18 @@ export interface components {
              */
             kept_by_media_server: number;
             last_run: components["schemas"]["RunOut"] | null;
+            /** Log Error */
+            log_error?: string | null;
             mode: components["schemas"]["Mode"];
             /** Next Run At */
             next_run_at: string | null;
+            /** Prowlarr Error */
+            prowlarr_error?: string | null;
+            /**
+             * Rare Pending
+             * @default 0
+             */
+            rare_pending: number;
             /**
              * Ready After Indexing Bytes
              * @default 0
@@ -1557,6 +1736,11 @@ export interface components {
              * @default 0
              */
             unregistered_pending: number;
+            /**
+             * Would Remove
+             * @default 0
+             */
+            would_remove: number;
         };
         /**
          * DataChoice
@@ -1705,10 +1889,17 @@ export interface components {
             not_included: components["schemas"]["SharedMemberOut"][];
             /** Overrides */
             overrides: components["schemas"]["UnmetRuleOut"][];
+            /**
+             * Rare
+             * @default false
+             */
+            rare: boolean;
             /** Requested */
             requested: boolean;
             /** Rule Name */
             rule_name: string | null;
+            /** Seeders */
+            seeders?: number | null;
             /** Size Bytes */
             size_bytes: number;
             /** Tracker Host */
@@ -1795,6 +1986,23 @@ export interface components {
             status: string;
             /** Version */
             version: string;
+        };
+        /** IndexerOut */
+        IndexerOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Healthy */
+            healthy: boolean;
+            /** Hosts */
+            hosts: string[];
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Problem */
+            problem: string | null;
+            /** Searches 24H */
+            searches_24h: number;
         };
         /** InstanceIn */
         InstanceIn: {
@@ -1894,6 +2102,139 @@ export interface components {
              * @default true
              */
             verify_tls: boolean;
+        };
+        /**
+         * ListingCause
+         * @description Why there is no answer.
+         * @enum {string}
+         */
+        ListingCause: "indexer_down" | "failed" | "limit" | "cut_off" | "empty" | "control_failed" | "no_control" | "no_title" | "no_indexer";
+        /** ListingCheckOut */
+        ListingCheckOut: {
+            cause: components["schemas"]["ListingCause"] | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Indexer Name */
+            indexer_name: string;
+            /** Message */
+            message: string;
+            verdict: components["schemas"]["ListingVerdict"];
+        };
+        /**
+         * ListingOut
+         * @description What the tracker's own site shows, according to Prowlarr (SPEC 5.9).
+         */
+        ListingOut: {
+            /** Checks */
+            checks: components["schemas"]["ListingCheckOut"][];
+            /** Contradicts */
+            contradicts: boolean;
+            /** Next Check At */
+            next_check_at: string | null;
+        };
+        /**
+         * ListingVerdict
+         * @description What the tracker's own site shows about one torrent (SPEC 5.9 P4).
+         * @enum {string}
+         */
+        ListingVerdict: "listed" | "maybe_listed" | "absent" | "no_answer";
+        /**
+         * LogLevel
+         * @enum {string}
+         */
+        LogLevel: "debug" | "info" | "warning" | "error";
+        /**
+         * LogProtocol
+         * @enum {string}
+         */
+        LogProtocol: "gelf_udp" | "gelf_tcp" | "syslog_udp" | "syslog_tcp";
+        /** LogStatusOut */
+        LogStatusOut: {
+            /** Dropped */
+            dropped: number;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Last Sent At */
+            last_sent_at: string | null;
+            /** Queued */
+            queued: number;
+            /** Sent */
+            sent: number;
+        };
+        /** LogTargetOut */
+        LogTargetOut: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Include Names
+             * @default false
+             */
+            include_names: boolean;
+            /** @default info */
+            min_level: components["schemas"]["LogLevel"];
+            /**
+             * Port
+             * @default 12201
+             */
+            port: number;
+            /** @default gelf_udp */
+            protocol: components["schemas"]["LogProtocol"];
+            /**
+             * Tls
+             * @default false
+             */
+            tls: boolean;
+            /**
+             * Verify Tls
+             * @default true
+             */
+            verify_tls: boolean;
+        };
+        /** LogTestOut */
+        LogTestOut: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** LoggingOut */
+        LoggingOut: {
+            /** Local Format */
+            local_format: string;
+            /** Local Level */
+            local_level: string;
+            remote: components["schemas"]["LogTargetOut"];
+            status: components["schemas"]["LogStatusOut"] | null;
+        };
+        /** LoggingPatch */
+        LoggingPatch: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Host */
+            host?: string | null;
+            /** Include Names */
+            include_names?: boolean | null;
+            min_level?: components["schemas"]["LogLevel"] | null;
+            /** Port */
+            port?: number | null;
+            protocol?: components["schemas"]["LogProtocol"] | null;
+            /** Tls */
+            tls?: boolean | null;
+            /** Verify Tls */
+            verify_tls?: boolean | null;
         };
         /** LoginIn */
         LoginIn: {
@@ -2164,6 +2505,47 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** PairIn */
+        PairIn: {
+            /** Indexer Id */
+            indexer_id: number | null;
+        };
+        /**
+         * PairOut
+         * @description Which indexer shows the site of a tracker. One entry per tracker host of the current torrents.
+         */
+        PairOut: {
+            /** Indexer Id */
+            indexer_id: number | null;
+            /** Indexer Name */
+            indexer_name: string | null;
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /** Problem */
+            problem?: string | null;
+            state: components["schemas"]["PairState"];
+            /** Torrents */
+            torrents: number;
+            /** Tracker Host */
+            tracker_host: string;
+        };
+        /**
+         * PairState
+         * @enum {string}
+         */
+        PairState: "none" | "suggested" | "confirmed" | "proven";
+        /**
+         * PairTestOut
+         * @description A control search for a working torrent of the tracker (counts towards the daily limit).
+         */
+        PairTestOut: {
+            /** By Hash */
+            by_hash: boolean;
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
         /** PasswordChangeIn */
         PasswordChangeIn: {
             /** Current Password */
@@ -2189,10 +2571,69 @@ export interface components {
             server_prefix: string;
         };
         /**
+         * ProwlarrIn
+         * @description There is at most one Prowlarr. PUT creates or replaces it.
+         */
+        ProwlarrIn: {
+            /** Api Key */
+            api_key: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Searches Per Day
+             * @default 10
+             */
+            searches_per_day: number;
+            /**
+             * Timeout S
+             * @default 30
+             */
+            timeout_s: number;
+            /** Url */
+            url: string;
+            /**
+             * Verify Tls
+             * @default true
+             */
+            verify_tls: boolean;
+        };
+        /** ProwlarrOut */
+        ProwlarrOut: {
+            /** Api Key */
+            api_key: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Searches Per Day */
+            searches_per_day: number;
+            /** Timeout S */
+            timeout_s: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string;
+            /** Verify Tls */
+            verify_tls: boolean;
+        };
+        /**
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "unregistered_still_listed" | "listing_absent" | "listing_maybe" | "listing_no_answer" | "rare_torrent" | "seeders_unknown" | "auto_data_not_kept" | "auto_not_confirmed" | "auto_few_others" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -2231,6 +2672,8 @@ export interface components {
              * @default 100
              */
             priority: number;
+            /** Rare Max Seeders */
+            rare_max_seeders?: number | null;
             /** @default all */
             seed_requirement: components["schemas"]["SeedRequirement"];
             /** Tracker Patterns */
@@ -2262,6 +2705,8 @@ export interface components {
             name: string;
             /** Priority */
             priority: number;
+            /** Rare Max Seeders */
+            rare_max_seeders?: number | null;
             seed_requirement: components["schemas"]["SeedRequirement"];
             /** Tracker Patterns */
             tracker_patterns: string[];
@@ -2291,6 +2736,8 @@ export interface components {
             name?: string | null;
             /** Priority */
             priority?: number | null;
+            /** Rare Max Seeders */
+            rare_max_seeders?: number | null;
             seed_requirement?: components["schemas"]["SeedRequirement"] | null;
             /** Tracker Patterns */
             tracker_patterns?: string[] | null;
@@ -2437,6 +2884,18 @@ export interface components {
              */
             kept_by_media_server: number;
             /**
+             * Listing Checks
+             * @default 0
+             */
+            listing_checks: number;
+            /**
+             * Listing No Answer
+             * @default 0
+             */
+            listing_no_answer: number;
+            /** Prowlarr Error */
+            prowlarr_error?: string | null;
+            /**
              * Removals Unconfirmed
              * @default 0
              */
@@ -2476,6 +2935,11 @@ export interface components {
              * @default 0
              */
             waiting_for_indexing: number;
+            /**
+             * Would Remove
+             * @default 0
+             */
+            would_remove: number;
         };
         /**
          * RunStatus
@@ -2537,12 +3001,24 @@ export interface components {
             /** Max Actions Per Run */
             max_actions_per_run: number;
             mode: components["schemas"]["Mode"];
+            /**
+             * Protect Rare
+             * @default false
+             */
+            protect_rare: boolean;
+            /**
+             * Rare Max Seeders
+             * @default 3
+             */
+            rare_max_seeders: number;
             /** Scan Interval Minutes */
             scan_interval_minutes: number;
             /** Scheduler Enabled */
             scheduler_enabled: boolean;
             /** Session Ttl Hours */
             session_ttl_hours: number;
+            /** @default off */
+            unregistered_auto: components["schemas"]["UnregisteredAuto"];
             /**
              * Unregistered Min Hours
              * @default 48
@@ -2576,12 +3052,17 @@ export interface components {
             /** Max Actions Per Run */
             max_actions_per_run?: number | null;
             mode?: components["schemas"]["Mode"] | null;
+            /** Protect Rare */
+            protect_rare?: boolean | null;
+            /** Rare Max Seeders */
+            rare_max_seeders?: number | null;
             /** Scan Interval Minutes */
             scan_interval_minutes?: number | null;
             /** Scheduler Enabled */
             scheduler_enabled?: boolean | null;
             /** Session Ttl Hours */
             session_ttl_hours?: number | null;
+            unregistered_auto?: components["schemas"]["UnregisteredAuto"] | null;
             /** Unregistered Min Hours */
             unregistered_min_hours?: number | null;
             /** Unregistered Min Scans */
@@ -2750,6 +3231,8 @@ export interface components {
             reasons: components["schemas"]["ReasonOut"][];
             /** Save Path */
             save_path: string;
+            /** Seeders */
+            seeders?: number | null;
             /** Seeding Time S */
             seeding_time_s: number | null;
             /** Size Bytes */
@@ -2939,6 +3422,12 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * UnregisteredAuto
+         * @description SPEC 5.10. 2.1.0-rc.1 cannot remove by itself; "on" follows in a later version.
+         * @enum {string}
+         */
+        UnregisteredAuto: "off" | "show_only";
         /**
          * UnregisteredOut
          * @description SPEC 5.7: what the tracker says about this candidate, and what may happen to its data.
@@ -3484,6 +3973,10 @@ export interface operations {
                 cross_seed?: boolean | null;
                 /** @description superseded or unregistered (SPEC 5.7) */
                 kind?: components["schemas"]["CandidateKind"] | null;
+                /** @description few seeders, or an unknown number (SPEC 6.9) */
+                rare?: boolean | null;
+                /** @description true: automatic mode would remove it without asking (SPEC 5.10) */
+                would_remove?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -5852,6 +6345,236 @@ export interface operations {
             };
         };
     };
+    get_logging_api_v1_logging_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggingOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    patch_logging_api_v1_logging_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoggingPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggingOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_logging_api_v1_logging_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoggingPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogTestOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_media_servers_api_v1_media_servers_get: {
         parameters: {
             query?: never;
@@ -6322,6 +7045,616 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResultOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_prowlarr_api_v1_prowlarr_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProwlarrOut"] | null;
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_prowlarr_api_v1_prowlarr_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProwlarrIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProwlarrOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_prowlarr_api_v1_prowlarr_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_indexers_api_v1_prowlarr_indexers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexerOut"][];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_pairs_api_v1_prowlarr_pairs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairOut"][];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_pair_api_v1_prowlarr_pairs__tracker_host__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tracker_host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_pair_api_v1_prowlarr_pairs__tracker_host__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tracker_host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairTestOut"];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_prowlarr_api_v1_prowlarr_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProwlarrIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

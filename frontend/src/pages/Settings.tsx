@@ -4,10 +4,12 @@ import { api } from '../api/endpoints'
 import type { Mode, Settings } from '../api/types'
 import { CheckField, NumberField, TextField } from '../components/fields'
 import { FILE_FETCH, type FileFetchKey, type FileFetchValues, torrentsPerScan, validateFileFetch } from '../lib/fileFetch'
-import { useFeedback } from '../lib/ctx'
+import { useFeedback, useSearchParam } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { DailyCheckPanel } from './DailyCheck'
+import { LoggingSettings } from './Logging'
+import { ProwlarrSettings } from './Prowlarr'
 import { Badge, Callout, PageHead, Panel, QueryView, Spinner } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatDate } from '../lib/format'
@@ -17,10 +19,21 @@ import { useApi } from '../lib/useApi'
 
 export function SettingsPage() {
   const q = useApi(() => api.settings.get(), [])
+  const [tab, setTab] = useSearchParam('tab')
+  const current = tab === 'prowlarr' || tab === 'logging' ? tab : 'general'
   return (
     <>
       <PageHead title="Settings" />
-      <QueryView q={q} loadingLabel="Loading settings…">
+      <div className="tabs" role="tablist" aria-label="Settings">
+        {([['general', 'General'], ['prowlarr', 'Prowlarr'], ['logging', 'Logging']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={current === k} onClick={() => setTab(k === 'general' ? null : k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {current === 'prowlarr' && <ProwlarrSettings />}
+      {current === 'logging' && <LoggingSettings />}
+      {current === 'general' && <QueryView q={q} loadingLabel="Loading settings…">
         {(s) => (
           <>
             <ModePanel s={s} onSaved={q.reload} />
@@ -36,7 +49,7 @@ export function SettingsPage() {
             <AdvancedPanel s={s} onSaved={q.reload} />
           </>
         )}
-      </QueryView>
+      </QueryView>}
     </>
   )
 }

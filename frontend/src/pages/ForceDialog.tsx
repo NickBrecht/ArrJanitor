@@ -7,6 +7,7 @@ import type { Force, ForceItem, ForceItemIn, ForcePreview } from '../api/types'
 import { Modal } from '../components/Modal'
 import { Badge, Callout, ErrorState, Loading, Spinner } from '../components/ui'
 import { whatIsKept, withoutBlocked, worseThan } from '../lib/advance'
+import { seedersText } from '../lib/evidence'
 import { formatBytes, formatDate, plural } from '../lib/format'
 import { resultLabel, resultTone } from '../lib/labels'
 import { useLatest } from '../lib/useApi'
@@ -273,6 +274,11 @@ function Item({ x, onWhole }: { x: ForceItem; onWhole: () => void }) {
       {x.hit_and_run && x.blockers.length === 0 && (
         <div className="hit-run">
           <strong>Hit and run:</strong> the seeding rule for {x.tracker_host ?? 'its tracker'} is not met, so the tracker may count this against you.
+        </div>
+      )}
+      {x.rare && (
+        <div className="hit-run">
+          <strong>Rare:</strong> {seedersText(x.seeders)}. Others lose one of the few copies.
         </div>
       )}
       {x.unaccounted_files > 0 && (

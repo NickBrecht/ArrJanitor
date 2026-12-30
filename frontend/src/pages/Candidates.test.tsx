@@ -50,7 +50,7 @@ describe('superseded and unregistered are separate lists', () => {
     expect(list.mock.calls.at(-1)![0]!.kind).toBe('superseded')
     await click(tabs(container)[1])
     expect(list.mock.calls.at(-1)![0]!.kind).toBe('unregistered')
-    expect(container.textContent).toContain('Waiting5')
+    expect(container.textContent).toContain('Making sure5')
     expect(container.textContent).toContain('Seed time, ratio and grace rules do not apply here')
   })
   it('shows tracker message, what is still needed and what happens to the files', async () => {

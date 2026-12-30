@@ -9,6 +9,8 @@ export type Revocation = components['schemas']['ApprovalRevokedOut']
 
 const REVOKED_BY: Record<string, string> = {
   tracker_hold: 'Your approval was withdrawn: the tracker has problems, or reported many torrents as deleted at once.',
+  became_rare: 'Your approval was withdrawn: the torrent has few seeders now, and it had more when you approved it.',
+  still_listed: "Your approval was withdrawn: the tracker's own site still lists this torrent.",
   other_kind: 'Your approval was withdrawn: the reason for removing this torrent changed.',
 }
 const VANISHED_REVOKED = 'Your approval was withdrawn: a torrent with the same files disappeared from its client.'

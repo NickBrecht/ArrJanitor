@@ -82,7 +82,10 @@ export function RulesPage() {
                           {r.name} {r.is_default && <Badge tone="info">Default</Badge>}
                           <span className="secondary mono">{r.is_default ? 'Every tracker not matched above' : r.tracker_patterns.join(', ')}</span>
                         </td>
-                        <td data-label="Seed requirement">{seedSummary(r)}</td>
+                        <td data-label="Seed requirement">
+                          {seedSummary(r)}
+                          {r.rare_max_seeders != null && <div className="small muted">{r.rare_max_seeders === 0 ? 'Rare: never asks' : `Rare: ${r.rare_max_seeders} seeders or fewer`}</div>}
+                        </td>
                         <td data-label="Grace" className="nowrap">
                           {formatHours(r.grace_hours)}
                         </td>
@@ -151,6 +154,8 @@ interface RuleState {
   action: RuleAction
   action_tag: string
   enabled: boolean
+  rare: 'global' | 'own' | 'never'
+  rareOwn: number | null
 }
 
 const HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
@@ -168,6 +173,8 @@ function RuleForm({ rule, onClose, onSaved }: { rule: Rule | null; onClose: () =
     action: rule?.action ?? 'remove_with_data',
     action_tag: rule?.action_tag ?? '',
     enabled: rule?.enabled ?? true,
+    rare: rule?.rare_max_seeders == null ? 'global' : rule.rare_max_seeders === 0 ? 'never' : 'own',
+    rareOwn: rule?.rare_max_seeders || 3,
   }))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -188,6 +195,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule: Rule | null; onClose: () =
     if (f.min_seed_time_hours !== null && f.min_seed_time_hours < 0) e.min_seed_time_hours = 'Enter 0 or more, or leave empty.'
     if (f.min_ratio !== null && f.min_ratio < 0) e.min_ratio = 'Enter 0 or more, or leave empty.'
     if (f.action === 'tag' && !f.action_tag.trim()) e.action_tag = 'The label/tag to add is required for this action.'
+    if (f.rare === 'own' && (f.rareOwn === null || !Number.isInteger(f.rareOwn) || f.rareOwn < 1 || f.rareOwn > 1000)) e.rare_max_seeders = 'A whole number from 1 to 1000.'
     setErrors(e)
     if (Object.keys(e).length) return
     const body = {
@@ -198,6 +206,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule: Rule | null; onClose: () =
       grace_hours: f.grace_hours!,
       action: f.action,
       action_tag: f.action === 'tag' ? f.action_tag.trim() : null,
+      rare_max_seeders: f.rare === 'global' ? null : f.rare === 'never' ? 0 : f.rareOwn,
       ...(isDefault ? {} : { priority: f.priority!, tracker_patterns: f.tracker_patterns, enabled: f.enabled }),
     }
     setBusy(true)
@@ -273,6 +282,24 @@ function RuleForm({ rule, onClose, onSaved }: { rule: Rule | null; onClose: () =
         {f.action === 'remove_with_data' && (
           <Callout tone="warn">This action deletes the torrent's files from disk. If another torrent in the same client shares the data (cross-seed), the cross-seed policy below applies instead.</Callout>
         )}
+        {(f.action === 'remove_with_data' || f.action === 'remove_keep_data') && (
+          <>
+            <h3 className="section-title">Rare torrents</h3>
+            <div className="form-row">
+              <SelectField
+                label="Ask before removing a rare torrent"
+                value={f.rare}
+                onValue={(v) => set('rare', v)}
+                options={[
+                  { value: 'global', label: 'As set for all rules' },
+                  { value: 'own', label: 'Own number for this rule' },
+                  { value: 'never', label: 'Never ask' },
+                ]}
+              />
+              {f.rare === 'own' && <NumberField label="Rare at this many seeders or fewer" value={f.rareOwn} onValue={(v) => set('rareOwn', v)} error={errors.rare_max_seeders} min={1} max={1000} step={1} help="Including you." />}
+            </div>
+          </>
+        )}
         {!isDefault && <CheckField label="Enabled" checked={f.enabled} onChange={(v) => set('enabled', v)} />}
       </div>
     </Modal>
@@ -294,9 +321,12 @@ function GlobalSafetyForm({ s, onSaved }: { s: Settings; onSaved: () => void }) 
   const [policy, setPolicy] = useState<CrossSeedPolicy>(s.cross_seed_policy)
   const [hard, setHard] = useState(s.cross_seeds_use_hardlinks)
   const [cleanX, setCleanX] = useState(s.clean_cross_seeds)
+  const [rare, setRare] = useState(s.protect_rare)
+  const [rareMax, setRareMax] = useState<number | null>(s.rare_max_seeders)
+  const [rareErr, setRareErr] = useState<string | undefined>()
   const [err, setErr] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
-  const dirty = cap !== s.max_actions_per_run || policy !== s.cross_seed_policy || hard !== s.cross_seeds_use_hardlinks || cleanX !== s.clean_cross_seeds
+  const dirty = rare !== s.protect_rare || rareMax !== s.rare_max_seeders || cap !== s.max_actions_per_run || policy !== s.cross_seed_policy || hard !== s.cross_seeds_use_hardlinks || cleanX !== s.clean_cross_seeds
   const toggleHard = async (v: boolean) => {
     if (v) {
       const ok = await confirm({
@@ -318,9 +348,11 @@ function GlobalSafetyForm({ s, onSaved }: { s: Settings; onSaved: () => void }) 
   const save = async () => {
     if (cap === null || cap < 0 || cap > 1000 || !Number.isInteger(cap)) return setErr('A whole number from 0 to 1000.')
     setErr(undefined)
+    if (rareMax === null || !Number.isInteger(rareMax) || rareMax < 1 || rareMax > 1000) return setRareErr('A whole number from 1 to 1000.')
+    setRareErr(undefined)
     setBusy(true)
     try {
-      await api.settings.update({ max_actions_per_run: cap, cross_seed_policy: policy, cross_seeds_use_hardlinks: hard, clean_cross_seeds: cleanX })
+      await api.settings.update({ protect_rare: rare, rare_max_seeders: rareMax, max_actions_per_run: cap, cross_seed_policy: policy, cross_seeds_use_hardlinks: hard, clean_cross_seeds: cleanX })
       toast(
         hard && !s.cross_seeds_use_hardlinks
           ? 'Saved. From the next scan, approved candidates whose data would now be deleted need approval again.'
@@ -358,6 +390,8 @@ function GlobalSafetyForm({ s, onSaved }: { s: Settings; onSaved: () => void }) 
       />
       {hard && <Callout tone="warn">{HARDLINKS_WARNING}</Callout>}
       <CheckField label={CLEAN_CROSS_SEEDS_LABEL} checked={cleanX} onChange={setCleanX} help={CLEAN_CROSS_SEEDS_HELP} />
+      <CheckField label="Protect rare torrents" checked={rare} onChange={setRare} help="Asks you before it removes a superseded torrent that hardly anyone seeds, in automatic mode, too. The number comes from the tracker and includes you. Torrents with an unknown number count as rare. A rule can have its own number." />
+      {rare && <NumberField label="Rare at this many seeders or fewer" value={rareMax} onValue={setRareMax} error={rareErr} min={1} max={1000} step={1} help="Including you: 1 means that you are the only one." />}
       <div>
         <button type="submit" className="btn primary" disabled={!dirty || busy}>
           {busy && <Spinner small />} Save

@@ -16,6 +16,8 @@ import { groupGate, memberWhen, waitSentence } from '../lib/dataGroup'
 import { fileListNote, linkedCopyNote, sharingNote, showMayNotFree, unreadNote, type NoteInput } from '../lib/dataNotes'
 import { filesPlan } from '../lib/unregistered'
 import { APPROVE_LATER, CANCEL_APPROVAL, offers } from '../lib/advance'
+import { evidence, rareText } from '../lib/evidence'
+import { ListingInfo } from '../components/ListingInfo'
 import { WaitInfo } from '../components/WaitInfo'
 import { ForceDialog } from './ForceDialog'
 import { NeverImported, UnregisteredDetail } from './Unregistered'
@@ -146,6 +148,8 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
       </div>
       <SummaryAndNotes c={c} />
       <NeverImported c={c} />
+      {c.listing?.contradicts && <Callout tone="danger" title={evidence(c)!.title}>{evidence(c)!.text}</Callout>}
+      {rareText(c) && <Callout tone="warn" title="Rare.">{rareText(c)}</Callout>}
       {revocation && (
         <Callout tone="warn">
           <strong>{revocationText(revocation)}</strong> {c.status === 'kept' || c.status === 'not_superseded' ? 'It is not removed' : revocation.cause !== 'more_destructive' ? 'Nothing runs until you approve again' : 'An approval covers only the action shown when you approved it. Nothing runs until you approve again'}
@@ -155,7 +159,7 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
       <StateNotes c={c} />
       {(c.status === 'waiting' || c.advance_approval) && (
         <section className="when-box">
-          <h3>{c.status === 'waiting' ? 'What it waits for' : 'Approved in advance'}</h3>
+          <h3>{c.status !== 'waiting' ? 'Approved in advance' : unreg ? 'Making sure it is really gone' : 'What it waits for'}</h3>
           <WaitInfo c={c} now={now} full />
         </section>
       )}
@@ -190,6 +194,12 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
         </dd>
         <dt>Tracker</dt>
         <dd className="mono">{c.tracker_host ?? <span className="muted">none reported</span>}</dd>
+        {!unreg && (
+          <>
+            <dt>Seeders</dt>
+            <dd>{c.seeders == null ? <span className="muted">not known</span> : `${c.seeders} including you`}</dd>
+          </>
+        )}
         <dt>Size</dt>
         <dd>
           {formatBytes(c.size_bytes)}
@@ -226,6 +236,15 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
         </p>
       )}
       {unreg && <UnregisteredDetail c={c} now={now} torrent={torrent.data?.items[0]} />}
+      <ListingInfo c={c} />
+      {c.auto_removal && (
+        <>
+          <h3 className="section-title">If ArrJanitor removed by itself</h3>
+          <p className="small">
+            <Badge tone={c.auto_removal.ready ? 'info' : 'muted'}>{c.auto_removal.ready ? 'Would be removed' : 'Not yet'}</Badge> {c.auto_removal.message}
+          </p>
+        </>
+      )}
 
       <h3 className="section-title">{unreg ? 'In your library' : c.status === 'not_superseded' ? 'Sonarr/Radarr history' : 'Why it is superseded'}</h3>
       {unreg && c.media.length === 0 && <p className="small">Sonarr/Radarr never imported anything from this torrent.</p>}

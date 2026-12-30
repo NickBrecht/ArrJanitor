@@ -8,7 +8,7 @@ import { EVENT_LABEL, REASON_LABEL, runSummary, TRIGGER_LABEL } from './labels'
 const now = Date.UTC(2026, 11, 28, 12)
 const at = (h: number) => new Date(now + h * 3_600_000).toISOString()
 const info = (over = {}) => ({ can_approve_now: false, can_approve_in_advance: true, ready_at: at(40), message: 'Not ready yet.', can_force: true, ...over })
-const adv = (over = {}) => ({ approved_by: 'user:admin', approved_at: at(-1), action: 'remove_with_data' as const, delete_data: true, unaccounted_files: 0, ready_at: at(40), ready_at_when_approved: at(40), expected_removal_at: at(48), waits_for: [], ...over })
+const adv = (over = {}) => ({ approved_by: 'user:admin', approved_at: at(-1), action: 'remove_with_data' as const, delete_data: true, unaccounted_files: 0, rare: false, ready_at: at(40), ready_at_when_approved: at(40), expected_removal_at: at(48), waits_for: [], ...over })
 const rule = (code: UnmetRule['code'], message: string, over = {}): UnmetRule => ({ code, unit: 'seconds', have: 1, need: 7, until: null, message, ...over })
 const c = (over: Partial<Candidate> = {}) => ({ status: 'waiting', requires_approval: false, approval: info(), advance_approval: null, unmet: [], reasons: [], eligible_at: at(40), ...over }) as Candidate
 
@@ -85,7 +85,7 @@ describe('withdrawn approvals in advance', () => {
 })
 
 describe('what became worse since the owner confirmed', () => {
-  const item = (over: Partial<ForceItem> = {}): ForceItem => ({ candidate_id: 1, client_id: 1, client_name: 'Deluge', hash: 'h', name: 'T1', kind: 'superseded', tracker_host: 'a.example', rule_name: 'Default', requested: true, group: null, action: 'remove_keep_data', delete_data: false, size_bytes: 1024, bytes_freed: 0, data_message: '', overrides: [rule('seed_time_not_met', 'seeded 5 of 7 days', { have: 5, need: 7 })], blockers: [], hit_and_run: false, unaccounted_files: 0, not_included: [], ...over })
+  const item = (over: Partial<ForceItem> = {}): ForceItem => ({ candidate_id: 1, client_id: 1, client_name: 'Deluge', hash: 'h', name: 'T1', kind: 'superseded', tracker_host: 'a.example', rule_name: 'Default', requested: true, group: null, action: 'remove_keep_data', delete_data: false, size_bytes: 1024, bytes_freed: 0, data_message: '', overrides: [rule('seed_time_not_met', 'seeded 5 of 7 days', { have: 5, need: 7 })], blockers: [], hit_and_run: false, unaccounted_files: 0, rare: false, not_included: [], ...over })
   const pv = (...items: ForceItem[]): ForcePreview => ({ max_items: 50, token: 't', expires_at: null, evaluated_at: null, items, torrent_only: { count: 1, bytes: 0 }, with_data: { count: 0, bytes: 0 }, warnings: [] })
   const diff = (over: Partial<ForceItem>) => worseThan(pv(item()), pv(item(over)))
   it('names each point', () => {

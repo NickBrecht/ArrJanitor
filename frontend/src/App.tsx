@@ -4,6 +4,7 @@ import { useApp } from './lib/ctx'
 import { useRouter } from './lib/ctx'
 import { Link } from './lib/router'
 import { ActivityPage } from './pages/Activity'
+import { AutomaticPage } from './pages/Automatic'
 import { AuthPage } from './pages/Auth'
 import { CandidatesPage } from './pages/Candidates'
 import { DashboardPage } from './pages/Dashboard'
@@ -16,6 +17,7 @@ const TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/candidates': 'Candidates',
   '/activity': 'Activity',
+  '/automatic': 'Would have been removed',
   '/rules': 'Rules',
   '/instances': 'Instances',
   '/clients': 'Download clients',
@@ -35,6 +37,8 @@ function Routes() {
       return <CandidatesPage />
     case '/activity':
       return <ActivityPage />
+    case '/automatic':
+      return <AutomaticPage />
     case '/rules':
       return <RulesPage />
     case '/instances':

@@ -477,6 +477,8 @@ dialog.modal::backdrop { background: #000a; }
 @media (max-width: 760px), (pointer: coarse) {
   .btn, .btn.sm, .chip, .tabs button, .more-menu > summary { min-height: 44px; }
   .btn.icon, .btn.sm.icon { min-width: 44px; }
+  input:not([type='checkbox'], [type='radio']), select, .tag-input { min-height: 44px; }
+  .tag-input button { min-width: 44px; min-height: 44px; margin: -6px -6px -6px 0; }
   .chip { padding: 0 14px; border-radius: 22px; }
   .table.cards td.check { padding: 4px 4px; }
   .table.cards td.check input { width: 24px; height: 24px; margin: 6px; }
@@ -488,3 +490,29 @@ dialog.modal::backdrop { background: #000a; }
 @media (min-width: 761px) and (max-width: 1400px) {
   .table td.actions .btn-row { flex-wrap: wrap; min-width: 124px; }
 }
+
+/* Prowlarr pairs, evidence, "Show only", logging */
+.pair-list { list-style: none; margin: 0; padding: 0; }
+.pair-list > li { padding: 12px 0; border-bottom: 1px solid var(--border); display: grid; gap: 4px; }
+.pair-list > li:last-child { border-bottom: 0; }
+.pair-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.pair-head .name { font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
+.pair-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.pair-actions select { flex: 0 1 320px; width: auto; min-width: 0; }
+.pair-actions > span { margin-right: 4px; }
+.listing-checks { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.listing-checks li { display: grid; grid-template-columns: max-content 1fr; gap: 10px; align-items: baseline; }
+.auto-link { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px; background: #233142; border-radius: var(--radius); color: var(--text-strong); text-decoration: none; min-height: 44px; }
+.auto-link:hover { background: #2a3b50; color: var(--text-strong); }
+.auto-link .small { display: block; }
+.auto-list { list-style: none; margin: 0; padding: 0; }
+.auto-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; display: grid; gap: 6px; }
+.auto-card .name { font-weight: 600; font-size: 1.02rem; color: var(--text-strong); overflow-wrap: anywhere; }
+.auto-card ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.auto-card .because li::marker { color: var(--info); }
+.auto-card .missing li::marker { color: var(--warn); }
+.card-actions { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+.contradiction { color: var(--danger); font-weight: 600; }
+.no-duty { color: var(--text-strong); }
+.what-is-sent { margin: 0; padding: 10px 12px; background: #1b1b1b; border-radius: var(--radius); font-size: 0.9rem; }
+.log-status { margin-top: 18px; }

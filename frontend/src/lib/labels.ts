@@ -88,9 +88,13 @@ export function statusHelp(status: CandidateStatus, mode: Mode | null, kind: Can
   return STATUS_HELP[status]
 }
 
+/** Said wherever an unregistered torrent waits: nothing is owed to the tracker. */
+export const MAKING_SURE = 'You owe no seeding for it. This wait only makes sure that the tracker is not just having an outage.'
+export const MAKING_SURE_SHORT = 'No seeding owed; ruling out an outage of the tracker:'
+
 /** Unregistered torrents (SPEC 5.7 U8): no tracker rule applies, and each one needs an approval, in automatic mode too. */
 function unregisteredStatusHelp(status: CandidateStatus, mode: Mode | null): string {
-  if (status === 'waiting') return 'The tracker says that it no longer has this torrent. ArrJanitor waits to be sure.'
+  if (status === 'waiting') return MAKING_SURE
   if (status === 'eligible') return mode === 'report' ? 'Ready for your decision. Report-only mode: nothing will be done.' : 'Ready. It needs your approval.'
   if (status === 'pending_approval') return mode === 'report' ? STATUS_HELP_REPORT : 'Ready. It is removed only if you approve it, in automatic mode too.'
   if (status === 'not_superseded') return 'The tracker lists the torrent again, or the check was turned off.'
@@ -100,6 +104,7 @@ const STATUS_HELP_REPORT = 'Was waiting for approval; report-only mode does noth
 
 /** "Not superseded" makes no sense for a torrent that was a candidate because its tracker had deleted it. */
 export function statusLabel(status: CandidateStatus, kind: CandidateKind = 'superseded'): string {
+  if (kind === 'unregistered' && status === 'waiting') return 'Making sure' // "Waiting" reads like a seeding duty
   return kind === 'unregistered' && status === 'not_superseded' ? 'No longer unregistered' : STATUS_LABEL[status]
 }
 
@@ -163,6 +168,15 @@ export const REASON_LABEL: Record<ReasonCode, string> = {
   no_tracker_host: 'No tracker reported',
   vanished_sharer: 'A torrent with the same files disappeared',
   awaits_daily_check: 'Approved, removed by the next daily check',
+  unregistered_still_listed: 'Still listed on the site',
+  listing_absent: 'Not found on the site',
+  listing_maybe: 'Perhaps still on the site',
+  listing_no_answer: 'The site gave no answer',
+  rare_torrent: 'Rare: few seeders',
+  seeders_unknown: 'Number of seeders not known',
+  auto_data_not_kept: 'Its files would be deleted',
+  auto_not_confirmed: 'Not confirmed twice by the site',
+  auto_few_others: 'Too few other torrents work there',
   unregistered: 'Unregistered',
   unregistered_not_persistent: 'Not confirmed for long enough yet',
   unregistered_tracker_hold: 'On hold: the tracker may have a problem',
@@ -196,6 +210,9 @@ const BLOCKING: ReasonCode[] = [
   'unregistered_other_trackers',
   'unregistered_not_confirmed',
   'unaccounted_files',
+  'unregistered_still_listed',
+  'rare_torrent',
+  'seeders_unknown',
 ]
 export function reasonTone(code: ReasonCode): Tone {
   if (code === 'eligible' || code === 'unregistered' || code === 'superseded' || code === 'superseded_cross_seed') return 'accent'
@@ -251,6 +268,8 @@ export const EVENT_LABEL: Record<AuditEvent, string> = {
   approval_withdrawn: 'Approval withdrawn',
   daily_check: 'Daily check',
   force: 'Removed ahead of time',
+  listing_contradiction: 'Site and tracker disagree',
+  would_remove: 'Would have been removed',
   auth: 'Auth',
 }
 export const ALL_EVENTS = Object.keys(EVENT_LABEL) as AuditEvent[]
@@ -267,7 +286,7 @@ export function mediaServerHeadline(c: Candidate): string | null {
 export function candidateHeadline(c: Candidate): string | null {
   const ms = mediaServerHeadline(c)
   if (ms) return ms
-  for (const code of ['no_tracker_host', 'vanished_sharer', 'unregistered_tracker_unhealthy', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed'] as const)
+  for (const code of ['unregistered_still_listed', 'no_tracker_host', 'vanished_sharer', 'unregistered_tracker_unhealthy', 'unregistered_tracker_hold', 'unregistered_other_trackers', 'unregistered_not_confirmed'] as const)
     if (c.reasons.some((r) => r.code === code)) return REASON_LABEL[code]
   if (c.reasons.some((r) => r.code === 'file_lists_incomplete')) return REASON_LABEL.file_lists_incomplete
   if (c.reasons.some((r) => r.code === 'group_waiting')) return REASON_LABEL.group_waiting
@@ -352,6 +371,7 @@ export function runSummary(r: Run): string {
   if (s.actions_dry_run) parts.push(`${s.actions_dry_run} dry-run actions`)
   if (s.removed_in_advance) parts.push(`${s.removed_in_advance} approved in advance removed`)
   if (s.forced) parts.push(`${s.forced} removed ahead of time`)
+  if (s.would_remove) parts.push(`${s.would_remove} would have been removed automatically`)
   if (s.approvals_withdrawn) parts.push(`${plural(s.approvals_withdrawn, 'approval')} withdrawn`)
   if (s.bytes_freed) parts.push(`${formatBytes(s.bytes_freed)} freed`)
   return parts.join(' · ')

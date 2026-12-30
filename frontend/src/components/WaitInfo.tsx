@@ -1,9 +1,10 @@
 // What a waiting torrent waits for, when it can be removed, and an approval given in advance (SPEC 6.7).
 import type { Candidate } from '../api/types'
 import { approvedText, readyText, waitsFor } from '../lib/advance'
+import { MAKING_SURE, MAKING_SURE_SHORT } from '../lib/labels'
 import { Icon } from './Icon'
 
-type C = Pick<Candidate, 'status' | 'unmet' | 'approval' | 'eligible_at' | 'reasons' | 'advance_approval'>
+type C = Pick<Candidate, 'status' | 'unmet' | 'approval' | 'eligible_at' | 'reasons' | 'advance_approval'> & { kind?: Candidate['kind'] }
 
 export function WaitInfo({ c, now, full }: { c: C; now: number; full?: boolean }) {
   const a = c.advance_approval ? approvedText(c.advance_approval) : null
@@ -23,6 +24,7 @@ export function WaitInfo({ c, now, full }: { c: C; now: number; full?: boolean }
       ))}
       {c.status === 'waiting' && (
         <>
+          {c.kind === 'unregistered' && <div className="no-duty">{full ? MAKING_SURE : MAKING_SURE_SHORT}</div>}
           {rules.length > 0 && (
             <ul aria-label="Waits for">
               {rules.map((r) => (

@@ -3,6 +3,7 @@
 import type { Candidate, CandidateVerb, DailyCheck, ForceItem, ForceItemIn, ForcePreview, Mode } from '../api/types'
 import { formatBytes, formatDayTime, plural } from './format'
 import { allowedVerbs } from './labels'
+import { seedersText } from './evidence'
 
 export const APPROVE_LATER = 'Approve for later'
 export const CANCEL_APPROVAL = 'Cancel approval'
@@ -112,6 +113,7 @@ export function worseThan(before: ForcePreview, after: ForcePreview): string[] {
     }
     if (x.hit_and_run && !o.hit_and_run) say('the tracker may count this against you now')
     if (x.unaccounted_files > o.unaccounted_files) say(`${plural(x.unaccounted_files, 'video file')} in it ${x.unaccounted_files === 1 ? 'was' : 'were'} never imported (before: ${o.unaccounted_files})`)
+    if (x.rare && !o.rare) say(`it is rare now: ${seedersText(x.seeders)}`)
     if (x.kind !== o.kind) say('the reason for removing it changed')
     if (x.tracker_host !== o.tracker_host || x.rule_name !== o.rule_name) say(`another rule applies: ${x.rule_name ?? 'none'} (${x.tracker_host ?? 'no tracker'})`)
     if (x.not_included.length > o.not_included.length) say('another torrent uses the same files')

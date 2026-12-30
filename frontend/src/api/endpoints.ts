@@ -5,6 +5,7 @@ import type * as T from './types'
 const get = <R>(path: string, query?: Record<string, QueryValue>) => request<R>('GET', path, { query })
 const post = <R>(path: string, body?: unknown) => request<R>('POST', path, { body })
 const patch = <R>(path: string, body: unknown) => request<R>('PATCH', path, { body })
+const put = <R>(path: string, body: unknown) => request<R>('PUT', path, { body })
 const del = (path: string) => request<null>('DELETE', path)
 
 export interface CandidateQuery {
@@ -24,6 +25,10 @@ export interface CandidateQuery {
   kind?: T.CandidateKind
   /** true: only candidates approved in advance (SPEC 6.7) */
   advance?: boolean
+  /** few seeders, or an unknown number (SPEC 6.9) */
+  rare?: boolean
+  /** true: automatic mode would remove it without asking (SPEC 5.10) */
+  would_remove?: boolean
 }
 export interface AuditQuery {
   page?: number
@@ -152,6 +157,25 @@ export const api = {
     unmark: (id: number) => del(`/unregistered/marks/${id}`),
     trackers: () => get<T.TrackerHealth[]>('/unregistered/trackers'),
     releaseHold: (tracker_host: string) => post<{ released: number }>('/unregistered/holds/release', { tracker_host }),
+  },
+
+  /** SPEC 5.9: a second opinion on torrents that their tracker says it deleted */
+  prowlarr: {
+    get: () => get<T.Prowlarr | null>('/prowlarr'),
+    save: (body: T.ProwlarrIn) => put<T.Prowlarr>('/prowlarr', body),
+    remove: () => del('/prowlarr'),
+    test: (body: T.ProwlarrIn) => post<T.TestResult>('/prowlarr/test', body),
+    indexers: () => get<T.Indexer[]>('/prowlarr/indexers'),
+    pairs: () => get<T.Pair[]>('/prowlarr/pairs'),
+    pair: (host: string, indexer_id: number | null) => put<T.Pair>(`/prowlarr/pairs/${encodeURIComponent(host)}`, { indexer_id }),
+    testPair: (host: string) => post<T.PairTest>(`/prowlarr/pairs/${encodeURIComponent(host)}/test`),
+  },
+
+  /** SPEC 11.1 */
+  logging: {
+    get: () => get<T.Logging>('/logging'),
+    update: (body: T.LoggingPatch) => patch<T.Logging>('/logging', body),
+    test: (body: T.LoggingPatch) => post<T.LogTest>('/logging/test', body),
   },
 
   audit: {

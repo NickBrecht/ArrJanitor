@@ -197,7 +197,7 @@ describe('candidate detail', () => {
     const { container } = await render(<UnregisteredDetail c={cand(1)} now={now} />)
     expect(container.textContent).toContain('“Unregistered torrent”tracker.example.org')
     expect(container.textContent).toContain('2 scansneeds 3 · 1 to go')
-    expect(container.textContent).toContain('Waiting timein 28 h')
+    expect(container.textContent).toContain('To rule out an outagein 28 h')
     expect(container.textContent).toContain('Files kept')
     expect(container.textContent).toContain('rules do not apply')
   })
@@ -229,7 +229,7 @@ describe('candidate detail', () => {
 })
 
 describe('setting', () => {
-  const s = { clean_unregistered: false, unregistered_min_scans: 3, unregistered_min_hours: 48 }
+  const s = { clean_unregistered: false, unregistered_min_scans: 3, unregistered_min_hours: 48, unregistered_auto: 'off' as const }
   it('explains itself while off, and saves switch and minimums', async () => {
     const update = vi.spyOn(api.settings, 'update').mockResolvedValue({} as never)
     const { container } = await wrap(<UnregisteredForm s={s} onSaved={() => undefined} />)
@@ -238,7 +238,7 @@ describe('setting', () => {
     await click(container.querySelector('input[type=checkbox]'))
     await type(container.querySelectorAll('input[type=number]')[1], '72')
     await click(button('Save', container))
-    expect(update).toHaveBeenCalledWith({ clean_unregistered: true, unregistered_min_scans: 3, unregistered_min_hours: 72 })
+    expect(update).toHaveBeenCalledWith({ clean_unregistered: true, unregistered_min_scans: 3, unregistered_min_hours: 72, unregistered_auto: 'off' })
   })
   it('refuses minimums the server would refuse', async () => {
     const update = vi.spyOn(api.settings, 'update')

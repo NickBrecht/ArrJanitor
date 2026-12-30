@@ -17,6 +17,7 @@ import { runVerb } from './candidateActions'
 import { CandidateDetail } from './CandidateDetail'
 import { filesPlan, NO_SEEDING_RULES, persistence, unaccountedText } from '../lib/unregistered'
 import { APPROVE_LATER, CANCEL_APPROVAL, offers, offersVerb } from '../lib/advance'
+import { evidence, rareText, seedersText } from '../lib/evidence'
 import { MoreMenu } from '../components/MoreMenu'
 import { WaitInfo } from '../components/WaitInfo'
 import { DailyCheckStatus } from './DailyCheck'
@@ -60,6 +61,8 @@ export function CandidatesPage() {
   const [kindParam, setKindParam] = useSearchParam('kind')
   const [crossParam, setCrossParam] = useSearchParam('cross_seed')
   const [advanceParam, setAdvanceParam] = useSearchParam('advance')
+  const [rareParam, setRareParam] = useSearchParam('rare')
+  const rareOnly = rareParam === '1'
   const crossSeed = crossParam === 'true' ? true : crossParam === 'false' ? false : undefined
   const settings = useApi(() => api.settings.get(), [])
   const hardlinks = settings.data?.cross_seeds_use_hardlinks ?? null
@@ -74,7 +77,7 @@ export function CandidatesPage() {
   const kind = advance ? undefined : listKind
   const listing = !mediaKept && !trackersView
   const [now] = useState(() => Date.now())
-  const filterKey = `${kind}|${advanceParam}|${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}|${crossParam}`
+  const filterKey = `${kind}|${advanceParam}|${statusParam}|${qParam}|${clientParam}|${ruleParam}|${sortParam}|${crossParam}|${rareParam}`
   const [pageState, setPageState] = useState({ key: filterKey, page: 1, selected: new Set<number>() })
   const page = pageState.key === filterKey ? pageState.page : 1
   const selected = pageState.key === filterKey ? pageState.selected : new Set<number>()
@@ -101,8 +104,8 @@ export function CandidatesPage() {
   const clients = useApi(() => api.clients.list(), [])
   const rules = useApi(() => api.rules.list(), [])
   const q = useApi(
-    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length && !advance ? statuses : undefined, advance: advance || undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order, cross_seed: crossSeed, kind }),
-    [kind, advance, page, statusParam, qParam, clientParam, ruleParam, sortParam, crossParam],
+    () => api.candidates.list({ page, page_size: PAGE_SIZE, status: statuses.length && !advance ? statuses : undefined, advance: advance || undefined, client_id: clientId, rule_id: ruleId, q: qParam ?? undefined, sort: sort.sort, order: sort.order, cross_seed: crossSeed, rare: rareOnly || undefined, kind }),
+    [kind, advance, page, statusParam, qParam, clientParam, ruleParam, sortParam, crossParam, rareParam],
     { enabled: listing && (settings.data !== undefined || settings.error !== null) },
   )
   // A search that finds nothing in the queue may match a torrent kept by a media server (no candidate row, SPEC 5.5).
@@ -151,6 +154,11 @@ export function CandidatesPage() {
             {counts[s] !== undefined && <span className="n">{counts[s]}</span>}
           </button>
         ))}
+        {!unreg && (
+          <button type="button" className="chip" aria-pressed={rareOnly} onClick={() => setRareParam(rareOnly ? null : '1')} title="Few seeders, or their number is not known. Shown while a limit is set under Rules.">
+            Rare
+          </button>
+        )}
         {!unreg && <button type="button" className="chip" aria-pressed={mediaKept} onClick={() => { setAdvanceParam(null); setViewParam(mediaKept ? null : 'media_kept') }} title={`Replaced in Sonarr/Radarr, but a media server still lists their files, so they are kept.${staleNote(dashboard) ? ` Count ${staleNote(dashboard)}.` : ''}`}>
           Kept by media server
           {dashboard && <span className="n">{dashboard.kept_by_media_server}</span>}
@@ -205,7 +213,7 @@ export function CandidatesPage() {
         </div>
       </div>
   )
-  const activeFilters = [statusParam !== null && statusParam !== 'all', mediaKept, qParam, clientParam, ruleParam, crossParam].filter(Boolean).length
+  const activeFilters = [statusParam !== null && statusParam !== 'all', mediaKept, qParam, clientParam, ruleParam, crossParam, rareParam].filter(Boolean).length
 
   return (
     <>
@@ -258,6 +266,15 @@ export function CandidatesPage() {
         <>
           <TrackerHolds trackers={trackers.data ?? []} onChanged={() => { trackers.reload(); refreshDashboard(); q.reload() }} />
           <p className="small muted">{NO_SEEDING_RULES}</p>
+          {settings.data?.unregistered_auto === 'show_only' && (
+            <Link to="/automatic" className="auto-link">
+              <span>
+                <strong>{plural(dashboard?.would_remove ?? 0, 'torrent')} would have been removed</strong>
+                <span className="small muted"> Show only: go through the list</span>
+              </span>
+              <Icon name="chevronRight" size={18} />
+            </Link>
+          )}
         </>
       )}
 
@@ -401,6 +418,19 @@ export function CandidatesPage() {
                                   <Icon name="alert" size={12} /> {c.unaccounted_files ? `${plural(c.unaccounted_files, 'video file')} never imported` : 'Not known whether every video was imported'}
                                 </span>
                               )}
+                              {c.rare && (
+                                <>
+                                  {' '}
+                                  <Badge tone="warn" title={rareText(c) ?? undefined}>
+                                    Rare
+                                  </Badge>
+                                </>
+                              )}
+                              {u && c.listing && evidence(c) && (
+                                <span className={`secondary ${c.listing.contradicts ? 'text-danger' : ''}`}>
+                                  {c.listing.contradicts && <Icon name="alert" size={12} />} {evidence(c)!.title}
+                                </span>
+                              )}
                               {u && (
                                 <span className="secondary tracker-line">
                                   {u.tracker_host ?? 'A tracker'}: “{u.message}”
@@ -409,6 +439,7 @@ export function CandidatesPage() {
                               <span className="secondary">
                                 {c.media.length > 0 && `${c.media.length === 1 ? c.media[0].title : `${c.media.length} items · ${c.media[0].title.split(' - ')[0]}`} · `}
                                 {c.client_name}
+                                {!u && (c.rare || c.seeders != null) && ` · ${seedersText(c.seeders)}`}
                               </span>
                               {pendingRevocation(c) && (
                                 <span className="secondary text-warn" title={revocationText(pendingRevocation(c)!)}>

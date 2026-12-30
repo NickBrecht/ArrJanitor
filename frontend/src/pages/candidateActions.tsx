@@ -6,6 +6,7 @@ import { formatBytes, plural } from '../lib/format'
 import { ACTION_LABEL, statusLabel, VERB_LABEL } from '../lib/labels'
 import { WhenList } from '../components/WhenList'
 import { APPROVE_LATER, approvedText, CANCEL_APPROVAL, readyText } from '../lib/advance'
+import { seedersText } from '../lib/evidence'
 import { filesPlan, unaccountedText } from '../lib/unregistered'
 
 export interface BulkError {
@@ -35,6 +36,7 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: BulkE
   const keep = t.torrent_only
   const other = items.filter((c) => c.planned_action === 'pause' || c.planned_action === 'tag').length
   const videos = items.filter((c) => unaccountedText(c) !== null && c.planned_action !== 'pause' && c.planned_action !== 'tag')
+  const rare = items.filter((c) => c.rare && c.planned_action !== 'pause' && c.planned_action !== 'tag')
   const videosDeleted = videos.filter((c) => c.delete_data)
   return {
     title: later.length === n ? `Approve ${what} for later?` : `Approve ${what}?`,
@@ -102,6 +104,22 @@ function approveConfirm(items: Candidate[], t: BulkApproveTotals, refused: BulkE
                     <li key={c.id}>
                       {c.name}: {c.unaccounted_files > 0 ? plural(c.unaccounted_files, 'video file') : 'number not known'}
                       {!c.delete_data && ', files stay'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+        {rare.length > 0 && (
+          <div className="callout tone-warn">
+            <div>
+              <strong>{n === 1 ? 'This torrent is rare.' : `${plural(rare.length, 'rare torrent')}.`}</strong> Others lose one of the few copies.
+              {n === 1 ? ` It has: ${seedersText(rare[0].seeders)}.` : (
+                <ul>
+                  {rare.map((c) => (
+                    <li key={c.id}>
+                      {c.name}: {seedersText(c.seeders)}
                     </li>
                   ))}
                 </ul>

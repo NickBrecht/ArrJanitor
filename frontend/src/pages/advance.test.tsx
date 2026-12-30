@@ -23,7 +23,7 @@ afterEach(() => {
 const GB = 1024 ** 3
 const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
 const info = (over = {}) => ({ can_approve_now: false, can_approve_in_advance: true, ready_at: at(40), message: 'Not ready yet. Approve it for later.', can_force: true, ...over })
-const adv = (over = {}) => ({ approved_by: 'user:admin', approved_at: at(-1), action: 'remove_with_data' as const, delete_data: true, unaccounted_files: 0, ready_at: at(40), ready_at_when_approved: at(40), expected_removal_at: at(48), waits_for: [], ...over })
+const adv = (over = {}) => ({ approved_by: 'user:admin', approved_at: at(-1), action: 'remove_with_data' as const, delete_data: true, unaccounted_files: 0, rare: false, ready_at: at(40), ready_at_when_approved: at(40), expected_removal_at: at(48), waits_for: [], ...over })
 const cand = (id: number, over: Partial<Candidate> = {}) =>
   ({
     id, name: `T${id}`, client_name: 'Deluge', kind: 'superseded', requires_approval: false, status: 'waiting', planned_action: 'remove_with_data', delete_data: true, size_bytes: GB, reclaimable_bytes: GB, superseded_at: at(-90), eligible_at: at(40), unaccounted_files: 0,
@@ -190,7 +190,7 @@ describe('daily check', () => {
 })
 
 describe('remove now', () => {
-  const item = (id: number, over: Partial<ForceItem> = {}): ForceItem => ({ candidate_id: id, client_id: 1, client_name: 'Deluge', hash: 'h', name: `T${id}`, kind: 'superseded', tracker_host: 'a.example', rule_name: 'Default', requested: true, group: null, action: 'remove_with_data', delete_data: true, size_bytes: GB, bytes_freed: GB, data_message: 'Nothing else uses them.', overrides: [{ code: 'seed_time_not_met', unit: 'seconds', have: 5, need: 7, until: null, message: 'seeded 5 of 7 days' }], blockers: [], hit_and_run: true, unaccounted_files: 0, not_included: [], ...over })
+  const item = (id: number, over: Partial<ForceItem> = {}): ForceItem => ({ candidate_id: id, client_id: 1, client_name: 'Deluge', hash: 'h', name: `T${id}`, kind: 'superseded', tracker_host: 'a.example', rule_name: 'Default', requested: true, group: null, action: 'remove_with_data', delete_data: true, size_bytes: GB, bytes_freed: GB, data_message: 'Nothing else uses them.', overrides: [{ code: 'seed_time_not_met', unit: 'seconds', have: 5, need: 7, until: null, message: 'seeded 5 of 7 days' }], blockers: [], hit_and_run: true, unaccounted_files: 0, rare: false, not_included: [], ...over })
   const pv = (items: ForceItem[], over: Partial<ForcePreview> = {}): ForcePreview => ({ max_items: 50, token: 'token-one', expires_at: at(1), evaluated_at: at(-1), items, torrent_only: { count: 0, bytes: 0 }, with_data: { count: items.length, bytes: items.length * GB }, warnings: ['The tracker may count this against you.'], refused: null, ...over })
   const force = (over: Partial<Force>): Force => ({ id: 7, status: 'running', requested_by: 'user:admin', requested_at: at(0), run_id: 1, message: '', results: [], preview: null, ...over })
   const dlg = () => document.querySelector('dialog')!
