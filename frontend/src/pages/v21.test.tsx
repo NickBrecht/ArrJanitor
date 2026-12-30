@@ -11,7 +11,7 @@ import { AppContext, type AppCtx } from '../lib/ctx'
 import { RouterProvider } from '../lib/router'
 import { click, render, type } from '../test/render'
 import { AutomaticPage } from './Automatic'
-import { verbConfirm } from './candidateActions'
+import { filesChoiceConfirm, verbConfirm } from './candidateActions'
 import { CandidatesPage } from './Candidates'
 import { LogTargetForm } from './Logging'
 import { PairList, ProwlarrForm } from './Prowlarr'
@@ -187,6 +187,12 @@ describe('rare torrents', () => {
       await click(button('Save', dlg))
       expect(update).toHaveBeenLastCalledWith(1, expect.objectContaining({ rare_max_seeders: sent }))
     }
+  })
+  it('a torrent that its site still lists is named in the confirmation, too', async () => {
+    const listed = cand(1, { listing: { checks: [check('listed', 1)], contradicts: true, next_check_at: null } })
+    expect((await render(verbConfirm('approve', [listed])!.body)).container.textContent).toContain("Still listed on the tracker's site. The tracker says it is gone.")
+    expect((await render(verbConfirm('approve', [listed, cand(2)])!.body)).container.textContent).toContain("1 torrent still listed on the tracker's site.")
+    expect((await render(filesChoiceConfirm(listed, true).body)).container.textContent).toContain('look at the site first')
   })
   it('are named in the confirmation', async () => {
     const o = verbConfirm('approve', [cand(1, { kind: 'superseded', rare: true, seeders: 2 }), cand(2)])!

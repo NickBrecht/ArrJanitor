@@ -22,7 +22,7 @@ export function evidence(c: Ev): Evidence | null {
     return {
       tone: 'danger',
       title: "Still listed on the tracker's site.",
-      text: 'The tracker says that the torrent is gone, but its own site still shows it. One of them is wrong, so ArrJanitor holds the torrent back until they agree. Look at the site yourself if you want to be sure.',
+      text: 'The tracker says that the torrent is gone, but its own site still shows it. One of them is wrong. ' + (c.reasons.some((r) => r.code === 'unregistered_still_listed') ? 'ArrJanitor holds the torrent back until they agree. ' : 'From the next scan on, ArrJanitor holds the torrent back until they agree. ') + 'Look at the site yourself if you want to be sure.',
     }
   // The latest real answer counts; "no answer" in between says nothing (SPEC 5.9 P5).
   const real = l.checks.find((x) => x.verdict !== 'no_answer')

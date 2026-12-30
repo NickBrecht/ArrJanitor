@@ -18,7 +18,8 @@ describe('what the site of the tracker shows', () => {
   it('"still listed" is an alarm that explains the hold', () => {
     const e = ev(['listed', 'absent'], { contradicts: true })!
     expect(e.tone).toBe('danger')
-    expect(e.title + e.text).toMatch(/^Still listed on the tracker's site\..*One of them is wrong, so ArrJanitor holds the torrent back/)
+    expect(e.title + e.text).toMatch(/^Still listed on the tracker's site\..*One of them is wrong\. From the next scan on, ArrJanitor holds the torrent back/)
+    expect(evidence({ listing: listing(['listed'], { contradicts: true }), reasons: [{ code: 'unregistered_still_listed', message: '' }] })!.text).toMatch(/wrong\. ArrJanitor holds the torrent back/)
   })
   it('an old "listed" no longer holds, and says so', () => {
     expect(ev(['listed'])).toMatchObject({ tone: 'warn', text: expect.stringContaining('too old to hold the torrent back') })
