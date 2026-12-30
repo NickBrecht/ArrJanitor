@@ -3,6 +3,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { Mode, Settings } from '../api/types'
 import { CheckField, NumberField, TextField } from '../components/fields'
+import { copyText } from '../lib/copy'
 import { FILE_FETCH, type FileFetchKey, type FileFetchValues, torrentsPerScan, validateFileFetch } from '../lib/fileFetch'
 import { useFeedback, useSearchParam } from '../lib/ctx'
 import { Icon } from '../components/Icon'
@@ -218,7 +219,8 @@ function ApiKeyPanel({ s }: { s: Settings }) {
     }
   }
   const copy = () =>
-    void navigator.clipboard?.writeText(newKey ?? '').then(() => {
+    void copyText(newKey ?? '').then((ok) => {
+      if (!ok) return
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     })

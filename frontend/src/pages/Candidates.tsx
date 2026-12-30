@@ -155,8 +155,9 @@ export function CandidatesPage() {
           </button>
         ))}
         {!unreg && (
-          <button type="button" className="chip" aria-pressed={rareOnly} onClick={() => setRareParam(rareOnly ? null : '1')} title="Few seeders, or their number is not known. Shown while a limit is set under Rules.">
+          <button type="button" className={`chip${dashboard?.rare === 0 ? ' zero' : ''}`} aria-pressed={rareOnly} onClick={() => setRareParam(rareOnly ? null : '1')} title="Few seeders, or their number is not known. Shown while a limit is set under Rules.">
             Rare
+            {dashboard && <span className="n">{dashboard.rare}</span>}
           </button>
         )}
         {!unreg && <button type="button" className="chip" aria-pressed={mediaKept} onClick={() => { setAdvanceParam(null); setViewParam(mediaKept ? null : 'media_kept') }} title={`Replaced in Sonarr/Radarr, but a media server still lists their files, so they are kept.${staleNote(dashboard) ? ` Count ${staleNote(dashboard)}.` : ''}`}>

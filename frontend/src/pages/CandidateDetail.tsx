@@ -5,6 +5,7 @@ import { useFeedback } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { Badge, Breakable, Callout, CrossSeedBadge, UnregisteredBadge, ErrorState, Loading, PlexHelpLinks, Spinner } from '../components/ui'
+import { copyText } from '../lib/copy'
 import { formatBytes, formatDate, formatHours, formatRatio, formatRelative, formatSeconds, plural, shortHash } from '../lib/format'
 import { ACTION_LABEL, ACTION_TONE, MEDIA_STATUS_LABEL, MEDIA_STATUS_TONE, REASON_LABEL, statusHelp, statusLabel, STATUS_LABEL, STATUS_TONE, VERB_LABEL, INDEXING_MULTI_CLIENT_NOTE, MAY_NOT_FREE_HELP, fileSizesUnknownText, humanizeMessage, mediaServerHeadline, reasonTone } from '../lib/labels'
 import { pendingRevocation, revocationText } from '../lib/approvalScope'
@@ -133,7 +134,8 @@ function Body({ c, mode, extra, extraLoading, onForce }: { c: Candidate; mode: M
   const sizesUnknown = fileSizesUnknownText(torrent.data?.items[0]?.file_sizes_unknown)
   const replaced = c.media.filter((m) => m.status === 'replaced').length
   const copy = () => {
-    void navigator.clipboard?.writeText(c.hash).then(() => {
+    void copyText(c.hash).then((ok) => {
+      if (!ok) return
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     })

@@ -1,5 +1,5 @@
 // Contract-shaped demo data for the dev-only mock API. Fictional titles and example.* tracker hosts.
-import type { Audit, Candidate, Client, Indexer, Logging, Pair, Prowlarr, MessageMark, TrackerHealth, TrackerHold, TrackerMessage, Exclusion, Instance, Media, MediaServer, MediaServerCheck, Reason, Rule, Run, Settings, Torrent } from '../api/types'
+import type { WouldRemove, Audit, Candidate, Client, Indexer, Logging, Pair, Prowlarr, MessageMark, TrackerHealth, TrackerHold, TrackerMessage, Exclusion, Instance, Media, MediaServer, MediaServerCheck, Reason, Rule, Run, Settings, Torrent } from '../api/types'
 import { MASK } from '../api/types'
 
 const H = 3600_000
@@ -648,4 +648,23 @@ export function pushAudit(a: Omit<Audit, 'id'>) {
   list.push({ ...base, ts: iso(72 * H), run_id: null, actor: 'user:admin', event: 'auth', result: 'ok', message: 'Login from 127.0.0.1' })
   list.sort((a, b) => a.ts.localeCompare(b.ts))
   list.forEach(pushAudit)
+}
+
+/** SPEC 5.10: what became of the torrents that would have been removed. `?mock_wrong=1` adds one that works again. */
+export function wouldRemoveHistory(): WouldRemove[] {
+  const D = 86_400_000
+  const row = (id: number, name: string, tracker_host: string, first: number, outcome: WouldRemove['outcome'], at: number, message: string): WouldRemove => ({
+    id, name, tracker_host, outcome, message, client_name: 'Deluge', hash: String(id).padStart(40, 'a'), size_bytes: (4 + id * 1.7) * 1024 ** 3, tracker_message: 'Unregistered torrent', reported_since: iso((first + 3) * D), first_at: iso(first * D), outcome_at: iso(at * D),
+    candidate_id: candidates.find((c) => c.name === name)?.id ?? null,
+    evidence: [first, first + 1].map((d) => ({ at: iso(d * D), indexer: tracker_host.includes('public') ? 'Public Index' : 'Private HD', results: 6, same_title: 2 })),
+  })
+  const gone = 'The tracker still says it is gone.'
+  return [
+    ...(new URLSearchParams(location.search).get('mock_wrong') ? [row(6, 'Silent.Quarry.2014.1080p.BluRay.x264-GRP', 'tracker.private-hd.example', 12, 'working_again', 5, 'It works again. Removing it would have been wrong.')] : []),
+    row(5, 'Glass.Orchard.2015.1080p.BluRay.x264-GRP', 'tracker.public.example', 9, 'listed_again', 2, "The tracker's site lists it again. Removing it may have been wrong."),
+    row(4, 'Garden.Radio.Collection.2011-GRP', 'tracker.public.example', 0.2, 'still_deleted', 0.2, gone),
+    row(3, 'Blue.Heron.2020.2160p.WEB-DL.x265-GRP', 'tracker.private-hd.example', 0.2, 'still_deleted', 0.2, gone),
+    row(2, 'Paper.Harbor.2012.720p.BluRay.x264-GRP', 'tracker.private-hd.example', 16, 'removed', 11, 'It was removed since.'),
+    row(1, 'Long.Winter.S02.1080p.WEB.h264-GRP', 'tracker.public.example', 20, 'left_client', 14, 'It left the client without ArrJanitor.'),
+  ]
 }

@@ -2,10 +2,11 @@ import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import { MASK, type Candidate, type Dashboard, type Indexer, type Logging, type Pair, type Prowlarr, type Rule, type Settings } from '../api/types'
+import { MASK, type Candidate, type Dashboard, type Indexer, type Logging, type Pair, type Prowlarr, type Rule, type Settings, type WouldRemove } from '../api/types'
 import { FeedbackProvider } from '../components/feedback'
 import { ListingInfo } from '../components/ListingInfo'
 import { WaitInfo } from '../components/WaitInfo'
+import { copyText } from '../lib/copy'
 import { AppContext, type AppCtx } from '../lib/ctx'
 import { RouterProvider } from '../lib/router'
 import { click, render, type } from '../test/render'
@@ -69,7 +70,7 @@ describe('Prowlarr connection', () => {
     expect(container.textContent).toContain('enter the API key again')
   })
   it('shows that it could not be asked, and that scans go on', async () => {
-    const { container } = await wrap(<ProwlarrForm p={{ ...p, last_error: 'Timed out.' }} onSaved={() => undefined} />)
+    const { container } = await wrap(<ProwlarrForm p={{ ...p, last_error: 'Timed out' }} onSaved={() => undefined} />)
     expect(container.textContent).toContain('Prowlarr could not be asked. Timed out. Scans go on without it.')
   })
 })
@@ -88,7 +89,7 @@ describe('pairs of trackers and sites', () => {
   })
   it('changes, tests, and shows searches and problems', async () => {
     const put = vi.spyOn(api.prowlarr, 'pair').mockResolvedValue(pair({}))
-    vi.spyOn(api.prowlarr, 'testPair').mockResolvedValue({ ok: true, by_hash: true, message: 'Found one of your working torrents there.' })
+    const testPair = vi.spyOn(api.prowlarr, 'testPair').mockResolvedValue({ ok: true, by_hash: true, message: 'Found one of your working torrents there.' })
     const { container } = await wrap(<PairList pairs={[pair({}), pair({ tracker_host: 'b.example', indexer_id: 2, state: 'proven' }), pair({ tracker_host: 'c.example', indexer_id: null, state: 'none' })]} indexers={ix} limit={10} onChanged={() => undefined} />)
     const rows = [...container.querySelectorAll('.pair-list > li')]
     expect(rows[0].textContent).toContain('4 of 10 searches in the last 24 hours.')
@@ -96,6 +97,7 @@ describe('pairs of trackers and sites', () => {
     expect(button('Test', rows[2])).toBeNull()
     await click(button('Test', rows[0]))
     expect(rows[0].textContent).toContain('Found one of your working torrents there.')
+    expect(testPair).toHaveBeenCalledWith('a.example', 1)
     await pick(rows[2].querySelector('select'), '2')
     expect(put).toHaveBeenCalledWith('c.example', 2)
   })
@@ -133,12 +135,13 @@ describe('log server', () => {
     expect(container.querySelector('.what-is-sent')!.textContent).toContain('and also torrent names')
   })
   it('shows the answer of the test, good and bad', async () => {
-    const test = vi.spyOn(api.logging, 'test').mockResolvedValueOnce({ ok: true, message: 'Look on the other side for the code K7Q2.' }).mockResolvedValueOnce({ ok: false, message: 'Connection refused' }).mockRejectedValueOnce(new ApiError(500, 'internal_error', 'broken'))
+    const test = vi.spyOn(api.logging, 'test').mockResolvedValueOnce({ ok: true, code: '4f1c09ae', message: 'Sent. UDP does not confirm that it arrived.' }).mockResolvedValueOnce({ ok: false, message: 'Connection refused' }).mockRejectedValueOnce(new ApiError(500, 'internal_error', 'broken'))
     const { container } = await wrap(<LogTargetForm l={l({ remote: { ...l().remote, host: 'logs.example.org' } })} onSaved={() => undefined} />)
     await click(button('Send a test event', container))
-    expect(container.textContent).toContain('Sent. Look on the other side for the code K7Q2.')
+    expect(container.textContent).toMatch(/^.*Sent\. UDP does not confirm that it arrived\.\s*Code 4f1c09ae/)
     await click(button('Send a test event', container))
     expect(container.textContent).toContain('It did not work. Connection refused')
+    expect(container.querySelector('.test-code')).toBeNull()
     await click(button('Send a test event', container))
     expect(container.textContent).toContain('broken')
     expect(test).toHaveBeenCalledTimes(3)
@@ -199,7 +202,7 @@ describe('candidates', () => {
     vi.spyOn(api.rules, 'list').mockResolvedValue([])
     vi.spyOn(api.unregistered, 'trackers').mockResolvedValue([])
     const list = vi.spyOn(api.candidates, 'list').mockResolvedValue({ items, total: items.length, page: 1, page_size: 100 })
-    const dashboard = { candidate_counts: {}, unregistered_counts: {}, tracker_holds: [], client_list_holds: [], would_remove: 3 } as unknown as Dashboard
+    const dashboard = { candidate_counts: {}, unregistered_counts: {}, tracker_holds: [], client_list_holds: [], would_remove: 3, rare: 7 } as unknown as Dashboard
     const r = await wrap(<CandidatesPage />, { dashboard })
     await vi.waitFor(() => expect(list).toHaveBeenCalled())
     await settle()
@@ -209,7 +212,7 @@ describe('candidates', () => {
     const { container, list } = await open('/candidates', [cand(1, { kind: 'superseded', unregistered: null, rare: true, seeders: 2 }), cand(2, { kind: 'superseded', unregistered: null, rare: true })])
     expect(container.querySelector('tbody')!.textContent).toContain('number of seeders not known')
     expect(container.querySelector('tbody')!.textContent).toMatch(/Rare.*2 seeders including you/)
-    await click([...container.querySelectorAll('.chip')].find((x) => x.textContent === 'Rare')!)
+    await click([...container.querySelectorAll('.chip')].find((x) => x.textContent === 'Rare7')!)
     expect(list.mock.calls.at(-1)![0]!.rare).toBe(true)
   })
   it('say on the row that the site still lists it', async () => {
@@ -224,6 +227,10 @@ describe('candidates', () => {
   it('do not let an unregistered torrent look like a seeding duty', async () => {
     const a = await render(<WaitInfo c={cand(1, { status: 'waiting', unmet: [{ code: 'unregistered_not_persistent', unit: 'scans', have: 2, need: 3, until: null, message: 'reported in 2 of 3 scans' }] })} now={Date.now()} full />)
     expect(a.container.textContent).toMatch(/^You owe no seeding for it\. This wait only makes sure that the tracker is not just having an outage\.Reported in 2 of 3 scans/)
+    const l = await render(<WaitInfo c={cand(1, { status: 'waiting', unmet: [{ code: 'unregistered_still_listed', unit: null, have: null, need: null, until: null, message: 'seeding time unknown' }] })} now={Date.now()} full />)
+    expect(l.container.textContent).toContain("The tracker's own site still lists it")
+    expect(l.container.textContent).not.toMatch(/seeding time/i)
+    expect(l.container.textContent).toContain('No date: until the tracker and its site agree')
     const b = await render(<WaitInfo c={cand(1, { kind: 'superseded', status: 'waiting' })} now={Date.now()} full />)
     expect(b.container.textContent).not.toContain('no seeding')
   })
@@ -241,10 +248,10 @@ describe('evidence in the detail', () => {
 describe('"Show only"', () => {
   const ready = cand(1, { listing: { checks: [check('absent', 4), check('absent', 30)], contradicts: false, next_check_at: null }, auto_removal: { ready: true, reasons: [], message: 'It would be removed.', since: at(-4) } })
   const missing = cand(2, { listing: { checks: [check('listed', 4)], contradicts: true, next_check_at: null }, auto_removal: { ready: false, reasons: [{ code: 'auto_not_confirmed', message: 'So far: 0 of 2.' }], message: 'not', since: null } })
-  async function open(items: Candidate[], auto = 'show_only') {
+  async function open(items: Candidate[], auto = 'show_only', wrong = 0) {
     vi.spyOn(api.settings, 'get').mockResolvedValue({ unregistered_auto: auto } as Settings)
     const list = vi.spyOn(api.candidates, 'list').mockResolvedValue({ items, total: items.length, page: 1, page_size: 25 })
-    const r = await wrap(<AutomaticPage />, { dashboard: { would_remove: 1 } as Dashboard })
+    const r = await wrap(<AutomaticPage />, { dashboard: { would_remove: 1, would_remove_not_yet: 4, would_remove_wrong: wrong } as Dashboard })
     await settle()
     return { ...r, list }
   }
@@ -266,6 +273,32 @@ describe('"Show only"', () => {
     const { container, list } = await open([], 'off')
     expect(container.textContent).toContain('Switched off')
     expect(list).not.toHaveBeenCalled()
+  })
+  it('counts both lists, and puts a wrong one above everything', async () => {
+    const { container } = await open([ready], 'show_only', 1)
+    expect([...container.querySelectorAll('.tabs button')].map((x) => x.textContent)).toEqual(['Would be removed1', 'Not yet4', 'History'])
+    expect(container.querySelector('.callout')!.textContent).toMatch(/1 torrent would have been removed wrongly\..*accepted it again later/)
+  })
+  it('has a history with what became of each, also while it is off', async () => {
+    const row = (id: number, outcome: WouldRemove['outcome'], candidate_id: number | null): WouldRemove => ({ id, name: `R${id}`, outcome, candidate_id, message: `m-${outcome}`, client_name: 'Deluge', hash: 'h', size_bytes: 1, tracker_host: 'a.example', tracker_message: 'Unregistered torrent', reported_since: null, first_at: at(-200), outcome_at: at(-20), evidence: [{ at: at(-201), indexer: 'Private HD', results: 3, same_title: 1 }, { at: at(-230), indexer: 'Private HD', results: 3, same_title: 1 }] })
+    const history = vi.spyOn(api.unregistered, 'history').mockResolvedValue({ items: [row(1, 'working_again', null), row(2, 'still_deleted', 9)], total: 2, page: 1, page_size: 25, totals: { working_again: 1, still_deleted: 1 }, wrong: 1, since: at(-200) })
+    const { container, list } = await open([], 'off', 1)
+    await click(button('History', container))
+    await settle()
+    expect(history).toHaveBeenCalledWith(1, 25)
+    expect(list).not.toHaveBeenCalled()
+    expect(container.querySelector('.outcomes .text-danger')!.textContent).toBe('1 works again')
+    const [a, b] = container.querySelectorAll('.auto-card')
+    expect(a.className).toContain('wrong')
+    expect(a.textContent).toMatch(/Works again.*m-working_again.*said “Unregistered torrent”; not found on Private HD 2 times/)
+    expect([button('Details', a), !!button('Details', b)]).toEqual([null, true])
+  })
+  it('copies a name over plain http, too', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
+    document.execCommand = vi.fn(() => true)
+    expect(await copyText('T1')).toBe(true)
+    expect(document.querySelector('textarea')).toBeNull()
+    vi.unstubAllGlobals()
   })
   it('is chosen under Rules, off or show only, nothing else', async () => {
     const update = vi.spyOn(api.settings, 'update').mockResolvedValue({} as never)

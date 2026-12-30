@@ -120,8 +120,13 @@ export function LogTargetForm({ l, onSaved }: { l: Logging; onSaved: () => void 
           {whatIsSent(f.include_names)}
         </p>
         {test && (
-          <Callout tone={test.ok ? 'ok' : 'danger'} title={test.ok ? (tcp ? 'The server took it.' : 'Sent.') : 'It did not work.'}>
+          <Callout tone={test.ok ? 'ok' : 'danger'} title={test.ok ? undefined : 'It did not work.'}>
             {test.message}
+            {test.code && (
+              <div className="test-code">
+                Code <code>{test.code}</code>
+              </div>
+            )}
           </Callout>
         )}
         <div className="row">

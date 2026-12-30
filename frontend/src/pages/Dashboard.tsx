@@ -7,7 +7,8 @@ import { Icon } from '../components/Icon'
 import { RunProgress, RunStatusBadge } from '../components/RunProgress'
 import { Badge, Callout, Empty, PageHead, Panel, QueryView, StatusDot } from '../components/ui'
 import { useApp } from '../lib/ctx'
-import { formatBytes, formatDate, formatRelative, plural } from '../lib/format'
+import { WRONG_TEXT, wrongTitle } from '../lib/evidence'
+import { endSentence, formatBytes, formatDate, formatRelative, plural } from '../lib/format'
 import { ACTION_LABEL, TRIGGER_LABEL, ALL_STATUSES, MODE_HELP, MODE_LABEL, MODE_TONE, STATUS_LABEL, STATUS_TONE, PARTIAL_RUN_HELP, INDEXING_MULTI_CLIENT_NOTE, staleNote, upTo, failureHint, indexingText, resultTone, runSummary } from '../lib/labels'
 import { Link } from '../lib/router'
 import { DailyCheckStatus } from './DailyCheck'
@@ -103,6 +104,11 @@ function DashboardBody({ d }: { d: Dashboard }) {
           Their trackers no longer have them. <Link to="/candidates?kind=unregistered&status=pending_approval">Review</Link>
         </Callout>
       )}
+      {d.would_remove_wrong > 0 && (
+        <Callout tone="danger" title={wrongTitle(d.would_remove_wrong)}>
+          Nothing was removed. {WRONG_TEXT} <Link to="/automatic?list=history">See which</Link>
+        </Callout>
+      )}
       {d.would_remove > 0 && (
         <Callout tone="info" title={`${plural(d.would_remove, 'torrent')} would have been removed automatically.`}>
           Nothing was removed. <Link to="/automatic">Go through the list</Link>
@@ -115,12 +121,12 @@ function DashboardBody({ d }: { d: Dashboard }) {
       )}
       {d.prowlarr_error && (
         <Callout tone="warn" title="Prowlarr could not be asked.">
-          {d.prowlarr_error} Scans go on without it. <Link to="/settings?tab=prowlarr">Settings</Link>
+          {endSentence(d.prowlarr_error)} Scans go on without it. <Link to="/settings?tab=prowlarr">Settings</Link>
         </Callout>
       )}
       {d.log_error && (
         <Callout tone="warn" title="Log events are not getting through.">
-          {d.log_error.replace(/\.?$/, '.')} Activity has all of them. <Link to="/settings?tab=logging">Settings</Link>
+          {endSentence(d.log_error)} Activity has all of them. <Link to="/settings?tab=logging">Settings</Link>
         </Callout>
       )}
       {d.file_indexing.length > 0 && (

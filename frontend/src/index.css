@@ -514,5 +514,9 @@ dialog.modal::backdrop { background: #000a; }
 .card-actions { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
 .contradiction { color: var(--danger); font-weight: 600; }
 .no-duty { color: var(--text-strong); }
+.test-code { margin-top: 6px; }
+.test-code code { font-size: 1.15rem; font-weight: 700; color: var(--text-strong); user-select: all; }
+.outcomes { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 0; list-style: none; }
+.auto-card.wrong { border-color: var(--danger); }
 .what-is-sent { margin: 0; padding: 10px 12px; background: #1b1b1b; border-radius: var(--radius); font-size: 0.9rem; }
 .log-status { margin-top: 18px; }

@@ -32,10 +32,15 @@ export function offersVerb(c: OfferInput, mode: Mode, v: CandidateVerb): boolean
 
 const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 /** What a waiting torrent waits for, in the server's words. */
-export const waitsFor = (c: Pick<Candidate, 'unmet'>): string[] => c.unmet.map((u) => sentence(u.message))
+export const waitsFor = (c: Pick<Candidate, 'unmet'>): string[] => c.unmet.map((u) => sentence(unmetText(u)))
+
+/** The server has no number for a torrent whose site still lists it; its text must never read like a seeding duty. */
+export const unmetText = (u: { code: string; message: string }) => (u.code === 'unregistered_still_listed' ? "the tracker's own site still lists it" : u.message)
 
 /** When a waiting torrent can be removed, as far as that is known. */
 export function readyText(c: Pick<Candidate, 'approval' | 'eligible_at' | 'unmet' | 'reasons'>, now: number): string {
+  // The date would only be the day on which the last answer of the site runs out.
+  if (c.unmet.some((u) => u.code === 'unregistered_still_listed')) return 'No date: until the tracker and its site agree'
   const at = c.approval ? c.approval.ready_at : c.eligible_at
   if (at) return new Date(at).getTime() <= now ? 'Ready at the next scan' : `Ready about ${formatDayTime(at)}`
   if (c.reasons.some((r) => r.code === 'no_tracker_host')) return 'Never removed automatically'
@@ -108,7 +113,7 @@ export function worseThan(before: ForcePreview, after: ForcePreview): string[] {
     else if (x.bytes_freed > o.bytes_freed) say(`more files would be deleted: ${formatBytes(x.bytes_freed)} instead of ${formatBytes(o.bytes_freed)}`)
     for (const r of x.overrides) {
       const p = o.overrides.find((y) => y.code === r.code)
-      if (!p) say(`one more rule would be skipped: ${r.message}`)
+      if (!p) say(`one more rule would be skipped: ${unmetText(r)}`)
       else if (r.need !== null && (r.have === null ? p.have !== null : r.need - r.have > (p.need ?? 0) - (p.have ?? 0))) say(`more is missing: ${r.message} (before: ${p.message})`)
     }
     if (x.hit_and_run && !o.hit_and_run) say('the tracker may count this against you now')

@@ -682,7 +682,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One entry per tracker of the current torrents */
+        /**
+         * One entry per tracker of the current torrents
+         * @description Most torrents first. Without an answer from Prowlarr there are no suggestions.
+         */
         get: operations["list_pairs_api_v1_prowlarr_pairs_get"];
         put?: never;
         post?: never;
@@ -978,6 +981,27 @@ export interface paths {
          * @description How each tracker answered, and whether its unregistered torrents are held back. Held ones first.
          */
         get: operations["list_trackers_api_v1_unregistered_trackers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unregistered/would-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The record of "Show only" (SPEC 5.10)
+         * @description Every torrent that automatic mode would have removed, with what became of it. "working_again" means that the
+         *     removal would have been wrong. Kept for 180 days after the last change, also when the torrent is gone.
+         */
+        get: operations["list_would_remove_api_v1_unregistered_would_remove_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1691,6 +1715,11 @@ export interface components {
             /** Prowlarr Error */
             prowlarr_error?: string | null;
             /**
+             * Rare
+             * @default 0
+             */
+            rare: number;
+            /**
              * Rare Pending
              * @default 0
              */
@@ -1741,6 +1770,16 @@ export interface components {
              * @default 0
              */
             would_remove: number;
+            /**
+             * Would Remove Not Yet
+             * @default 0
+             */
+            would_remove_not_yet: number;
+            /**
+             * Would Remove Wrong
+             * @default 0
+             */
+            would_remove_wrong: number;
         };
         /**
          * DataChoice
@@ -2205,6 +2244,8 @@ export interface components {
         };
         /** LogTestOut */
         LogTestOut: {
+            /** Code */
+            code?: string | null;
             /** Message */
             message: string;
             /** Ok */
@@ -3478,6 +3519,84 @@ export interface components {
             last_seen_at: string;
             /** Name */
             name: string;
+        };
+        /** WouldRemoveEvidence */
+        WouldRemoveEvidence: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Indexer */
+            indexer: string;
+            /** Results */
+            results: number;
+            /** Same Title */
+            same_title: number;
+        };
+        /** WouldRemoveOut */
+        WouldRemoveOut: {
+            /** Candidate Id */
+            candidate_id: number | null;
+            /** Client Name */
+            client_name: string;
+            /** Evidence */
+            evidence: components["schemas"]["WouldRemoveEvidence"][];
+            /**
+             * First At
+             * Format: date-time
+             */
+            first_at: string;
+            /** Hash */
+            hash: string;
+            /** Id */
+            id: number;
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+            outcome: components["schemas"]["WouldRemoveOutcome"];
+            /**
+             * Outcome At
+             * Format: date-time
+             */
+            outcome_at: string;
+            /** Reported Since */
+            reported_since: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Tracker Host */
+            tracker_host: string | null;
+            /** Tracker Message */
+            tracker_message: string;
+        };
+        /**
+         * WouldRemoveOutcome
+         * @description What became of a torrent after automatic mode would have removed it.
+         * @enum {string}
+         */
+        WouldRemoveOutcome: "still_deleted" | "removed" | "working_again" | "listed_again" | "left_client";
+        /**
+         * WouldRemovePage
+         * @description SPEC 5.10 A2: the record from which the owner decides whether to trust the automatic path.
+         */
+        WouldRemovePage: {
+            /** Items */
+            items: components["schemas"]["WouldRemoveOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Since */
+            since: string | null;
+            /** Total */
+            total: number;
+            /** Totals */
+            totals: {
+                [key: string]: number;
+            };
+            /** Wrong */
+            wrong: number;
         };
     };
     responses: never;
@@ -9117,6 +9236,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackerHealthOut"][];
+                };
+            };
+            /** @description unauthorized / setup_required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description csrf_failed / forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description validation_error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_would_remove_api_v1_unregistered_would_remove_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                /** @description repeatable */
+                outcome?: components["schemas"]["WouldRemoveOutcome"][] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WouldRemovePage"];
                 };
             };
             /** @description unauthorized / setup_required */

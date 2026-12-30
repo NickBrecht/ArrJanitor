@@ -1,6 +1,6 @@
 // Wording for what Prowlarr shows about a torrent (SPEC 5.9), for rare torrents (6.9) and for "Show only" (5.10).
 // "Not found" supports the tracker's message; it is never called proof: about 1 in 24 healthy torrents looks the same.
-import type { Candidate, ListingVerdict, Logging, LogProtocol, PairState } from '../api/types'
+import type { Candidate, ListingVerdict, Logging, LogProtocol, PairState, WouldRemoveOutcome } from '../api/types'
 import { formatCount, plural } from './format'
 import type { Tone } from './labels'
 
@@ -70,6 +70,14 @@ export function logStatusText(s: NonNullable<Logging['status']>): string {
 }
 
 // ---------- "Show only" ----------
+/** What became of a torrent that would have been removed. Only "working again" proves that it would have been wrong. */
+export const OUTCOME_LABEL: Record<WouldRemoveOutcome, string> = { working_again: 'Works again', listed_again: 'On the site again', still_deleted: 'Still gone', removed: 'Removed', left_client: 'No longer in the client' }
+export const OUTCOME_TONE: Record<WouldRemoveOutcome, Tone> = { working_again: 'danger', listed_again: 'warn', still_deleted: 'ok', removed: 'muted', left_client: 'muted' }
+
+/** The sentence the owner judges by. */
+export const wrongTitle = (n: number) => `${plural(n, 'torrent')} would have been removed wrongly.`
+export const WRONG_TEXT = 'The tracker accepted it again later. Do not let ArrJanitor remove by itself as long as this happens.'
+
 export const AUTO_LABEL = { off: 'Off', show_only: 'Show only' } as const
 export const AUTO_HELP = {
   off: 'ArrJanitor removes an unregistered torrent only after you approve it.',
