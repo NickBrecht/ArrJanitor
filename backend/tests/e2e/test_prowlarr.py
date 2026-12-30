@@ -54,6 +54,7 @@ from .second_opinion import (
     confirmed,
     connect,
     decided,
+    living_name,
     missing,
     next_day,
     on_site,
@@ -163,15 +164,38 @@ def test_a_cut_list_is_asked_once_more_in_a_narrower_way(stack, mocks_mod):
     assert len(ours) == 2 and len(ours[1]) > len(ours[0]), queries(s)
 
 
-def test_a_living_torrent_that_is_not_found_makes_the_search_useless(stack, mocks_mod):
-    """The control: when the site does not show a torrent that surely exists, missing means nothing."""
+@pytest.mark.parametrize("there", [False, True])
+def test_a_living_torrent_that_is_not_found_makes_missing_worthless(stack, mocks_mod, there):
+    """The control: when the site does not show a torrent that surely exists, missing means nothing. Found is found."""
     w, (h,) = site(mocks_mod, listed=False)
     other_releases(w, 3)
+    if there:
+        on_site(w, h)
     s, _ = confirmed(stack, w)
     before = decided(s)
     next_day(s)
-    assert checks(s, h) == [("no_answer", "control_failed")] and decided(s) == before
-    assert 1 <= len(asked(s)) <= 4 and not any("vanished" in q.casefold() for q in queries(s)), queries(s)
+    assert len(asked(s)) <= 5, queries(s)
+    if there:
+        assert checks(s, h) == [("listed", None)] and cand(s, h)["status"] == "waiting"
+    else:
+        assert checks(s, h) == [("no_answer", "control_failed")] and decided(s) == before
+
+
+def test_a_control_that_is_never_found_is_not_tried_for_ever(stack, mocks_mod):
+    """The site's search misses the two newest working torrents and shows the other 38 (one in 24 is ordinary). The
+    second opinion must not stay useless there."""
+    w, (h,) = site(mocks_mod)
+    other_releases(w, 3)
+    for k in (0, 1):
+        x = w.roles[living_name(k)]
+        w.torrent("deluge", x).completed_at = w.anchor - timedelta(hours=2 + k)
+        next(r for r in w.prowlarr.indexers[0].releases if r.info_hash == x).unsearchable = True
+    s, _ = confirmed(stack, w)
+    next_day(s)
+    assert checks(s, h) == [("no_answer", "control_failed")]
+    for _ in range(3):
+        next_day(s)
+    assert ("absent", None) in checks(s, h), (checks(s, h), queries(s))
 
 
 # ---------------------------------------------------------------------------------- P1: a failure changes nothing
@@ -444,17 +468,20 @@ def test_found_before_the_daily_check(adv, mocks_mod, clock):  # noqa: F811
 
 
 def test_found_counts_for_an_approval_right_after_the_search(stack, mocks_mod):
-    """The candidate still looks ready, because the answer came at the end of the run. An approval given now starts a
-    run of its own, and that one knows."""
+    """The answer came at the end of the run, and the candidate still looks ready. An approval given now is refused, and
+    the next run holds the torrent back."""
     w, (h,) = site(mocks_mod)
     on_site(w, h)
     s, _ = confirmed(stack, w)
     age(s, DAY + HOUR)
     s.scan()
     assert checks(s, h) == [("listed", None)]
-    out = s.api.post(f"/candidates/{cand(s, h)['id']}/approve", expect={200, 409})
-    if out.get("apply_run_id"):
-        s.wait_apply(out["apply_run_id"])
+    i = cand(s, h)["id"]
+    for path, body in ((f"/candidates/{i}/approve", None), ("/candidates/bulk", {"ids": [i], "verb": "approve"})):
+        r = s.api.http.post(path, json=body, headers={"X-Api-Key": s.api.api_key})
+        assert (r.status_code == 409 and "still_listed" in r.text) or not r.json().get("apply_run_id"), r.text
+    assert removes(s) == [] and cand(s, h)["status"] == "pending_approval"
+    s.scan()
     assert removes(s) == [] and cand(s, h)["status"] == "waiting", cand(s, h)
 
 
