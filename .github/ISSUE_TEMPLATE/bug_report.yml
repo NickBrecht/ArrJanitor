@@ -13,7 +13,7 @@ body:
     attributes:
       label: ArrJanitor version
       description: Shown at the bottom of the sidebar, or `version` in `GET /api/v1/system/status`.
-      placeholder: 2.1.0-rc.1
+      placeholder: 2.1.0-rc.2
     validations:
       required: true
   - type: dropdown

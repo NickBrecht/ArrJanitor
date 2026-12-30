@@ -158,9 +158,11 @@ class Moment:
     snapshot: object  # with the streaks after this scan
 
 
-def timeline(n: int, hours, says: Callable[[int, float], object]) -> tuple[list[Moment], list[TorrentInfo]]:
+def timeline(
+    n: int, hours, says: Callable[[int, float], object], hold_days: int | None = None
+) -> tuple[list[Moment], list[TorrentInfo]]:
     """The tracker side alone: it does not depend on what a site shows while nothing is removed automatically."""
-    clock, out = Clock(n), []
+    clock, out = Clock(n, hold_days), []
     clock.torrents = [dataclasses.replace(t, name=f"Title.{i}.x.2001.1080p.GRP") for i, t in enumerate(clock.torrents)]
     clock.torrents = [dataclasses.replace(t, hash=t.hash.rjust(40, "0")) for t in clock.torrents]
     for hour in hours:

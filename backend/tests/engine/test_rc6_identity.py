@@ -1,6 +1,6 @@
 """2.1 with its settings off changes no decision: every engine output is identical to 2.0.0-rc.6, compared against a
-frozen copy of that engine over random worlds. The same with Prowlarr configured but not answering, except for the
-sentence that says so, and with seeders known but no limit set, except for the number itself."""
+frozen copy of that engine over random worlds, share and burst holds aside. The same with Prowlarr configured but not
+answering, except for the sentence that says so, and with seeders known but no limit set, except for the number."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from arrjanitor.contracts.models import Mode, ReasonCode, TrackerWatch
 from arrjanitor.contracts.prowlarr import ListingCause, ListingCheck, ListingResult, ListingVerdict
 
 from . import _rc6_engine as rc6
-from ._unreg import edit
+from ._unreg import edit, released
 from ._world import T0, cleaning, with_cross_seeds
 from .test_adversarial import noisy, random_policy, simulate
 from .test_rc1_identity import _adapters
@@ -62,7 +62,7 @@ def test_unused_is_identical_to_rc6(links, cross, variant) -> None:
             snap, pol = with_cross_seeds(snap), cleaning(pol, hardlinks=rng.random() < 0.5)
         approved = {k for k in _keys(snap) if rng.random() < 0.5}
         cap = rng.choice([0, 1, 3, 10_000])
-        out = []
+        snap, out = released(snap), []
         for e in (engine, rc6):
             a = e.detect(snap, NOW)
             d = e.evaluate(a, snap, pol, NOW)

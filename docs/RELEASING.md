@@ -15,7 +15,7 @@ requests build the image but never push it.
 
 ## What a tag publishes
 
-Tags are `v` + SemVer: `v2.1.0-rc.1`, `v2.0.0`, `v2.0.1`, `v2.1.0-beta.1`. Release candidates are `-rc.N`, with N
+Tags are `v` + SemVer: `v2.1.0-rc.2`, `v2.0.0`, `v2.0.1`, `v2.1.0-beta.1`. Release candidates are `-rc.N`, with N
 counting up from 1. The version in the files is the same without the `v` (the Python package uses PEP 440:
 `2.0.0rc5`). A tag is never reused once anything was published from it.
 
@@ -30,15 +30,15 @@ A `v*` tag runs every job from a branch push, and then also:
 
    | Git tag | Image tags |
    |---|---|
-   | `v2.1.0-rc.1` | `2.1.0-rc.1`, `rc`, `sha-<short commit>` |
+   | `v2.1.0-rc.2` | `2.1.0-rc.2`, `rc`, `sha-<short commit>` |
    | `v2.1.0-beta.1` (alpha/beta) | `2.1.0-beta.1`, `sha-<short commit>` |
    | `v2.0.0` (final) | `2.0.0`, `2.0`, `2`, `latest`, `rc`, `sha-<short commit>` |
 
    - **A pre-release never moves `latest`, `2` or `2.0`.**
    - `rc` follows every release candidate and every final release. Unraid only offers an update when the digest
-     behind the **same** tag changes, so a template pinned to `:2.0.0-rc.5` would never offer 2.1.0-rc.1. `rc` also
+     behind the **same** tag changes, so a template pinned to `:2.1.0-rc.1` would never offer 2.1.0-rc.2. `rc` also
      moves on a final release, so containers on `:rc` land on 2.0.0 instead of staying on the last candidate.
-   - Moving tags follow the most recently **pushed** tag. Release in order: a `v2.0.1` pushed after `v2.1.0-rc.1`
+   - Moving tags follow the most recently **pushed** tag. Release in order: a `v2.0.1` pushed after `v2.1.0-rc.2`
      moves `rc` back to 2.0.1.
 
    The image carries:
@@ -55,7 +55,7 @@ A `v*` tag runs every job from a branch push, and then also:
    - If a release for the tag already exists (for example one made by hand), nothing changes.
    - Publishing the draft is manual.
 
-Preview the notes locally with `docker/dev/release-notes.sh 2.1.0-rc.1`.
+Preview the notes locally with `docker/dev/release-notes.sh 2.1.0-rc.2`.
 
 Concurrency: runs on a tag are never cancelled. A branch push and a tag push of the same commit run side by side;
 only the tag run pushes.
@@ -128,13 +128,13 @@ Do these in the GitHub web UI as the repository owner. Each one is needed once, 
    minutes instead of 14).
 4. **Tag that commit** and push the tag:
    ```bash
-   git tag -a v2.1.0-rc.1 -m "ArrJanitor 2.1.0-rc.1" <commit on master>
-   git push origin v2.1.0-rc.1
+   git tag -a v2.1.0-rc.2 -m "ArrJanitor 2.1.0-rc.2" <commit on master>
+   git push origin v2.1.0-rc.2
    ```
 5. **Wait for the tag's run.** The `image` job's summary shows the index digest.
 6. **Verify what was published,** anonymously, as a user gets it:
    ```bash
-   docker/dev/verify-published.sh 2.1.0-rc.1 sha256:<index digest from the run summary>
+   docker/dev/verify-published.sh 2.1.0-rc.2 sha256:<index digest from the run summary>
    ```
    The script checks:
    - the tag resolves without a login, and both platforms are in the index;
@@ -152,10 +152,10 @@ Do these in the GitHub web UI as the repository owner. Each one is needed once, 
 The digest of the multi-arch index identifies the release exactly. Tags can move, digests cannot.
 
 ```bash
-docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.1        # "Digest:" = index digest
+docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2        # "Digest:" = index digest
 docker pull ghcr.io/nickbrecht/arrjanitor@sha256:<index digest>                     # pull exactly that image
-docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.1 --format '{{json .Provenance}}'
-docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.1 --format '{{json .SBOM}}'
+docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2 --format '{{json .Provenance}}'
+docker buildx imagetools inspect ghcr.io/nickbrecht/arrjanitor:2.1.0-rc.2 --format '{{json .SBOM}}'
 ```
 
 - The digest must equal the one in the tag run's summary, and the one appended to the GitHub Release notes.

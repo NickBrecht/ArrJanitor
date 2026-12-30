@@ -11,7 +11,7 @@ log once.
 3. Get the new image and recreate the container.
    - On the moving tag `:rc` (the Unraid template's default): Unraid shows *update ready* on the Docker tab; click
      it, or pull the image and recreate the container.
-   - On a pinned version such as `:2.1.0-rc.1`: change the tag to the new version (Unraid: edit the container,
+   - On a pinned version such as `:2.1.0-rc.2`: change the tag to the new version (Unraid: edit the container,
      change *Repository*, **Apply**).
 
    Release candidates are never tagged `latest`. The tags are explained in [Install](install.md#image-tags).

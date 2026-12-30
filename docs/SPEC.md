@@ -1,6 +1,6 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.1.0-rc.1 in development, 2026-12-29 (what is new in 2.1, and was in 2.0.0-rc.5 and rc.6, is marked). This
+Status: 2.1.0-rc.2, 2026-12-30 (what is new in 2.1, and was in 2.0.0-rc.5 and rc.6, is marked). This
 document is the source of requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This
 document plus the committed code it points to is the contract. Where code and prose disagree, the **code in
 `backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug:
@@ -763,8 +763,9 @@ the share or the burst condition, **however long ago they turned**. A hold ends
   mistake, looks exactly like this. Unregistered torrents that were not held keep their streak;
 - when the owner releases it;
 - by time, only if the owner wants that: with `outage_hold_expires` on, each torrent is let go `outage_hold_days`
-  (default 14, 2 to 365) after its streak began, without starting again. This applies to every share and burst hold,
-  also when nothing on the tracker works. **Off (default): never by time alone.**
+  (default 14, 2 to 365) after its streak began, without starting again. It counts as released from then on, so changing
+  the setting later does not hold it again. This applies to every share and burst hold, also when nothing on the tracker
+  works. **Off (default): never by time alone.**
 
 What is let go or released is offered as usual: 48 h, a healthy tracker, Prowlarr (5.9) and the owner's approval are
 unchanged. A tracker with problems (U5b) is not affected by the setting.
@@ -773,6 +774,23 @@ unchanged. A tracker with problems (U5b) is not affected by the setting.
 dead ones nothing is held (they are offered after 48 h), on a small one, or where a tenth or more is dead, they are.
 `baseline` only keeps them out of bursts and out of the health of U5b; it does **not** keep them from being held. For
 the first run the docs therefore recommend the setting on with 2 days, and afterwards 14 days or off.
+
+*Simulation* (two scans a day; `tests/engine/_site.py`, `_outage.py`). "Wrong": outages in which a living torrent was
+offered, of 270 outages of 1 to 7 days, and of 36 each of 10, 16, 25 and 40 days that say "not found" to an eighth, a
+third or all torrents of a tracker with 5, 12 or 40. Then the days until really deleted torrents are offered:
+
+| | off (default) | 2 days | 8 days (as before) | 14 days | 30 days |
+|---|---|---|---|---|---|
+| wrong, 1 to 7 days (torrents) | 17 (29) | 99 (2,047) | 17 (29) | 17 (29) | 17 (29) |
+| wrong, 10 / 16 / 25 / 40 days | 3 / 3 / 2 / 4 | 23 / 22 / 25 / 25 | 22 / 22 / 25 / 25 | 3 / 21 / 25 / 25 | 3 / 3 / 2 / 25 |
+| 3 of 100 deleted; 1 of 12; one a month on a tracker with 40 | 2 | 2 | 2 | 2 | 2 |
+| 1 of 10 deleted | when released | 2 | 8 | 14 | 30 |
+| 30 of 400 deleted at once | when released | 3 | 9 | 15 | 31 |
+| dead at the first use: 8 of 660 | 2 | 2 | 2 | 2 | 2 |
+| dead at the first use: 3 of 30, 5 of 9 | when released | 2 | 8 | 14 | 30 |
+
+The 17 are the known limit (fewer than a tenth of the torrents, nothing else fails); no value of the setting changes
+them. Two days switch the guard off in effect, so they are for a first run while the trackers work.
 
 *Fixed numbers* (not settings): window 8 days; share 10 %; "most" 3 and half; burst 10 and 5 % in 72 h, 25 in 24 h; U5b:
 3 problems and 10 %, 80 % working of at least 5; more than half without an answer = client just started.

@@ -10,7 +10,7 @@ equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/
 
 ### Known limits
 
-These are true for the current release (2.1.0-rc.1). The FAQ explains each of them in more detail:
+These are true for the current release (2.1.0-rc.2). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).
 
 - **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex) has been
@@ -27,15 +27,15 @@ These are true for the current release (2.1.0-rc.1). The FAQ explains each of th
 - **Data kept for a cross-seed is not cleaned up later.** When the last torrent that shared it goes without deleting it,
   the files stay on disk and no torrent refers to them.
 - **Unregistered torrents are recognised by the tracker's free text.** Messages ArrJanitor does not know are listed for
-  you to judge. Deluge shows the answer of one tracker only, so torrents with several trackers wait there. With 10
-  torrents or fewer on a tracker there is little to compare an answer with; a deleted one waits 8 days there instead of
-  48 hours. Nothing of this kind is removed without your approval.
-- **Some tracker outages are not recognised**, and torrents that still exist can then be offered as deleted: a quiet one
-  of more than 48 hours in which fewer than a tenth of a tracker's torrents say "not found" and little else fails; one
-  that spreads very slowly on a tracker with few torrents; one of more than 8 days with "not found" as nearly the only
-  error. Check the tracker's own page before you approve several torrents of one tracker. Raising the minimum time to
-  192 hours covers the first two for outages of up to a week; every real deletion then waits 8 days, too. See [Outages
-  it can miss](docs/user/unregistered.md#outages-it-can-miss).
+  you to judge. Deluge shows the answer of one tracker only, so torrents with several trackers wait there. Where 9 or
+  fewer other torrents of a tracker work there is little to compare an answer with; a deleted one is held there until
+  you release it, or for the days you choose. Nothing of this kind is removed without your approval.
+- ArrJanitor treats trouble with 10 % or more of your torrents on a tracker as an outage and holds them. **It cannot
+  recognise an outage that touches only a few torrents**, or, if you let holds end by time, one that lasts longer than
+  the days you chose. Torrents that still exist can then be offered as deleted. Nothing is removed without your
+  approval; look at the tracker's own page before you approve several torrents of one tracker. Raising the minimum time
+  to 192 hours covers small outages of up to a week; every real deletion then waits 8 days, too. See [Outages it can
+  miss](docs/user/unregistered.md#outages-it-can-miss).
 - **Older qBittorrent with many torrents:** with a Web API before 2.11.7 and more torrents than one scan may read (1,000
   by default), deleted torrents on trackers where you have few may never be offered. Nothing is removed wrongly. Raise
   *Settings > Requests per scan while indexing* until one scan covers all of them, or update qBittorrent.
@@ -62,6 +62,38 @@ These are true for the current release (2.1.0-rc.1). The FAQ explains each of th
   removal alone. In a test one of 24 healthy torrents was missing from an answer that looked complete.
 - **Seeder numbers are as old as the client's last announce.** Log events can be lost, above all over UDP; Activity is
   the complete record.
+
+## 2.1.0-rc.2 - 2026-12-30
+
+Database migration 0013 runs at the first start, after a verified backup.
+
+### Changed
+
+- **A suspected tracker outage no longer ends by itself after 8 or 14 days.** These limits were fixed and documented
+  only in passing. Now unregistered torrents that are held because of a suspected outage stay held until the tracker's
+  other torrents work again or you release them.
+- **New setting, off by default:** let them go after a number of days (14 filled in, 2 to 365). They are then offered as
+  usual; 48 hours, a working tracker, Prowlarr and your approval still apply.
+- **First run:** switch it on with 2 days, so that torrents that were deleted long ago turn up at once, go through the
+  list, and then choose 14 days or switch it off. Do this while your trackers work. See [First
+  run](docs/user/unregistered.md#first-run).
+
+### Upgrade notes
+
+- **Torrents that are held now stay held**, with the start they have. With 2.1.0-rc.1 they would have been offered after
+  8 or 14 days; now release them, or switch the setting on. Approvals and torrents that are offered already are not
+  affected.
+- Real deletions that come in one by one never add up to a hold; that has not changed.
+
+### Fixed
+
+- When a hold ends because the tracker works again, only the torrents that were held start their waiting time again, not
+  every unregistered torrent of that tracker.
+
+### Documentation
+
+- Every fixed limit of the outage guard is listed in [Fixed limits](docs/user/unregistered.md#fixed-limits), and the
+  known limit says what it really is.
 
 ## 2.1.0-rc.1 - 2026-12-30
 

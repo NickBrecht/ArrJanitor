@@ -32,6 +32,7 @@ class Watch:
     scans: int = 0
     baseline: bool = False
     guard_released: bool = False
+    held: bool = False
     paused: bool = False
     known_before: bool = False
     message_key: str | None = None
@@ -112,6 +113,7 @@ def step(
             scans=1 if restart else old.scans + (not sick),
             baseline=old.baseline or (sick and settled),
             guard_released=old.guard_released and not (sick or restart),
+            held=old.held and not restart,
             paused=sick,
             known_before=True,
             **said,
@@ -159,10 +161,37 @@ def advance(
     return out
 
 
-def held_until(db: Session) -> dict[str, datetime | None]:
-    """Hosts with a share or burst hold in the last evaluated run, and when it would have ended by itself."""
-    rows = db.scalars(select(models.TrackerHostState).where(models.TrackerHostState.hold.in_(("share", "burst"))))
-    return {r.tracker_host: r.hold_until for r in rows}
+def came_back(
+    old: Mapping[TorrentKey, Watch], holds: Iterable[TrackerHold], hold_days: int | None, now: datetime
+) -> set[TorrentKey]:
+    """U5: torrents that were held and are not any more, because enough of the others work again. Their streaks start
+    again. Not the ones that the owner released or that were let go by time."""
+    still = {k for h in holds for k in h.keys}
+    return {
+        k
+        for k, w in old.items()
+        if w.held
+        and k not in still
+        and not w.guard_released
+        and w.since is not None
+        and (hold_days is None or now < w.since + timedelta(days=hold_days))
+    }
+
+
+def mark_held(
+    watches: Mapping[TorrentKey, Watch], holds: Iterable[TrackerHold], hold_days: int | None, now: datetime
+) -> dict[TorrentKey, Watch]:
+    """After a scan: who is in a share or burst hold now. While a tracker has problems (U5b) nothing changes. One
+    that was let go by time counts as released, so that it is not held again when the owner changes the setting."""
+    held = {k for h in holds if h.kind != "unhealthy" for k in h.keys}
+    sick = {k for h in holds if h.kind == "unhealthy" for k in h.keys}
+    out = {}
+    for k, w in watches.items():
+        if k not in sick:
+            over = w.held and hold_days is not None and w.since and now >= w.since + timedelta(days=hold_days)
+            w = dataclasses.replace(w, held=k in held, guard_released=w.guard_released or bool(over))
+        out[k] = w
+    return out
 
 
 def hosts_of(t: c.TorrentInfo) -> set[str]:
@@ -260,11 +289,12 @@ def engine_input(
         min_age=timedelta(hours=int(settings["unregistered_min_hours"])),
         marks=marks_,
         watches={
-            k: c.TrackerWatch(w.since, w.scans, w.baseline, w.guard_released, w.paused)
+            k: c.TrackerWatch(w.since, w.scans, w.baseline, w.guard_released, w.paused, w.held)
             for k, w in watches.items()
             if w.scans > 0 and w.since is not None
         },
         delete_choices=dict(choices),
+        hold_days=int(settings["outage_hold_days"]) if settings.get("outage_hold_expires") is True else None,
         # only what was found in the current streak (SPEC 5.9 P5)
         listings={
             k: now_valid

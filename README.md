@@ -76,7 +76,7 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:rc
 ```
 
-`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.1.0-rc.1`
+`:rc` follows the newest release candidate. To upgrade only when you choose, pin a version such as `:2.1.0-rc.2`
 instead. Release candidates are never tagged `latest`; see [image tags](docs/user/install.md#image-tags). If you open
 the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
 always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
@@ -95,6 +95,11 @@ while ArrJanitor is a release candidate. See [Install: Unraid](docs/user/install
 5. Look through the candidates. Switch to *Manual approval* when they look right.
 
 The full walk-through is in [First run](docs/user/first-run.md).
+
+> **Unregistered torrents, first run:** if you turn on *Find torrents that their tracker has deleted*, also switch on
+> *Let go of torrents after a suspected outage*, with **2 days**. Torrents that were deleted long ago then turn up at
+> once instead of being held. Go through the list, then set it to **14 days or switch it off**. Do this while your
+> trackers work; nothing is removed without your approval. [More](docs/user/unregistered.md#first-run)
 
 ## Modes
 
@@ -127,7 +132,7 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 
 ## Status: release candidate
 
-2.1.0-rc.1 is a release candidate. What has been verified and what has not:
+2.1.0-rc.2 is a release candidate. What has been verified and what has not:
 
 - **Tested:** the backend has more than 1,100 unit, integration and end-to-end tests, run against mock Sonarr,
   Radarr, Deluge, qBittorrent, Transmission and Plex servers. The frontend has its own tests. CI runs lint, the

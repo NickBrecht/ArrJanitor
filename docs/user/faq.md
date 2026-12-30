@@ -130,6 +130,11 @@ The client listed far fewer torrents than before, or none. That usually means it
 **Can it remove torrents that the tracker has deleted?**
 Yes, from 2.0.0-rc.5, if you turn it on, and only with your approval: [Unregistered torrents](unregistered.md).
 
+**A deleted torrent is "held" for weeks. Why, and what can I do?** You have few torrents on that tracker, or many were
+reported at once, so ArrJanitor cannot tell a deletion from an outage. Time alone does not end this unless you switch
+that on. If you know the torrent is gone, release the tracker. See [A suspected
+outage](unregistered.md#a-suspected-outage-the-hold).
+
 **A tracker was down for a day. Will its torrents be removed?**
 No. See [When a tracker has problems](unregistered.md#when-a-tracker-has-problems).
 
@@ -228,9 +233,10 @@ Yes, for development: see [docs/DEV.md](../DEV.md). Docker is the supported way 
 17. **Videos in archives are not seen.** The check for videos that were never imported cannot look into `.rar` archives
     or `.iso` images, so in automatic mode a partly imported pack of archives can be removed with its data without
     asking you. Use manual approval if you have such packs.
-18. **Some tracker outages are not recognised.** Torrents that still exist can then be offered as deleted; every such
-    removal needs your approval. Which ones, and how to be more careful:
-    [Outages it can miss](unregistered.md#outages-it-can-miss).
+18. **Outages that touch only a few torrents are not recognised.** Trouble with 10 % or more of a tracker's torrents is
+    treated as an outage and held; less than that looks like real deletions. The same goes for an outage longer than the
+    days you chose, if you let holds end by time. Nothing is removed without your approval. More, and how to be more
+    careful: [Outages it can miss](unregistered.md#outages-it-can-miss).
 19. **Older qBittorrent with many torrents.** With a Web API before 2.11.7 and more than about 1,000 torrents, deleted
     torrents on trackers where you have few may never be offered. Nothing is removed wrongly. The way around it:
     [Older qBittorrent with many torrents](unregistered.md#older-qbittorrent-with-many-torrents).

@@ -93,3 +93,12 @@ def vanish(snap: ScanSnapshot, key, *, hours_left: float = 20) -> ScanSnapshot:
     gone = VanishedTorrent(dataclasses.replace(t, trackers=()), until - timedelta(hours=24), until)
     snap = edit(snap, lambda x: None if (x.client_id, x.hash) == key else x)
     return dataclasses.replace(snap, vanished=(*snap.vanished, gone))
+
+
+def released(snap):
+    """Every torrent released from share and burst holds. For comparisons with frozen engines: 2.1.0-rc.2 changed when
+    such a hold starts and ends (SPEC 5.7 U5), and nothing else."""
+    if snap.unregistered is None:
+        return snap
+    free = {k: dataclasses.replace(w, guard_released=True) for k, w in snap.unregistered.watches.items()}
+    return dataclasses.replace(snap, unregistered=dataclasses.replace(snap.unregistered, watches=free))

@@ -10,7 +10,6 @@ import random
 from collections.abc import Callable
 from datetime import timedelta
 
-from arrjanitor.contracts.engine import TrackerHold
 from arrjanitor.contracts.models import (
     ClientKind,
     ClientSnapshot,
@@ -48,14 +47,14 @@ def torrents(n: int) -> list[TorrentInfo]:
 class Clock:
     """One tracker, one client, one scan after the other. Times are hours since the setting was turned on."""
 
-    def __init__(self, n: int) -> None:
+    def __init__(self, n: int, hold_days: int | None = None) -> None:
+        self.hold_days = hold_days
         self.listings: dict[tuple[int, str], tuple[ListingCheck, ...]] = {}
         self.auto_show = False
         self.torrents = torrents(n)
         self.watches: dict[tuple[int, str], TrackerWatch] = {}
         self.seen: set[tuple[int, str]] = set()
         self.healthy: bool | None = None
-        self.hold: TrackerHold | None = None
 
     def snapshot(self, hour: float, says: Callable[[int], TrackerStatus]) -> ScanSnapshot:
         now = T0 + timedelta(hours=hour)
@@ -64,7 +63,13 @@ class Clock:
 
     def input(self) -> UnregisteredInput:
         return UnregisteredInput(
-            MIN_SCANS, MIN_AGE, (), dict(self.watches), listings=dict(self.listings), auto_show=self.auto_show
+            MIN_SCANS,
+            MIN_AGE,
+            (),
+            dict(self.watches),
+            listings=dict(self.listings),
+            auto_show=self.auto_show,
+            hold_days=self.hold_days,
         )
 
     def scan(self, hour: float, says: Callable[[int], TrackerStatus]) -> set[int]:
@@ -74,18 +79,25 @@ class Clock:
         obs = classify_trackers(snap, ())
         (health,) = tracker_health(obs, snap)
         self.healthy = health.healthy
-        held = next(iter(tracker_holds(snap, now)), None)  # from the streaks of the last scan
-        last, self.hold = self.hold, held
-        # A share or burst hold that ends early ends because the torrents come back: the rest starts again.
-        again = held is None and last is not None and (last.until is None or now < last.until)
+        held = {k for x in tracker_holds(snap, now) for k in x.keys}  # from the streaks of the last scan
+        # A hold that ends, but not by time, ends because the others came back: the rest starts again.
         for o in obs:
+            w = self.watches.get(o.key)
+            again = w is not None and w.held and o.key not in held and not self._over(w, now)
             self._step(o.key, o.overall, now, sick=health.healthy is False, again=again)
+        after = tracker_holds(dataclasses.replace(snap, unregistered=self.input()), now)
+        held = {k for x in after if x.kind != "unhealthy" for k in x.keys}
+        sick = {k for x in after if x.kind == "unhealthy" for k in x.keys}
+        self.watches = {k: w if k in sick else dataclasses.replace(w, held=k in held) for k, w in self.watches.items()}
         ripe = [k for k, w in self.watches.items() if w.scans >= MIN_SCANS and now - w.since >= MIN_AGE]
         if not ripe:
             return set()
         snap = dataclasses.replace(snap, unregistered=self.input())
         ds = evaluate(detect(snap, now), snap, policy(), now)
         return {int(d.assessment.key[1], 16) for d in ds if d.status is DecisionStatus.ELIGIBLE}
+
+    def _over(self, w: TrackerWatch, now) -> bool:
+        return self.hold_days is not None and now >= w.since + timedelta(days=self.hold_days)
 
     def _step(self, key, overall, now, *, sick: bool, again: bool) -> None:
         old = self.watches.get(key)
@@ -98,7 +110,7 @@ class Clock:
             self.watches[key] = TrackerWatch(now, 1, baseline=first, paused=sick)
         elif sick:
             settled = not old.paused and old.scans >= MIN_SCANS and now - old.since >= MIN_AGE
-            self.watches[key] = TrackerWatch(old.since, old.scans, old.baseline or settled, paused=True)
+            self.watches[key] = TrackerWatch(old.since, old.scans, old.baseline or settled, paused=True, held=old.held)
         elif old.paused or (again and not old.guard_released):
             self.watches[key] = TrackerWatch(now, 1, old.baseline)
         else:
@@ -115,13 +127,22 @@ class Outage:
     changing: bool = False  # another wrong answer at every announce
 
 
-def simulate(n: int, outage: Outage, *, dead: int = 0, broken: int = 0, seed: int = 0, until: int = 0):
+def simulate(
+    n: int,
+    outage: Outage,
+    *,
+    dead: int = 0,
+    broken: int = 0,
+    seed: int = 0,
+    until: int = 0,
+    hold_days: int | None = None,
+):
     """Runs hourly scans and returns (torrents offered although they are fine, dead ones offered at the end).
 
     ``dead`` torrents really are gone all the time, ``broken`` ones never reach the tracker. After the outage every
     torrent needs up to two hours to announce again."""
     rng = Random(seed)
-    clock = Clock(n)
+    clock = Clock(n, hold_days)
     fine = [i for i in range(n) if i >= dead + broken]
     hit = rng.sample(fine, k=round(len(fine) * outage.affected))
     begin = {i: outage.start + (rng.uniform(0, outage.spread) if outage.spread else 0) for i in hit}

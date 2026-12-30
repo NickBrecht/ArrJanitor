@@ -46,22 +46,57 @@ Messages that describe a tracker problem cannot be marked as removed.
 ArrJanitor cuts web addresses, passkeys, other long codes and IP addresses out of a message before it stores or shows
 it (`<url>`, `<id>`, `<ip>`).
 
-## Many at once: the hold
+## A suspected outage: the hold
 
-A tracker with a broken database can answer "unregistered" for everything. ArrJanitor holds back a tracker's torrents
-when
+A tracker with a broken database can answer "unregistered" for everything. ArrJanitor therefore holds back a tracker's
+torrents when many of them are reported as deleted, or when you have too few there to compare:
 
-- at least 3 of them, and at least half of all you have there, are reported as deleted (or all, if you have 2);
 - the ones first reported within the last 8 days, together with those that report other errors, are at least 10 % of
-  what you have there. **If you have 10 torrents or fewer on a tracker, every deleted one therefore waits 8 days**
-  instead of 48 hours: with so few, ArrJanitor cannot tell a deletion from an outage; or
-- at least 10 (and 5 % of what you have there) start being reported within 3 days, or 25 within one day.
+  what you have there. **So on a tracker where 9 or fewer other torrents work, every deleted one is held**: with so few,
+  a deletion and an outage look the same;
+- at least 3, and at least half of all you have there, are reported as deleted (or all, if you have 2 or more); or
+- at least 10 (and 5 % of what you have there) were first reported within 3 days, or 25 within one day.
 
-Except for the first case, these holds end 8 days after the last torrent was reported. If one ends early because the
-others work again, the waiting time of the remaining ones starts from the beginning.
+Deletions that come in one by one over weeks or months are not counted together.
 
-Torrents that were already reported when you turned the feature on do not count as "starting". If you know that the
-tracker really deleted them, **Release hold** puts them back in the normal checks; each still needs your approval. 
+**How a hold ends:**
+
+- **The other torrents work again.** Then the waiting time of the ones that were held starts from the beginning.
+- **You release it.** If you know that the tracker really deleted them, press **Release hold** under **Candidates >
+  Trackers** or on the torrent. They go back to the normal checks, and each still needs your approval.
+- **By time, only if you want that:** the setting **Let go of torrents after a suspected outage** lets each torrent go a
+  number of days after it was first reported (**Rules**, API: `outage_hold_expires`, `outage_hold_days`). **It is off by
+  default**, with 14 days filled in. While it is off, time alone never ends a hold, so a torrent on a small tracker can
+  stay held until you release it.
+
+After any of these the usual checks still apply: 48 hours, a tracker that works, Prowlarr if you use it, and your
+approval.
+
+### First run
+
+Turn the setting **on for the first run, with 2 days**. Torrents that were deleted long ago are then offered after two
+days instead of being held. Look at the trackers' own pages first: with 2 days there is no protection against an outage,
+so do this only while your trackers work. When you have gone through the list, choose **14 days or switch it off**. What
+was offered by then stays offered.
+
+Without this, only small trackers and trackers with many dead torrents are affected: on a large tracker with a few dead
+ones they are offered after 48 hours anyway.
+
+### Off or 14 days?
+
+| | Off | On, 14 days |
+|---|---|---|
+| An outage of 10 days | held | held |
+| An outage of 16 days that says "not found" to a third of your torrents | held | the torrents are offered on day 14 |
+| A torrent really deleted on a small tracker | held until you release it | offered on day 14 |
+
+Nothing is removed without your approval either way.
+
+### Fixed limits
+
+These numbers cannot be changed: 8 days as "recently reported"; 10 %; 3 torrents and half; 10 torrents and 5 % in 3
+days; 25 in a day; and for a tracker with problems (next section) 3 errors and 10 %, or fewer than 80 % working of at
+least 5. The only waiting times are the 48 hours and 3 scans, which you can change, and the setting above.
 
 ## When a tracker has problems
 
@@ -119,20 +154,22 @@ If something is worse than before, empty the field again and restart.
 
 ### Outages it can miss
 
-A tracker problem is not recognised when
+ArrJanitor treats trouble with 10 % or more of your torrents on a tracker as an outage and holds them. It cannot
+recognise
 
-- it is quiet and lasts longer than 48 hours: fewer than about one in ten of your torrents there say "not found", and
-  little else fails;
-- it spreads very slowly on a tracker where you have few torrents;
-- it lasts longer than 8 days, with "not found" as nearly the only error.
+- **an outage that touches only a few torrents** and lasts longer than 48 hours: fewer than about one in ten say "not
+  found", and little else fails;
+- one that spreads very slowly on a tracker where you have few torrents;
+- if you let holds end by time: one that lasts longer than the days you chose.
 
-**A torrent that still exists can then be offered as deleted.** The first case is the most likely one. In our simulation
-of 270 outages of up to a week, 17 led to such an offer although every torrent was read in every scan. In all of them
-fewer than a tenth of the tracker's torrents failed; typically you have 12 torrents there and a single one says "not
-found" for three days or more. ArrJanitor cannot tell that from a real deletion.
+**A torrent that still exists can then be offered as deleted.** Nothing is removed without your approval. In our
+simulation of 270 outages of up to a week, 17 led to such an offer although every torrent was read in every scan. In all
+of them fewer than a tenth of the tracker's torrents failed; typically you have 12 torrents there and a single one says
+"not found" for three days or more. ArrJanitor cannot tell that from a real deletion.
 
 **Before you approve several torrents of one tracker, look at the tracker's own page:** is it having trouble, and are
-these torrents really gone there? If you know that a tracker has trouble, wait.
+these torrents really gone there? If you know that a tracker has trouble, wait. With [Prowlarr](prowlarr.md) ArrJanitor
+looks at the site for you.
 
 You can be more careful: raise the minimum time (**Rules**, API setting `unregistered_min_hours`) from 48 to **192
 hours**. That covers the first two cases for outages of up to a week. The price is that every torrent that really was

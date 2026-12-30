@@ -94,7 +94,10 @@ def test_real_deletions(n, deleted, site, offered, removed) -> None:
     """Days from the deletion until all of them are offered, and until all would be removed. Four scans a day."""
     gone = {i: 101.0 for i in range(deleted)}
     moments, ts = timeline(
-        n, [0, 96, *range(102, 100 + 24 * 11, 6)], lambda i, hour: NOT_FOUND if i in gone and hour >= gone[i] else OK
+        n,
+        [0, 96, *range(102, 100 + 24 * 11, 6)],
+        lambda i, hour: NOT_FOUND if i in gone and hour >= gone[i] else OK,
+        hold_days=8,  # so that the ones on small trackers are offered at all (5.7 U5)
     )
     a, b = with_site(moments, ts, Checker(Shown(site, 1, gone)) if site else None)
     assert set(a) == set(gone) and max((x - 101) / 24 for x in a.values()) == pytest.approx(offered, abs=0.2)

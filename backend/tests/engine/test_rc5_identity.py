@@ -13,6 +13,7 @@ from arrjanitor import engine
 from arrjanitor.contracts.models import DecisionStatus, Mode, TrackerWatch
 
 from . import _rc5_engine as rc5
+from ._unreg import released
 from ._world import T0, cleaning, with_cross_seeds
 from .test_adversarial import noisy, random_policy, simulate
 from .test_rc1_identity import _adapters, undescribed
@@ -46,7 +47,7 @@ def test_unused_is_identical_to_rc5(links, unregistered, cross) -> None:
         now = NOW if rng.random() < 0.5 else T0 + timedelta(days=rng.choice([1, 30]))
         approved = {k for k in _keys(snap) if rng.random() < 0.5}
         cap = rng.choice([0, 1, 3, 10_000])
-        out = []
+        snap, out = released(snap), []
         for e in (engine, rc5):
             a = e.detect(snap, now)
             d = e.evaluate(a, snap, pol, now)

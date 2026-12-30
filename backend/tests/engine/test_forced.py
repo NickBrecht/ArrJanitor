@@ -209,7 +209,7 @@ def test_forces_the_wait_and_the_owners_kind_of_hold() -> None:
     world.torrent(h("dead"), name="dead", tracker_status=(status(),), tracker_count=1)  # its tracker's only torrent
     snap = turned_on(world.snapshot(), {DEAD: watch(5)})
     (d,) = evaluate(detect(snap, UNOW), snap, policy(), UNOW)
-    assert [u.code for u in d.unmet] == [R.UNREGISTERED_TRACKER_HOLD] and d.unmet[0].until is not None
+    assert [u.code for u in d.unmet] == [R.UNREGISTERED_TRACKER_HOLD] and d.unmet[0].until is None
     assert force([d], DEAD).refused == ()
 
 

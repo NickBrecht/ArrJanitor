@@ -1818,25 +1818,25 @@ class RunManager:
                     old news from new."""
                     snap = dataclasses.replace(snap, unregistered=tracker_input(old))
                     sick = {h.host for h in eng.tracker_health(seen, snap) if h.healthy is False}
-                    held = {h.host for h in eng.tracker_holds(snap, now)}
-                    early = {
-                        host
-                        for host, until in last_holds.items()
-                        if host not in held and host not in sick and (until is None or now < until)
-                    }
+                    again = unregistered.came_back(
+                        old,
+                        eng.tracker_holds(snap, now),
+                        snap.unregistered.hold_days if snap.unregistered else None,
+                        now,
+                    )
                     return unregistered.advance(
                         old,
                         seen,
                         read_before,
                         now,
                         unregistered.on_hosts(snap, sick) if sick else frozenset(),
-                        unregistered.on_hosts(snap, early) if early else frozenset(),
+                        again,
                         min_scans=int(settings["unregistered_min_scans"]),
                         min_age=timedelta(hours=int(settings["unregistered_min_hours"])),
                     )
 
                 if track:
-                    old, last_holds = unregistered.load(db), unregistered.held_until(db)
+                    old = unregistered.load(db)
                     snapshot = self._read_trackers(
                         db, snapshot, adapters, settings, {k for k, w in old.items() if w.scans}
                     )
@@ -1977,6 +1977,8 @@ class RunManager:
                     watches = next_watches(snapshot, observations)
                     snapshot = dataclasses.replace(snapshot, unregistered=tracker_input(watches))
                     holds = list(eng.tracker_holds(snapshot, now))
+                    given = snapshot.unregistered
+                    watches = unregistered.mark_held(watches, holds, given.hold_days if given else None, now)
             finally:
                 for adapter in adapters.values():
                     _close(adapter)

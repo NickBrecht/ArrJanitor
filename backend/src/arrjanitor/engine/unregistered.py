@@ -395,8 +395,10 @@ class UnregisteredRules:
             at = None
         for hold in self.holds:
             if a.key in self.held[hold.host]:
-                wait.append(self._hold_reason(hold))
-                at = None if hold.until is None else _not_before(at, hold.until)
+                days = self.input.hold_days if hold.kind != "unhealthy" else None
+                end = as_utc(w.since) + timedelta(days=days) if days is not None else None
+                wait.append(self._hold_reason(hold, end))
+                at = None if end is None else _not_before(at, end)
         if w.paused and not any(r.code in _HOLDS for r in wait):  # the streak has not started again yet
             wait.append(
                 Reason(
@@ -426,7 +428,7 @@ class UnregisteredRules:
             at = None
         return wait, at
 
-    def _hold_reason(self, hold: TrackerHold) -> Reason:
+    def _hold_reason(self, hold: TrackerHold, until: datetime | None) -> Reason:
         health, host = self.health[hold.host], hold.host
         cannot_tell = "we cannot tell a deleted torrent from a tracker problem"
         if hold.kind == "unhealthy":
@@ -437,8 +439,8 @@ class UnregisteredRules:
                 )
             text = f"{host} has problems: {health.problems} of {health.torrents} torrents report errors"
             return Reason(code, f"{text} and {health.working} work, so {cannot_tell}")
-        until = "while that lasts" if hold.until is None else f"until {fmt_dt(hold.until)}"
-        end = f"held {until}, or until you release the tracker"
+        when = "until the tracker's other torrents work again" if until is None else f"until {fmt_dt(until)}"
+        end = f"held {when}, or until you release the tracker"
         if health.working:
             text = f"{hold.unregistered} of {hold.total} torrents of {host} are unregistered, which looks like a"
             return Reason(ReasonCode.UNREGISTERED_TRACKER_HOLD, f"{text} tracker problem; {end}")

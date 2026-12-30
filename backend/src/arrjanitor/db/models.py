@@ -246,6 +246,9 @@ class UnregisteredWatch(Base):
     scans: Mapped[int] = mapped_column(Integer, default=0)
     baseline: Mapped[bool] = mapped_column(Boolean, default=False)
     guard_released: Mapped[bool] = mapped_column(Boolean, default=False)
+    held: Mapped[bool] = mapped_column(
+        Boolean, default=False
+    )  # U5: in a share or burst hold after the last scan (0013)
     paused: Mapped[bool] = mapped_column(Boolean, default=False)  # U5b: the tracker has problems
     known_before: Mapped[bool] = mapped_column(Boolean, default=False)  # was unregistered, no OK reading since
     message_key: Mapped[str | None] = mapped_column(Text)  # error message shown now

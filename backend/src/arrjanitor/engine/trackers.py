@@ -193,11 +193,10 @@ def watches_by_key(snapshot: ScanSnapshot) -> dict[TorrentKey, TrackerWatch]:
 # An outage does not only produce timeouts: some announces are answered with "torrent not found". One message proves
 # nothing, so the guard looks at everything a tracker's torrents report in the same scan (U5, U5b).
 # Outages of up to a week are waited out: a week, and a day for every torrent to announce again.
-LONG = timedelta(days=8)
+LONG = timedelta(days=8)  # what counts as "turned lately": a week-long outage and a day to announce again
 YOUNG_SHARE = 10  # 1 / 10 %
 PROBLEMS_MIN = 3
 SHARE_MIN = 3  # torrents, while another one works
-SHARE_HOLD = timedelta(days=14)  # while another one works; without any the hold has no end
 BURST_WINDOW = timedelta(hours=72)  # together with 5 % of the host's torrents; an outage can spread slowly
 BURST_MIN = 10
 BURST_SHARE = 20  # 1 / 5 %
@@ -320,8 +319,9 @@ def tracker_health(observations: Sequence[TrackerObservation], snapshot: ScanSna
     return [_health(n, h, snapshot, watches) for n, h in sorted(_hosts(observations, snapshot, watches).items())]
 
 
-def _burst(starts: Sequence[tuple[datetime, TorrentKey]], total: int, now: datetime) -> set[TorrentKey]:
-    """Torrents in a window that holds enough streak starts and whose newest start is recent."""
+def _burst(starts: Sequence[tuple[datetime, TorrentKey]], total: int, now: datetime | None) -> set[TorrentKey]:
+    """Torrents in a window that holds enough streak starts and whose newest start is recent; ``now`` None = of any
+    age."""
     ordered = sorted(starts)
     times = [at for at, _ in ordered]
     held: set[TorrentKey] = set()
@@ -332,7 +332,7 @@ def _burst(starts: Sequence[tuple[datetime, TorrentKey]], total: int, now: datet
         done = 0  # everything before this position is already held
         for i, first in enumerate(times):
             end = bisect_right(times, first + window)
-            if enough(end - i) and now < times[end - 1] + LONG:
+            if enough(end - i) and (now is None or now < times[end - 1] + LONG):
                 held.update(k for _, k in ordered[max(i, done) : end])
                 done = end
     return held
@@ -371,25 +371,47 @@ def _hold(
     now: datetime,
 ) -> tuple[str, set[TorrentKey], datetime | None]:
     """(kind, held torrents, end) of the strongest reason to hold; nothing held = the tracker is believed."""
-    everything, newest = set(starts), max(starts.values())
     healthy = _health(name, h, snapshot, watches, now).healthy
     if healthy is False or (healthy is None and _just_started(h)):
-        return "unhealthy", everything, None
+        return "unhealthy", set(starts), None
+    days = snapshot.unregistered.hold_days if snapshot.unregistered is not None else None
+    life = None if days is None else timedelta(days=days)
+    if life is not None:  # the owner lets time decide: what has said the same for so long is believed
+        starts = {k: at for k, at in starts.items() if now < at + life}
+    held = _suspected(h, starts, watches, now)
+    until = None if life is None else max((starts[k] for k in held[1]), default=now) + life
+    return *held, until
+
+
+def _suspected(
+    h: _Host, starts: Mapping[TorrentKey, datetime], watches: Mapping[TorrentKey, TrackerWatch], now: datetime
+) -> tuple[str, set[TorrentKey]]:
+    """U5. Two questions, so that real deletions trickling in over months never add up: do the ones that turned *lately*
+    look like an outage, and do the ones that are *held already* still do? Time ends neither of them."""
+    everything = set(starts)
     n, w, p = len(everything), len(h.working), len(h.problems)
     if n >= 2 and w == 0:  # no torrent shows that the tracker answers properly
-        return "share", everything, None
-    if n >= SHARE_MIN and n >= w + p and now < newest + SHARE_HOLD:
-        return "share", everything, newest + SHARE_HOLD
-    # A tenth of the tracker's torrents turned lately or report errors, also when we only started looking then. That is
-    # every deletion on a tracker with up to ten torrents: the few others are little evidence, and none if there is no
-    # other. So it takes longer than any usual outage instead of two days.
+        return "share", everything
+
+    def many(ks: set[TorrentKey]) -> bool:
+        """A tenth of the tracker's torrents, together with the ones that report errors. That is every deletion on a
+        tracker with up to ten torrents: the few others are little evidence, and none if there is no other."""
+        return bool(ks) and YOUNG_SHARE * (len(ks) + p) >= w + p + len(ks)
+
     young = {k for k, at in starts.items() if now < at + LONG}
-    if young and YOUNG_SHARE * (len(young) + p) >= w + p + len(young):
-        return "share", young, max(starts[k] for k in young) + LONG
-    burst = _burst([(at, k) for k, at in starts.items() if not _is_baseline(watches.get(k))], h.total, now)
+    before = {k for k in starts if _is_held(watches.get(k))}
+    if len(young | before) >= SHARE_MIN and len(young | before) >= w + p:
+        return "share", everything
+    # not in one burst: they were known when we started to look
+    turned = [(at, k) for k, at in starts.items() if not _is_baseline(watches.get(k))]
+    burst = _burst(turned, h.total, now)
+    goes_on = many(before) or bool(_burst([x for x in turned if x[1] in before], h.total, None))
+    held = before if goes_on else set()
+    if many(young):
+        return "share", held | young
     if burst:  # the others that turned lately are no more believable than those that make the burst
-        burst |= young
-    return "burst", burst, max((starts[k] for k in burst), default=now) + LONG
+        return "burst", held | burst | young
+    return "share" if many(before) else "burst", held
 
 
 def _start(w: TrackerWatch | None, now: datetime) -> datetime:
@@ -398,6 +420,10 @@ def _start(w: TrackerWatch | None, now: datetime) -> datetime:
 
 def _is_baseline(w: TrackerWatch | None) -> bool:
     return w is not None and w.baseline is True
+
+
+def _is_held(w: TrackerWatch | None) -> bool:
+    return w is not None and w.held is True and w.guard_released is not True
 
 
 def _is_released(w: TrackerWatch | None) -> bool:

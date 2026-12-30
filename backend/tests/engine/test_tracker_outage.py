@@ -131,7 +131,7 @@ def test_a_release_does_not_cover_a_new_outage() -> None:
 @pytest.mark.parametrize(
     ("groups", "healthy", "kind"),
     [
-        (((1, NOT_FOUND, OLD),), True, None),  # its week is over; see test_the_only_torrent_of_a_tracker
+        (((1, NOT_FOUND, OLD),), True, None),  # never held before; see test_the_only_torrent_of_a_tracker
         (((2, NOT_FOUND, OLD),), True, "share"),  # nothing works
         (((1, NOT_FOUND, OLD), (1, TIMEOUT)), False, "unhealthy"),
         (((1, NOT_FOUND, OLD), (5, ODD)), False, "unhealthy"),
@@ -149,14 +149,80 @@ def test_limits(groups, healthy, kind) -> None:
 
 
 def test_the_only_torrent_of_a_tracker() -> None:
-    """Nothing shows whether its tracker works, so it takes longer than an outage; the owner can release it."""
-    snap = world((1, NOT_FOUND, watch(5)))
-    (d,) = decisions(snap)
-    assert d.status is DecisionStatus.WAITING and d.eligible_at == NOW + timedelta(days=3)
-    assert "we cannot tell a deleted torrent from a tracker problem" in d.reasons[0].message
-    for w in (watch(8), watch(5, guard_released=True)):
+    """Nothing shows whether its tracker works, so it is held until the owner releases it, or as long as he chose."""
+    for w in (watch(5), watch(500, held=True)):
         (d,) = decisions(world((1, NOT_FOUND, w)))
-        assert d.status is DecisionStatus.ELIGIBLE
+        assert d.status is DecisionStatus.WAITING and d.eligible_at is None
+        assert "we cannot tell a deleted torrent from a tracker problem" in d.reasons[0].message
+        assert "until the tracker's other torrents work again, or until you release" in d.reasons[0].message
+    (d,) = decisions(world((1, NOT_FOUND, watch(5, guard_released=True))))
+    assert d.status is DecisionStatus.ELIGIBLE
+    for days, waits in ((6, True), (5, False)):
+        (d,) = decisions(limited(world((1, NOT_FOUND, watch(5, held=True))), days))
+        assert (d.status is DecisionStatus.WAITING) is waits
+        assert not waits or d.eligible_at == NOW + timedelta(days=1)
+
+
+def limited(snap, days: int | None):
+    return dataclasses.replace(snap, unregistered=dataclasses.replace(snap.unregistered, hold_days=days))
+
+
+HELD = watch(100, held=True)
+
+
+@pytest.mark.parametrize(
+    ("groups", "held"),
+    [
+        # the held ones go on, however old
+        (((8, NOT_FOUND, HELD), (50, OK)), 8),
+        (((8, NOT_FOUND, HELD), (100, OK)), 0),  # enough others work
+        (((12, NOT_FOUND, HELD), (200, OK)), 12),  # a burst of 5 %, all on one day
+        (((26, NOT_FOUND, HELD), (1000, OK)), 26),
+        (((9, NOT_FOUND, HELD), (200, OK)), 0),
+        # ones that were never held are not pulled in, neither by old age nor by a few errors of others
+        (((1, NOT_FOUND, OLD), (3, OK)), 0),
+        (((1, NOT_FOUND, OLD), (1, TIMEOUT), (17, OK)), 0),
+        # a new one next to held ones is held only if the new ones are many on their own
+        (((8, NOT_FOUND, HELD), (1, NOT_FOUND, watch(1)), (50, OK)), 8),
+        (((8, NOT_FOUND, HELD), (7, NOT_FOUND, watch(1)), (50, OK)), 15),
+        # most of them: then the old ones as well
+        (((3, NOT_FOUND, OLD), (6, NOT_FOUND, NEW), (6, OK)), 9),
+    ],
+)
+def test_who_is_held(groups, held) -> None:
+    assert sum(len(x.keys) for x in tracker_holds(world(*groups), NOW)) == held
+    short = tracker_holds(limited(world(*groups), 2), NOW)
+    assert sum(len(x.keys) for x in short) <= sum(g[0] for g in groups if len(g) > 2 and g[2] in (NEW, watch(1)))
+
+
+def test_deletions_that_trickle_in_never_add_up() -> None:
+    """One a month for a year on a tracker with 40 torrents: each is offered after 48 hours."""
+    clock, turned = Clock(40), {i: 100 + i * 24 * 30 for i in range(12)}
+    seen: dict[int, int] = {}
+    for hour in range(0, 100 + 24 * 30 * 12, 12):
+        for i in clock.scan(hour, lambda i, h=hour: NOT_FOUND if i in turned and h >= turned[i] else OK):
+            seen.setdefault(i, hour)
+    assert set(seen) == set(turned) and all(48 <= seen[i] - turned[i] <= 72 for i in turned)
+
+
+@pytest.mark.parametrize("n", [1, 5, 12, 40])
+def test_off_means_never_by_time(n) -> None:
+    """An outage of 60 days that says "not found" to a third of the torrents, and one that says it to all."""
+    for part in (3, 1):
+        clock, bad = Clock(n), set(range(0, n, part))
+        for hour in range(0, 100 + 24 * 60, 6):
+            offered = clock.scan(hour, lambda i, h=hour, bad=bad: NOT_FOUND if i in bad and h >= 100 else OK)
+            assert offered == set(), (part, hour)
+        for hour in range(100 + 24 * 60, 100 + 24 * 60 + 80, 2):  # over: nothing was ever deleted
+            assert clock.scan(hour, lambda i: OK) == set()
+
+
+@pytest.mark.parametrize("days", [2, 8, 14, 30])
+def test_on_lets_go_after_the_chosen_days(days) -> None:
+    clock = Clock(12, hold_days=days)
+    first = next(h for h in range(0, 24 * 40) if clock.scan(h, lambda i: NOT_FOUND if i < 4 else OK))
+    assert first == days * 24, "also the ones that were dead when the setting was turned on"
+    assert clock.scan(first + 1, lambda i: NOT_FOUND if i < 4 else OK) == {0, 1, 2, 3}, "and they stay offered"
 
 
 def test_a_paused_streak_waits_until_it_starts_again() -> None:
@@ -259,7 +325,7 @@ def test_known_limit_small_partial_outage() -> None:
     [(660, 30, 2, 2), (113, 1, 0, 2), (30, 1, 1, 2), (30, 10, 2, 8), (12, 4, 1, 8), (10, 1, 0, 8), (10, 7, 0, 14)],
 )
 def test_real_deletions_are_offered_in_the_end(n, dead, broken, days) -> None:
-    clock = Clock(n)
+    clock = Clock(n, hold_days=days)
 
     def says(i):
         return NOT_FOUND if i < dead else TIMEOUT if i < dead + broken else OK
@@ -272,7 +338,8 @@ def test_real_deletions_are_offered_in_the_end(n, dead, broken, days) -> None:
 @pytest.mark.parametrize(("n", "dead", "broken"), [(100, 3, 1), (30, 8, 1), (12, 4, 1), (60, 20, 2)])
 def test_real_deletions_are_offered_after_an_outage_too(n, dead, broken) -> None:
     """Dead for long, then an outage of two days, then normal again: they do not keep the tracker "unhealthy"."""
-    _, offered = simulate(n, Outage(24 * 20, 48, 0.8, 0.3), dead=dead, broken=broken, until=24 * 40)
+    outage = Outage(24 * 20, 48, 0.8, 0.3)
+    _, offered = simulate(n, outage, dead=dead, broken=broken, until=24 * 40, hold_days=8)
     assert offered == set(range(dead))
 
 
