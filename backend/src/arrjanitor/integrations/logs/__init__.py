@@ -1,12 +1,6 @@
-"""Sending the log to another system: GELF (UDP, TCP) and syslog RFC 5424 (UDP, TCP), TCP optionally with TLS.
+"""Log events (SPEC 11.1) to a log server: GELF or syslog RFC 5424, over UDP or TCP, TCP optionally with TLS.
+Standard library only. Nobody waits for the network: a bounded queue in front, one thread behind."""
 
-    handler = RemoteLogHandler(LogTarget(protocol=LogProtocol.GELF_UDP, host="logs.example.org", port=12201))
-    logging.getLogger().addHandler(handler); ...; handler.close()
+from .sink import RemoteLogSink
 
-Logging never waits for the network: a record goes into a bounded queue, one thread sends it. Standard library only.
-"""
-
-from .handler import RemoteLogHandler, RemoteLogStatus, send_test
-from .target import LogProtocol, LogTarget
-
-__all__ = ["LogProtocol", "LogTarget", "RemoteLogHandler", "RemoteLogStatus", "send_test"]
+__all__ = ["RemoteLogSink"]

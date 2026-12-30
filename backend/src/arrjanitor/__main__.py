@@ -62,7 +62,7 @@ def serve() -> int | None:
 
     env = get_env_config()
     harden_config_dir(env.config_dir)  # before the log file is opened
-    configure(env.log_level, env.log_dir)
+    configure(env.log_level, env.log_dir, stdout_format=env.log_format)
     env.config_dir.mkdir(parents=True, exist_ok=True)
     code = startup_recovery(env.db_path, env.backup_dir)  # holds the server lock from here on
     if code is not None:

@@ -9,25 +9,27 @@ import ssl
 import time
 from typing import Protocol
 
+from arrjanitor.contracts.events import LogEvent, LogProtocol, LogTargetConfig
+
 from .encode import (
     SYSLOG_TCP_MAX,
     SYSLOG_UDP_MAX,
-    Entry,
     gelf,
     gelf_datagrams,
     gelf_frame,
     syslog,
     syslog_frame,
 )
-from .target import LogTarget
 
-CONNECT_TIMEOUT_S = 5.0
-SEND_TIMEOUT_S = 5.0
+UDP = (LogProtocol.GELF_UDP, LogProtocol.SYSLOG_UDP)
+GELF = (LogProtocol.GELF_UDP, LogProtocol.GELF_TCP)
+TIMEOUT_S = 5.0
+SOURCE = socket.gethostname() or "arrjanitor"  # the "host" of the events; in a container its host name
 RESOLVE_EVERY_S = 300.0
 
 
 class Sender(Protocol):
-    def send(self, entry: Entry) -> None: ...
+    def send(self, event: LogEvent) -> None: ...
     def close(self) -> None: ...
 
 
@@ -35,8 +37,9 @@ class UdpSender:
     """A connected socket: when nothing listens on the port, a host in the same network answers with ICMP, and the next
     call fails with ConnectionRefusedError. Without that answer a loss stays unnoticed."""
 
-    def __init__(self, target: LogTarget) -> None:
+    def __init__(self, target: LogTargetConfig, *, timeout_s: float = TIMEOUT_S) -> None:
         self.target = target
+        self.timeout_s = timeout_s
         self._sock: socket.socket | None = None
         self._until = 0.0
 
@@ -46,20 +49,20 @@ class UdpSender:
         self.close()
         family, kind, proto, _, addr = socket.getaddrinfo(self.target.host, self.target.port, type=socket.SOCK_DGRAM)[0]
         s = socket.socket(family, kind, proto)
-        s.settimeout(SEND_TIMEOUT_S)
+        s.settimeout(self.timeout_s)
         s.connect(addr)
         self._sock, self._until = s, time.monotonic() + RESOLVE_EVERY_S  # the name may point elsewhere later
         return s
 
-    def datagrams(self, entry: Entry) -> list[bytes]:
+    def datagrams(self, event: LogEvent) -> list[bytes]:
         t = self.target
-        if t.protocol.is_gelf:
-            return gelf_datagrams(gelf(entry, t.source))
-        return [syslog(entry, t.source, facility=t.facility, limit=SYSLOG_UDP_MAX)]
+        if t.protocol in GELF:
+            return gelf_datagrams(gelf(event, SOURCE))
+        return [syslog(event, SOURCE, limit=SYSLOG_UDP_MAX)]
 
-    def send(self, entry: Entry) -> None:
+    def send(self, event: LogEvent) -> None:
         try:
-            for d in self.datagrams(entry):
+            for d in self.datagrams(event):
                 self._socket().send(d)
         except OSError:
             self.close()
@@ -77,7 +80,7 @@ class UdpSender:
             pass
         finally:
             with contextlib.suppress(OSError):
-                s.settimeout(SEND_TIMEOUT_S)
+                s.settimeout(self.timeout_s)
         return False
 
     def close(self) -> None:
@@ -87,13 +90,14 @@ class UdpSender:
 
 
 class TcpSender:
-    def __init__(self, target: LogTarget) -> None:
+    def __init__(self, target: LogTargetConfig, *, timeout_s: float = TIMEOUT_S) -> None:
         self.target = target
+        self.timeout_s = timeout_s
         self._sock: socket.socket | None = None
 
     def connect(self) -> None:
         t = self.target
-        s = socket.create_connection((t.host, t.port), timeout=CONNECT_TIMEOUT_S)
+        s = socket.create_connection((t.host, t.port), timeout=self.timeout_s)
         try:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             if t.tls:
@@ -102,17 +106,17 @@ class TcpSender:
                     ctx.check_hostname = False
                     ctx.verify_mode = ssl.CERT_NONE
                 s = ctx.wrap_socket(s, server_hostname=t.host)
-            s.settimeout(SEND_TIMEOUT_S)
+            s.settimeout(self.timeout_s)
         except BaseException:
             s.close()
             raise
         self._sock = s
 
-    def frame(self, entry: Entry) -> bytes:
+    def frame(self, event: LogEvent) -> bytes:
         t = self.target
-        if t.protocol.is_gelf:
-            return gelf_frame(gelf(entry, t.source))
-        return syslog_frame(syslog(entry, t.source, facility=t.facility, limit=SYSLOG_TCP_MAX), octet_counting=t.tls)
+        if t.protocol in GELF:
+            return gelf_frame(gelf(event, SOURCE))
+        return syslog_frame(syslog(event, SOURCE, limit=SYSLOG_TCP_MAX))
 
     def _closed_by_peer(self) -> bool:
         """The first write after the other side closed still succeeds and is lost, so look before writing."""
@@ -128,18 +132,18 @@ class TcpSender:
             except (BlockingIOError, ssl.SSLWantReadError):
                 return False
             finally:
-                s.settimeout(SEND_TIMEOUT_S)
+                s.settimeout(self.timeout_s)
         except (OSError, ValueError):
             return True
 
-    def send(self, entry: Entry) -> None:
+    def send(self, event: LogEvent) -> None:
         if self._closed_by_peer():
             self.close()
         try:
             if self._sock is None:
                 self.connect()
             assert self._sock is not None
-            self._sock.sendall(self.frame(entry))
+            self._sock.sendall(self.frame(event))
         except OSError:
             self.close()
             raise
@@ -151,11 +155,23 @@ class TcpSender:
             self._sock = None
 
 
-def make_sender(target: LogTarget) -> UdpSender | TcpSender:
-    return UdpSender(target) if target.protocol.is_udp else TcpSender(target)
+def make_sender(target: LogTargetConfig, *, timeout_s: float = TIMEOUT_S) -> UdpSender | TcpSender:
+    return (UdpSender if target.protocol in UDP else TcpSender)(target, timeout_s=timeout_s)
 
 
-def explain(target: LogTarget, exc: BaseException) -> str:
+def invalid(target: LogTargetConfig) -> str | None:
+    """Why this target cannot be used, None if it can."""
+    host = target.host.strip()
+    if not host or any(c.isspace() or c in "/@" for c in host):
+        return "enter a host name or IP address, without http:// or a path"
+    if not 1 <= target.port <= 65535:
+        return "the port must be between 1 and 65535"
+    if target.tls and target.protocol in UDP:
+        return "TLS needs TCP"
+    return None
+
+
+def explain(target: LogTargetConfig, exc: BaseException) -> str:
     """One sentence for the owner."""
     where = f"{target.host}:{target.port}"
     if isinstance(exc, socket.gaierror):
@@ -165,7 +181,7 @@ def explain(target: LogTarget, exc: BaseException) -> str:
     if isinstance(exc, ssl.SSLError):
         return f"no TLS connection to {where}: does the input use TLS?"
     if isinstance(exc, ConnectionRefusedError):
-        return f"nothing listens on {where} ({'UDP' if target.protocol.is_udp else 'TCP'})"
+        return f"nothing listens on {where} ({'UDP' if target.protocol in UDP else 'TCP'})"
     if isinstance(exc, TimeoutError):
         return f"no answer from {where}"
     return f"sending to {where} failed ({type(exc).__name__})"
