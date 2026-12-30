@@ -77,6 +77,25 @@ def test_query(name, query, title) -> None:
     assert (got.query, got.title, got.name, got.size_bytes, got.key) == (query, title, name, 5, (1, "ab"))
 
 
+@pytest.mark.parametrize(
+    ("name", "narrow"),
+    [
+        (NAME, "harbor lights S02E05"),
+        ("Harbor.Lights.S02E05E06.720p", "harbor lights S02E05"),
+        ("Harbor.Lights.2x07.dvdrip.avi", "harbor lights S02E07"),
+        ("Harbor Lights S02 1080p BluRay-GRP", "harbor lights S02 1080p"),
+        ("Harbor.Lights.S01-S04.1080p", "harbor lights 1080p"),
+        ("Paper.Lanterns.2019.2160p.BluRay", "paper lanterns 2019 2160p"),
+        ("Daily.Talk.2026.03.14.720p.WEB", "daily talk 2026 720p"),
+        ("Paper.Lanterns.2019.BluRay", None),
+        ("Harbor.Lights.S02.WEB", None),
+    ],
+)
+def test_narrow_query(name, narrow) -> None:
+    got = search_target(World().torrent("ab", name=name))
+    assert got.narrow_query == narrow and got.narrow_query != got.query
+
+
 def test_the_title_of_the_grab_is_better_than_the_name_in_the_client() -> None:
     t = World().torrent("ab", name="my renamed folder", size_bytes=0)
     assert search_target(t, NAME).query == "harbor lights S02" and search_target(t, NAME).name == "my renamed folder"

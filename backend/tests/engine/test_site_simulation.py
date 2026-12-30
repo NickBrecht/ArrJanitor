@@ -49,6 +49,7 @@ def test_without_a_site_17_outages_get_through(outages) -> None:
         (Site(down_in_outage=True), 17),
         (Site(empty=1.0), 17),
         (Site(cut=1.0), 17),
+        (Site(cut=1.0, narrow_helps=True), 0),
         (Site(false_absent=1.0, sticky=True), 17),  # shows nothing of ours at all: the control sees that
     ],
 )
@@ -63,7 +64,8 @@ def test_a_site_that_does_not_lie_removes_nothing(outages, site, offered) -> Non
         (Site(false_absent=1 / 12), 1.0),  # 0.33
         (Site(false_absent=1 / 24, sticky=True), 2.5),  # 1.15: the second check does not help
         (Site(false_absent=1 / 12, sticky=True), 4.5),  # 2.23
-        (Site(empty=1 / 24, cut=5 / 24, false_absent=1 / 24, sticky=True), 2.0),  # as measured: 0.79
+        (Site(empty=1 / 24, cut=5 / 24, false_absent=1 / 24, sticky=True), 2.0),  # as measured
+        (Site(empty=1 / 24, cut=5 / 24, narrow_helps=True, false_absent=1 / 24, sticky=True), 2.5),
     ],
 )
 def test_false_absences(outages, site, most) -> None:
@@ -81,9 +83,10 @@ def test_false_absences(outages, site, most) -> None:
         (100, 3, Site(), 2.1, 2.1),  # the two checks fit into the 48 hours
         (100, 3, Site(hashes=False), 2.1, 2.1),
         (100, 3, Site(stale=72), 3.1, 4.1),
-        (10, 1, Site(), 8.1, 9.1),  # not searched while the tracker is held
+        (10, 1, Site(), 8.1, 8.1),  # searched while the tracker is held, too
         (5, 1, Site(), 8.1, None),  # only 4 others
         (100, 3, Site(cut=1.0), 2.1, None),
+        (100, 3, Site(cut=1.0, narrow_helps=True), 2.1, 2.1),  # two searches each
         (400, 15, Site(), 2.1, 4.1),  # more than ten searches a day are needed
     ],
 )
