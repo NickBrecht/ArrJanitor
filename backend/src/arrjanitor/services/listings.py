@@ -204,7 +204,7 @@ def prepare(
     skip: Collection[TorrentKey],
     now: datetime,
 ) -> Work:
-    """P3. ``held``: torrents of a held or unhealthy tracker; ``skip``: skipped, excluded or finished ones."""
+    """P3. ``held``: torrents of a tracker that is not known to be healthy; ``skip``: skipped, excluded or finished ones."""
     un = snapshot.unregistered
     row = get(db)
     assert un is not None and row is not None

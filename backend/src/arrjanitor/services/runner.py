@@ -1207,7 +1207,7 @@ class RunManager:
         try:
             sick = {h.host for h in eng.tracker_health(observations, snapshot) if h.healthy is not True}
             held = unregistered.on_hosts(snapshot, sick) if sick else set()
-            held |= {k for h in eng.tracker_holds(snapshot, now) for k in h.keys}
+            # share and burst holds do not stop the search: "still listed" is what tells an outage from a deletion
             work = listings.prepare(db, eng, snapshot, decisions, observations, held, skip, now)
             if not work:
                 return out

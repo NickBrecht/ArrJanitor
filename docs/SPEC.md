@@ -895,8 +895,9 @@ name.
 **P3 What is searched, and when.** In `scheduled`, `manual` and `daily_check` runs that evaluate (no failed source, no
 dry run), after the first evaluation and before "before acting" (section 7), with no database transaction open. The step
 takes at most 120 s; what it does not reach waits for the next run. A torrent is *due* when
-- it is unregistered on all its trackers, its host is healthy and not held (U5), its streak is not paused, has the
-  required scans, and is at most 24 h away from the required time (so that two checks a day apart fit into it);
+- it is unregistered on all its trackers, its host is healthy (a share or burst hold of U5 does not matter: "still
+  listed" tells an outage from a deletion), its streak is not paused, has the required scans, and is at most 24 h away
+  from the required time (so that two checks a day apart fit into it);
 - it is not already ELIGIBLE on the superseded path;
 - the last check of this streak is at least 24 h old, or 6 days once it was found absent twice (5.10) or `maybe_listed`,
   so that a new answer comes before the old one runs out (P5).
@@ -918,7 +919,9 @@ out, to an indexer the owner already uses for exactly that tracker. A .torrent f
 1. the answer's status is not OK -> `NO_ANSWER` with `LIMIT`, `INDEXER_DOWN` or `FAILED`;
 2. an entry has our info hash -> `LISTED`, also in a cut-off answer and whatever the control said;
 3. an entry **without** a hash has our name (case, separators and file extension ignored) or our size (within 0.5 %,
-   sites round) -> `MAYBE_LISTED`. An entry with another hash is another torrent, even with the same name;
+   sites round) -> `MAYBE_LISTED`. The same title without a hash and without a size on either side counts as well. An
+   entry with another hash is another torrent, even with the same name; only 40 or 64 hexadecimal digits are a hash, and
+   a 64-digit one that begins with our 40 is ours;
 4. the answer may be cut off -> `NO_ANSWER`, `CUT_OFF`;
 5. no entry is for the same title -> `NO_ANSWER`, `EMPTY`;
 6. no control, or it failed -> `NO_ANSWER`, `NO_CONTROL` / `CONTROL_FAILED`;
@@ -946,6 +949,22 @@ A new streak (U4) starts without evidence. With Prowlarr removed or switched off
 check that ended without one (`NO_CONTROL`, `CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do not count for the
 limit), for 30 days. Audit: `listing_contradiction` when a torrent becomes `LISTED` and when that ends. Single checks
 are log events (11.1), not audit entries.
+
+**Simulation** (`tests/engine/test_site_simulation.py`; 270 outages, two scans a day, of which 17 let 29 living torrents
+through the rules of 5.7; "would be removed" by 5.10, mean of 100 worlds):
+
+| Site | would be removed | still offered to the owner |
+|---|---|---|
+| the tracker's message alone (hypothetical) | 29 | 17 outages |
+| truthful with hashes, also 72 h behind | 0 | 0 |
+| truthful without hashes; down; always empty; always cut off | 0 | 17 outages |
+| false `ABSENT` at 1 in 24 / 1 in 12, drawn anew for every check | 0.13 / 0.33 | 2.7 / 5.0 outages |
+| the same, always for the same titles | 1.15 / 2.23 | 1.2 / 2.3 outages |
+| as measured (1 empty, 5 cut off, 1 false of 24), same titles | 0.79 | 7.8 outages |
+
+When a title is always missed, the second check adds nothing. Before `on` is built it needs a second, different query as
+independent evidence, and the record of A2 must show what the real rate is. A site that loses its database together with
+its tracker is not covered.
 
 ### 5.10 Automatic removal of unregistered torrents (setting `unregistered_auto`, 2.1)
 Values: `off` (default), `show_only`, and later `on`. **2.1.0-rc.1 offers `off` and `show_only`.** U8 stays true until
