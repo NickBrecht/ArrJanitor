@@ -16,7 +16,9 @@ from typing import Protocol, runtime_checkable
 
 from .models import ConnectionTestResult
 
-SEARCH_LIMIT = 100  # results asked for; an answer with as many is treated as cut off
+SEARCH_LIMIT = 100  # results asked for. Not every indexer keeps to it: 194 were seen for 100
+PAGE_SIZES = (25, 50, 75, 100)  # an answer with exactly so many, looks like a full page
+MIN_HIGHEST = 10  # below this "as many as ever before" says nothing about a page size
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +59,17 @@ class SearchResult:
 class SearchAnswer:
     status: SearchStatus
     results: tuple[SearchResult, ...] = ()  # as given, every page asked for; () unless OK
-    complete: bool = False  # True only if nothing shows that the list was cut off (fewer than the limit)
+    # the adapter: True if Prowlarr gave no sign of a cut. The runner sets it to False when ``looks_cut_off``
+    complete: bool = False
     error: str | None = None  # short text without secrets
+
+
+def looks_cut_off(count: int, highest: int | None, limit: int = SEARCH_LIMIT) -> bool:
+    """SPEC 5.9 P4: entries may be missing from an answer of ``count`` results. ``highest``: the most results this indexer
+    gave in any earlier search, None if there was none."""
+    if count >= limit or count in PAGE_SIZES:
+        return True
+    return highest is not None and count >= MIN_HIGHEST and count == highest
 
 
 @runtime_checkable
@@ -117,6 +128,7 @@ class SearchTarget:
     size_bytes: int  # 0 = unknown
     query: str  # title and season, or title and year
     title: str  # comparison form of the title alone; decides what counts as "another release of it"
+    narrow_query: str | None = None  # asked once when the answer to ``query`` looks cut off; None = cannot be narrowed
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,4 +164,5 @@ __all__ = [
     "SearchResult",
     "SearchStatus",
     "SearchTarget",
+    "looks_cut_off",
 ]

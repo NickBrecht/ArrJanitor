@@ -918,10 +918,16 @@ out, to an indexer the owner already uses for exactly that tracker. A .torrent f
 2. an entry has our info hash -> `LISTED`, also in a cut-off answer and whatever the control said;
 3. an entry **without** a hash has our name (case, separators and file extension ignored) or our size (within 0.5 %,
    sites round) -> `MAYBE_LISTED`. An entry with another hash is another torrent, even with the same name;
-4. the answer is not known to be complete -> `NO_ANSWER`, `CUT_OFF`;
+4. the answer may be cut off -> `NO_ANSWER`, `CUT_OFF`;
 5. no entry is for the same title -> `NO_ANSWER`, `EMPTY`;
 6. no control, or it failed -> `NO_ANSWER`, `NO_CONTROL` / `CONTROL_FAILED`;
 7. else `ABSENT`.
+
+*Cut off* (`contracts.prowlarr.looks_cut_off`): as many results as asked for or more (one tracker gave 194 for 100), a
+round page size (25, 50, 75), or exactly as many as the most this indexer ever gave (`indexer_pair.most_results`; from
+10 on, because small numbers repeat by chance). A cut-off answer that does not contain the torrent is asked **once**
+more with `SearchTarget.narrow_query` (the episode, or a year or resolution added), which counts for the limit; if that
+looks cut off, too, or there is no narrower query, the verdict stays `CUT_OFF`. This applies to the control as well.
 
 **P5 Effect** (`UnregisteredInput.listings`). The latest real answer (not `NO_ANSWER`) of the current streak counts for
 7 days:

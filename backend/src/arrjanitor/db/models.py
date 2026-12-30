@@ -448,6 +448,7 @@ class IndexerPair(Base):
     control_client_id: Mapped[int | None] = mapped_column(Integer)  # the torrent that the last good control found
     control_hash: Mapped[str | None] = mapped_column(String(64))
     problem: Mapped[str | None] = mapped_column(Text)
+    most_results: Mapped[int | None] = mapped_column(Integer)  # of any search on this indexer (5.9 P4)
     last_checked_at: Mapped[datetime | None]
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 

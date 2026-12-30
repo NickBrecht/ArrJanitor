@@ -49,3 +49,11 @@ def test_filters_and_what_is_not_built_yet_is_refused(h) -> None:  # noqa: ANN00
     rule = h.client.get("/api/v1/rules").json()[0]
     assert h.patch(f"/api/v1/rules/{rule['id']}", {"rare_max_seeders": 3}).status_code == 501
     assert h.patch(f"/api/v1/rules/{rule['id']}", {"grace_hours": 5}).status_code == 200
+
+
+def test_looks_cut_off() -> None:
+    from arrjanitor.contracts.prowlarr import looks_cut_off
+
+    assert [n for n in range(1, 300) if looks_cut_off(n, None)] == [25, 50, 75, *range(100, 300)]
+    assert looks_cut_off(37, 37) and not looks_cut_off(37, 36) and not looks_cut_off(37, 40)
+    assert not looks_cut_off(2, 2)  # says nothing about a page
