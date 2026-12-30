@@ -50,6 +50,7 @@ class Facts:
     bytes_freed: int
     unaccounted_files: int
     unmet: tuple[tuple[str, str | None, float | None, float | None], ...]  # (code, unit, have, need)
+    rare: bool  # few seeders, or an unknown number (6.9)
     hit_and_run: bool  # the seeding rule is not met and the tracker may count that (W4)
     group: tuple[Key, ...]  # the other members that go with it; () when its data is kept
 
@@ -64,6 +65,7 @@ class Facts:
     def from_json(cls, d: Mapping[str, Any]) -> Facts:
         return cls(
             **{
+                "rare": False,
                 **d,
                 "unmet": tuple(tuple(x) for x in d["unmet"]),
                 "group": tuple((int(k[0]), str(k[1])) for k in d["group"]),
@@ -86,6 +88,7 @@ def from_decision(d: CandidateDecision, keep_data: bool) -> Facts:
         bytes_freed=d.reclaimable_bytes if deletes else 0,
         unaccounted_files=d.assessment.unaccounted_files,
         unmet=tuple((u.code.value, u.unit.value if u.unit else None, u.have, u.need) for u in d.unmet),
+        rare=d.rare,
         hit_and_run=d.hit_and_run,
         group=tuple(sorted(d.data_group)) if deletes else (),
     )
@@ -105,6 +108,7 @@ def _from_candidate(c: models.Candidate, delete_data: bool) -> Facts:
         bytes_freed=c.size_bytes if delete_data else 0,
         unaccounted_files=c.unaccounted_files,
         unmet=tuple((u["code"], u["unit"], u["have"], u["need"]) for u in c.unmet or ()),
+        rare=bool(c.rare),
         hit_and_run=bool(c.hit_and_run),
         group=group,
     )
@@ -130,6 +134,8 @@ def worse(seen: Facts, now: Facts) -> str | None:
         return "it holds more videos that were never imported than you were shown"
     if now.delete_data and now.group != seen.group:
         return "other torrents share its data now"
+    if now.rare and not seen.rare:
+        return "it has few seeders now, and you were not shown that"
     if now.hit_and_run and not seen.hit_and_run:
         return "its tracker may count this as a hit and run now, and you were not shown that"
     before = {(code, unit): (have, need) for code, unit, have, need in seen.unmet}

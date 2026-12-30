@@ -2016,6 +2016,11 @@
             ],
             "title": "Prowlarr Error"
           },
+          "rare": {
+            "default": 0,
+            "title": "Rare",
+            "type": "integer"
+          },
           "rare_pending": {
             "default": 0,
             "title": "Rare Pending",
@@ -2092,6 +2097,16 @@
           "would_remove": {
             "default": 0,
             "title": "Would Remove",
+            "type": "integer"
+          },
+          "would_remove_not_yet": {
+            "default": 0,
+            "title": "Would Remove Not Yet",
+            "type": "integer"
+          },
+          "would_remove_wrong": {
+            "default": 0,
+            "title": "Would Remove Wrong",
             "type": "integer"
           }
         },
@@ -3395,6 +3410,17 @@
       "LogTestOut": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -6894,6 +6920,215 @@
           "hold_until"
         ],
         "title": "VanishedSharerOut",
+        "type": "object"
+      },
+      "WouldRemoveEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "indexer": {
+            "title": "Indexer",
+            "type": "string"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          },
+          "same_title": {
+            "title": "Same Title",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "indexer",
+          "results",
+          "same_title"
+        ],
+        "title": "WouldRemoveEvidence",
+        "type": "object"
+      },
+      "WouldRemoveOut": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/WouldRemoveEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "first_at": {
+            "format": "date-time",
+            "title": "First At",
+            "type": "string"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WouldRemoveOutcome"
+          },
+          "outcome_at": {
+            "format": "date-time",
+            "title": "Outcome At",
+            "type": "string"
+          },
+          "reported_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Since"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "tracker_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Host"
+          },
+          "tracker_message": {
+            "title": "Tracker Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "candidate_id",
+          "client_name",
+          "hash",
+          "name",
+          "size_bytes",
+          "tracker_host",
+          "tracker_message",
+          "reported_since",
+          "first_at",
+          "evidence",
+          "outcome",
+          "outcome_at",
+          "message"
+        ],
+        "title": "WouldRemoveOut",
+        "type": "object"
+      },
+      "WouldRemoveOutcome": {
+        "description": "What became of a torrent after automatic mode would have removed it.",
+        "enum": [
+          "still_deleted",
+          "removed",
+          "working_again",
+          "listed_again",
+          "left_client"
+        ],
+        "title": "WouldRemoveOutcome",
+        "type": "string"
+      },
+      "WouldRemovePage": {
+        "additionalProperties": false,
+        "description": "SPEC 5.10 A2: the record from which the owner decides whether to trust the automatic path.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WouldRemoveOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/WouldRemoveOutcome"
+            },
+            "title": "Totals",
+            "type": "object"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "totals",
+          "wrong",
+          "since"
+        ],
+        "title": "WouldRemovePage",
         "type": "object"
       }
     }
@@ -11808,6 +12043,7 @@
     },
     "/api/v1/prowlarr/pairs": {
       "get": {
+        "description": "Most torrents first. Without an answer from Prowlarr there are no suggestions.",
         "operationId": "list_pairs_api_v1_prowlarr_pairs_get",
         "responses": {
           "200": {
@@ -14012,6 +14248,134 @@
           }
         },
         "summary": "Every tracker in the last scan",
+        "tags": [
+          "unregistered"
+        ]
+      }
+    },
+    "/api/v1/unregistered/would-remove": {
+      "get": {
+        "description": "Every torrent that automatic mode would have removed, with what became of it. \"working_again\" means that the\nremoval would have been wrong. Kept for 180 days after the last change, also when the torrent is gone.",
+        "operationId": "list_would_remove_api_v1_unregistered_would_remove_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "repeatable",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/WouldRemoveOutcome"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "repeatable",
+              "title": "Outcome"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WouldRemovePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unauthorized / setup_required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "csrf_failed / forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited"
+          }
+        },
+        "summary": "The record of \"Show only\" (SPEC 5.10)",
         "tags": [
           "unregistered"
         ]

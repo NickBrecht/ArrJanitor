@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import delete, func, or_, select, tuple_, update
+from sqlalchemy import case, delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,15 +26,16 @@ from arrjanitor.db import models
 from arrjanitor.scheduler import compute_next_run
 from arrjanitor.services import advance as advance_service
 from arrjanitor.services import force as force_service
-from arrjanitor.services import lifecycle
+from arrjanitor.services import lifecycle, listings, log_target
 from arrjanitor.services import unregistered as unregistered_service
+from arrjanitor.services import would_remove as would_remove_service
 from arrjanitor.services.audit import audit
 from arrjanitor.services.bootstrap import get_settings
 from arrjanitor.services.configs import ordered_rules
 from arrjanitor.services.runner import RunInProgressError, RunManager
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found, not_implemented
+from ..errors import ApiError, conflict, not_found
 from ..schemas import (
     AuditEvent,
     AuditOut,
@@ -78,6 +79,9 @@ from ..schemas import (
     TrackerHoldReleaseIn,
     TrackerHoldReleaseOut,
     TrackerMessageOut,
+    WouldRemoveOut,
+    WouldRemoveOutcome,
+    WouldRemovePage,
 )
 from ..serialize import (
     audit_out,
@@ -90,6 +94,7 @@ from ..serialize import (
     force_preview_out,
     group_rows,
     list_hold_out,
+    listing_rows,
     page,
     rule_out,
     run_out,
@@ -131,8 +136,6 @@ def _check_rule(row: models.Rule) -> None:
         raise _validation("action_tag", "action_tag is required when action is 'tag'")
     if not row.is_default and not row.tracker_patterns:
         raise _validation("tracker_patterns", "a non-default rule needs at least one tracker pattern")
-    if row.rare_max_seeders is not None:
-        raise not_implemented("rare_max_seeders")  # until the engine handles it
 
 
 def _commit_rule(db: Session) -> None:
@@ -480,6 +483,7 @@ def _apply_verb(
     audit(
         db,
         actor=p.actor,
+        log_fields={"candidate": cand},
         event="user_decision",
         result="ok",
         client_id=cand.client_id,
@@ -635,8 +639,9 @@ def list_candidates(
     )
     group = group_rows(db, rows)
     settings, forecast = get_settings(db), _forecast(request, db)
+    listing = listing_rows(db, rows)
     return Page[CandidateOut](
-        items=[candidate_out(r, names, torrents, group, forecast, settings) for r in rows],
+        items=[candidate_out(r, names, torrents, group, forecast, settings, listing) for r in rows],
         total=total,
         page=page_no,
         page_size=page_size,
@@ -847,6 +852,55 @@ def _released_hosts(db: Session) -> set[str]:
     return released - open_
 
 
+@unregistered.get("/would-remove", response_model=WouldRemovePage, summary='The record of "Show only" (SPEC 5.10)')
+def list_would_remove(
+    _: Auth,
+    db: Db,
+    page_no: Annotated[int, Query(ge=1, alias="page")] = 1,
+    page_size: PageSize = 50,
+    outcome: Annotated[list[WouldRemoveOutcome] | None, Query(description="repeatable")] = None,
+) -> WouldRemovePage:
+    """Every torrent that automatic mode would have removed, with what became of it. "working_again" means that the
+    removal would have been wrong. Kept for 180 days after the last change, also when the torrent is gone."""
+    w = models.WouldRemove
+    wrong_first = case((w.outcome == "working_again", 0), (w.outcome == "listed_again", 1), else_=2)
+    stmt = select(w).order_by(wrong_first, w.first_at.desc(), w.id.desc())
+    if outcome:
+        stmt = stmt.where(w.outcome.in_([x.value for x in outcome]))
+    rows, total = page(db, stmt, page_no, page_size)
+    counts = {x: 0 for x in WouldRemoveOutcome}
+    counts |= {WouldRemoveOutcome(k): n for k, n in db.execute(select(w.outcome, func.count()).group_by(w.outcome))}
+    keys = [(r.client_id, r.hash) for r in rows]
+    cand = models.Candidate
+    ids = {
+        (cid, h): i
+        for i, cid, h in db.execute(
+            select(cand.id, cand.client_id, cand.hash).where(tuple_(cand.client_id, cand.hash).in_(keys))
+        )
+    }
+    fields = (
+        "id", "client_name", "hash", "name", "size_bytes", "tracker_host", "tracker_message", "reported_since",
+        "first_at", "outcome", "outcome_at",
+    )  # fmt: skip
+    return WouldRemovePage(
+        items=[
+            WouldRemoveOut(
+                **{f: getattr(r, f) for f in fields},
+                candidate_id=ids.get((r.client_id, r.hash)),
+                evidence=r.evidence,
+                message=would_remove_service.message(WouldRemoveOutcome(r.outcome)),
+            )
+            for r in rows
+        ],
+        total=total,
+        page=page_no,
+        page_size=page_size,
+        totals=counts,
+        wrong=counts[WouldRemoveOutcome.WORKING_AGAIN],
+        since=db.scalar(select(func.min(w.first_at))),
+    )
+
+
 @unregistered.get("/trackers", response_model=list[TrackerHealthOut], summary="Every tracker in the last scan")
 def list_trackers(_: Auth, db: Db) -> list[TrackerHealthOut]:
     """How each tracker answered, and whether its unregistered torrents are held back. Held ones first."""
@@ -1033,9 +1087,14 @@ def _open_holds(db: Session, stats: dict | None) -> list[dict]:
     ]
 
 
+def _active(db: Session, *where: Any) -> int:
+    active = models.Candidate.status.in_([x.value for x in lifecycle.ACTIVE])
+    return db.scalar(select(func.count()).where(active, *where)) or 0
+
+
 @dashboard.get("", response_model=DashboardOut)
 def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
-    settings = get_settings(db)
+    settings, prowlarr = get_settings(db), listings.get(db)
     counts = {s: 0 for s in CandidateStatus}
     reclaimable = ready = reclaimable_uncertain = ready_uncertain = 0
     for status, n, size in db.execute(
@@ -1141,6 +1200,23 @@ def get_dashboard(request: Request, _: Auth, db: Db) -> DashboardOut:
             media_servers_enabled=me,
             media_servers_failing=mf,
         ),
+        rare_pending=db.scalar(
+            select(func.count()).where(models.Candidate.rare.is_(True), models.Candidate.status == "pending_approval")
+        )
+        or 0,
+        rare=_active(db, models.Candidate.rare.is_(True)),
+        would_remove_not_yet=_active(
+            db,
+            models.Candidate.auto_removal["ready"].as_boolean().is_(False),
+            models.Candidate.kind == CandidateKind.UNREGISTERED.value,
+        ),
+        would_remove_wrong=db.scalar(
+            select(func.count()).where(models.WouldRemove.outcome == WouldRemoveOutcome.WORKING_AGAIN.value)
+        )
+        or 0,
+        would_remove=_active(db, models.Candidate.auto_removal["ready"].as_boolean().is_(True)),
+        prowlarr_error=prowlarr.last_error if prowlarr is not None and prowlarr.enabled else None,
+        log_error=log_target.problem(),
         daily_check=daily_check_out(db, settings, _forecast(request, db)),
         client_list_holds=[
             DashboardListHoldOut(client_id=r.id, client_name=r.name, hold=hold)

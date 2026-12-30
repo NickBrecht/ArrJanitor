@@ -39,18 +39,6 @@ def test_rare_limit() -> None:
     assert [rare_limit(r, p) for p in (off, on) for r in (rule, own, never)] == [None, 5, None, 3, 5, None]
 
 
-def test_filters_and_what_is_not_built_yet_is_refused(h) -> None:  # noqa: ANN001
-    """A protection that does not protect yet is never accepted. Goes away piece by piece with the implementation."""
-    assert h.candidates(rare="true") == [] == h.candidates(would_remove="true")
-    assert h.client.get("/api/v1/prowlarr").json() is None
-    assert h.patch("/api/v1/settings", {"protect_rare": True}).status_code == 501
-    assert h.patch("/api/v1/settings", {"unregistered_auto": "show_only"}).status_code == 501
-    assert h.patch("/api/v1/settings", {"unregistered_auto": "on"}).status_code == 422
-    rule = h.client.get("/api/v1/rules").json()[0]
-    assert h.patch(f"/api/v1/rules/{rule['id']}", {"rare_max_seeders": 3}).status_code == 501
-    assert h.patch(f"/api/v1/rules/{rule['id']}", {"grace_hours": 5}).status_code == 200
-
-
 def test_looks_cut_off() -> None:
     from arrjanitor.contracts.prowlarr import looks_cut_off
 

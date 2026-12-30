@@ -60,6 +60,7 @@ def upgrade() -> None:
         sa.Column("hash", sa.String(length=64), nullable=False),
         sa.Column("verdict", sa.String(length=16), nullable=False),
         sa.Column("cause", sa.String(length=24), nullable=True),
+        sa.Column("searches", sa.Integer(), nullable=False),
         sa.Column("results", sa.Integer(), nullable=False),
         sa.Column("same_title", sa.Integer(), nullable=False),
         sa.Column("by_hash", sa.Boolean(), nullable=False),
@@ -68,6 +69,25 @@ def upgrade() -> None:
     )
     op.create_index("ix_listing_search_torrent", "listing_search", ["client_id", "hash", "at"])
     op.create_index("ix_listing_search_indexer", "listing_search", ["indexer_id", "at"])
+    op.create_table(
+        "would_remove",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("client_id", sa.Integer(), nullable=False),
+        sa.Column("client_name", sa.String(length=64), nullable=False),
+        sa.Column("hash", sa.String(length=64), nullable=False),
+        sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("size_bytes", sa.BigInteger(), nullable=False),
+        sa.Column("tracker_host", sa.String(length=255), nullable=True),
+        sa.Column("tracker_message", sa.Text(), nullable=False),
+        sa.Column("first_at", UTCDateTime(), nullable=False),
+        sa.Column("reported_since", UTCDateTime(), nullable=True),
+        sa.Column("evidence", sa.JSON(), nullable=False),
+        sa.Column("outcome", sa.String(length=24), nullable=False),
+        sa.Column("outcome_at", UTCDateTime(), nullable=False),
+        sa.Column("last_seen_at", UTCDateTime(), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_would_remove_torrent", "would_remove", ["client_id", "hash"], unique=True)
     op.create_table(
         "log_target",
         sa.Column("id", sa.Integer(), nullable=False),

@@ -371,6 +371,52 @@ class AutoRemovalOut(Model):
     since: datetime | None  # when it became ready
 
 
+class WouldRemoveOutcome(StrEnum):
+    """What became of a torrent after automatic mode would have removed it."""
+
+    STILL_DELETED = "still_deleted"  # its tracker still says so
+    REMOVED = "removed"  # ArrJanitor removed it, on the owner's approval or by its rule
+    WORKING_AGAIN = "working_again"  # the tracker accepted it later: removing it would have been WRONG. Stays for good
+    LISTED_AGAIN = "listed_again"  # found on the tracker's site later; it may still turn into "working_again"
+    LEFT_CLIENT = "left_client"  # it left the client without ArrJanitor
+
+
+class WouldRemoveEvidence(Model):
+    at: datetime
+    indexer: str
+    results: int
+    same_title: int
+
+
+class WouldRemoveOut(Model):
+    id: int
+    candidate_id: int | None  # null when ArrJanitor no longer knows the torrent
+    client_name: str
+    hash: str
+    name: str
+    size_bytes: int
+    tracker_host: str | None
+    tracker_message: str
+    reported_since: datetime | None
+    first_at: datetime  # when it would have been removed
+    evidence: list[WouldRemoveEvidence]  # the searches that did not find it
+    outcome: WouldRemoveOutcome
+    outcome_at: datetime
+    message: str  # one plain sentence
+
+
+class WouldRemovePage(Model):
+    """SPEC 5.10 A2: the record from which the owner decides whether to trust the automatic path."""
+
+    items: list[WouldRemoveOut]  # wrong ones first, then the newest
+    total: int
+    page: int
+    page_size: int
+    totals: dict[WouldRemoveOutcome, int]  # of all records, whatever the filter
+    wrong: int  # = totals.working_again
+    since: datetime | None  # first record
+
+
 # -------------------------------------------------------------------------------- logging (SPEC 11.1)
 
 
@@ -414,6 +460,7 @@ class LoggingPatch(Model):
 
 class LogTestOut(Model):
     ok: bool
+    code: str | None = None  # to search for on the log server; also in the message. null when nothing was sent
     message: str  # for UDP: sent, but whether it arrived can only be seen on the other side
 
 
@@ -1432,7 +1479,10 @@ class DashboardOut(Model):
     unregistered_pending: int = 0  # candidates of kind "unregistered" waiting for approval, in every mode
     tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5, from the last evaluated run
     rare_pending: int = 0  # SPEC 6.9: candidates that wait for an approval because they are rare
+    rare: int = 0  # all candidates not finished yet that are rare, ready or not
     would_remove: int = 0  # SPEC 5.10
+    would_remove_not_yet: int = 0  # unregistered candidates that automatic mode would not remove (yet)
+    would_remove_wrong: int = 0  # recorded ones that work again: removing them would have been wrong
     prowlarr_error: str | None = None  # SPEC 5.9: null when it works or is not set up
     log_error: str | None = None  # SPEC 11.1: why log events are not sent; null when all is well
 

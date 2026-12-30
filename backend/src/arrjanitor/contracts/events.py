@@ -41,6 +41,7 @@ class EventName(StrEnum):
     CLIENT_LIST_HELD = "client_list_held"
     CLIENT_LIST_ACCEPTED = "client_list_accepted"
     LISTING_CHECK = "listing_check"  # one Prowlarr search for one torrent
+    LISTING_CONTRADICTION = "listing_contradiction"  # tracker and site disagree, or agree again
     WOULD_REMOVE = "would_remove"  # "Show only" (SPEC 5.10)
     PROWLARR_FAILED = "prowlarr_failed"
     CONFIG_CHANGED = "config_changed"
@@ -61,7 +62,8 @@ PUBLIC_FIELDS = frozenset(
         "candidate_id", "candidate_kind", "client_id", "client_name", "source_kind", "source_id", "source_name",
         "tracker_host", "indexer_name", "rule_name", "action", "delete_data", "size_bytes", "bytes_freed",
         "status_from", "status_to", "reason_codes", "cause", "verdict", "count", "group", "force_id", "seeders",
-        "counts", "setting_names", "entity", "error_kind", "logger", "timezone",
+        "counts", "setting_names", "entity", "error_kind", "logger", "timezone", "verb", "kind", "in_advance",
+        "attempt", "held", "test_code", "outcome", "removed", "withdrawn", "known", "listed", "missing",
     }
 )  # fmt: skip
 

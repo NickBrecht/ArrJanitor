@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from arrjanitor.contracts import models as c
 from arrjanitor.contracts.engine import TorrentKey, TrackerHealth, TrackerHold, TrackerObservation
+from arrjanitor.contracts.prowlarr import ListingCheck
 from arrjanitor.contracts.tracker_messages import tracker_message_key
 from arrjanitor.db import models
 
@@ -252,6 +253,7 @@ def engine_input(
     marks_: tuple[c.MessageMark, ...],
     settings: dict[str, Any],
     choices: Mapping[TorrentKey, bool],
+    listings: Mapping[TorrentKey, tuple[ListingCheck, ...]] | None = None,
 ) -> c.UnregisteredInput:
     return c.UnregisteredInput(
         min_scans=int(settings["unregistered_min_scans"]),
@@ -263,6 +265,15 @@ def engine_input(
             if w.scans > 0 and w.since is not None
         },
         delete_choices=dict(choices),
+        # only what was found in the current streak (SPEC 5.9 P5)
+        listings={
+            k: now_valid
+            for k, checks in (listings or {}).items()
+            if (w := watches.get(k)) is not None
+            and w.since is not None
+            and (now_valid := tuple(x for x in checks if x.checked_at >= w.since))
+        },
+        auto_show=settings.get("unregistered_auto", "off") != "off",
     )
 
 

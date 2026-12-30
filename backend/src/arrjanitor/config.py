@@ -16,6 +16,7 @@ class EnvConfig(BaseSettings):
     host: str = "0.0.0.0"  # noqa: S104 - container default; dev uses 127.0.0.1
     port: int = 8484
     log_level: str = "info"
+    log_format: str = "text"  # "text" | "json": the container output (SPEC 11.1)
     static_dir: Path | None = None  # default: <package>/web/static if it exists
     secure_cookies: bool = False  # set true behind HTTPS reverse proxy
     scheduler: bool = True  # false disables the background scheduler entirely (tests, debugging)

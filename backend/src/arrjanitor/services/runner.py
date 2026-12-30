@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from types import ModuleType
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from arrjanitor.api.schemas import (
@@ -41,7 +41,9 @@ from arrjanitor.contracts.arr import ArrClient
 from arrjanitor.contracts.download_client import FILE_FETCH_MAX_HASHES, DownloadClientAdapter
 from arrjanitor.contracts.engine import (
     FORCED_REMOVAL,
+    LISTING_CHECK,
     MEDIA_SERVER_CHECK,
+    RARE_CHECK,
     UNREGISTERED_CHECK,
     ActionPlan,
     ActionResult,
@@ -55,10 +57,24 @@ from arrjanitor.contracts.engine import (
     UnmetUnit,
 )
 from arrjanitor.contracts.errors import IntegrationError, ProtocolError
+from arrjanitor.contracts.events import EventName, LogLevel, LogSink, LogTargetConfig
 from arrjanitor.contracts.media_server import MediaServerClient
+from arrjanitor.contracts.prowlarr import ListingCheck, ProwlarrClient, ProwlarrConfig
 from arrjanitor.db import models
 
-from . import advance, client_lists, configs, daily, force, lifecycle, summary, unregistered
+from . import (
+    advance,
+    client_lists,
+    configs,
+    daily,
+    events,
+    force,
+    lifecycle,
+    listings,
+    summary,
+    unregistered,
+    would_remove,
+)
 from .audit import audit
 from .bootstrap import get_settings
 from .client_lists import ListNotTrustedError
@@ -77,6 +93,8 @@ class Integrations:
     make_download_client: Callable[[c.DownloadClientConfig], DownloadClientAdapter]
     check_target: Callable[[str], None] = field(default=check_target)
     make_media_server_client: Callable[[c.MediaServerConfig], MediaServerClient] | None = None
+    make_prowlarr_client: Callable[[ProwlarrConfig], ProwlarrClient] | None = None
+    make_log_sink: Callable[[LogTargetConfig], LogSink] | None = None
 
     def media_server_factory(self) -> Callable[[c.MediaServerConfig], MediaServerClient]:
         if self.make_media_server_client is None:
@@ -91,6 +109,8 @@ class Integrations:
             factory.make_arr_client,
             factory.make_download_client,
             make_media_server_client=getattr(factory, "make_media_server_client", None),
+            make_prowlarr_client=factory.make_prowlarr_client,
+            make_log_sink=factory.make_log_sink,
         )
 
 
@@ -301,7 +321,7 @@ def retire_client_torrents(db: Session, client: models.DownloadClient, now: date
     return n
 
 
-def _stale_info(cid: int, row: models.Torrent | models.RetiredTorrent) -> c.TorrentInfo:
+def last_seen_info(cid: int, row: models.Torrent | models.RetiredTorrent) -> c.TorrentInfo:
     """A last-seen torrent of an unread client as TorrentInfo (SPEC 6.4b); retired rows carry no state/stats."""
     files, sizes = client_lists.valid_files(row) if isinstance(row, models.Torrent) else (row.files, row.file_sizes)
     progress = float(getattr(row, "progress", 1.0))
@@ -350,7 +370,7 @@ def _unread_clients(db: Session, snapshot: c.ScanSnapshot, now: datetime) -> tup
         rows = list(db.scalars(select(models.Torrent).where(models.Torrent.client_id == client.id)))
         if not rows:
             continue
-        torrents = [_stale_info(client.id, t) for t in sorted(rows, key=lambda r: r.hash)]
+        torrents = [last_seen_info(client.id, t) for t in sorted(rows, key=lambda r: r.hash)]
         out.append(
             c.UnreadClient(client.id, client.name, "disabled", max(r.last_seen_at for r in rows), tuple(torrents))
         )
@@ -367,7 +387,7 @@ def _unread_clients(db: Session, snapshot: c.ScanSnapshot, now: datetime) -> tup
         retired.setdefault(r.former_client_id, []).append(r)
     for former, rows in retired.items():
         cid = -former
-        torrents = [_stale_info(cid, r) for r in rows]
+        torrents = [last_seen_info(cid, r) for r in rows]
         out.append(
             c.UnreadClient(cid, rows[0].client_name, "removed", max(r.last_seen_at for r in rows), tuple(torrents))
         )
@@ -599,6 +619,7 @@ _DECIDING_SETTINGS = (
     "clean_unregistered",
 )
 
+_ASKS_PROWLARR = (RunTrigger.SCHEDULED.value, RunTrigger.MANUAL.value, RunTrigger.DAILY_CHECK.value)
 _KEEPS_ADVANCE = (CandidateStatus.WAITING, CandidateStatus.APPROVED)
 _TRACKER_HOLD_CODES = frozenset({c.ReasonCode.UNREGISTERED_TRACKER_HOLD, c.ReasonCode.UNREGISTERED_TRACKER_UNHEALTHY})
 STILL_LISTED = "the client accepted the removal but still lists the torrent"
@@ -1171,6 +1192,133 @@ class RunManager:
         )
         return snapshot, carried
 
+    def _ask_prowlarr(
+        self,
+        db: Session,
+        run_id: int,
+        snapshot: c.ScanSnapshot,
+        decisions: list[CandidateDecision],
+        observations: list[TrackerObservation],
+        skip: set[TorrentKey],
+        now: datetime,
+    ) -> listings.Outcome:
+        """SPEC 5.9 P1, P3: whatever happens here, the run goes on as without Prowlarr."""
+        eng, work, out = self.engine, listings.Work(), listings.Outcome()
+        try:
+            sick = {h.host for h in eng.tracker_health(observations, snapshot) if h.healthy is not True}
+            held = unregistered.on_hosts(snapshot, sick) if sick else set()
+            held |= {k for h in eng.tracker_holds(snapshot, now) for k in h.keys}
+            work = listings.prepare(db, eng, snapshot, decisions, observations, held, skip, now)
+            if not work:
+                return out
+            row = listings.get(db)
+            assert row is not None
+            cfg = listings.config(row)
+            db.commit()  # nothing stays open while Prowlarr is asked
+            if work.due:
+                self.integrations.check_target(cfg.url)
+                if self.integrations.make_prowlarr_client is None:
+                    raise NotImplementedError("Prowlarr client")
+                client = self.integrations.make_prowlarr_client(cfg)
+                try:
+                    out = listings.ask(client, eng, work, now)
+                finally:
+                    _close(client)
+            else:
+                out = listings.Outcome(rows=list(work.rows))
+        except Exception as exc:  # noqa: BLE001 - never a reason to stop the run
+            db.rollback()
+            if not isinstance(exc, IntegrationError | UrlError):
+                log.exception("asking Prowlarr failed")
+            out = listings.Outcome(error=safe_error(exc))
+        listings.store(db, work, out, run_id, now)
+        db.commit()
+        for r in out.rows:
+            if not r.control:
+                events.emit(
+                    EventName.LISTING_CHECK,
+                    LogLevel.DEBUG,
+                    f"Prowlarr check: {r.verdict}" + (f" ({r.cause})" if r.cause else ""),
+                    run_id=run_id,
+                    verdict=r.verdict,
+                    cause=r.cause,
+                    indexer_name=r.indexer_name or None,
+                    client_id=r.client_id,
+                    torrent_hash=r.hash,
+                )
+        if out.error is not None:
+            events.emit(
+                EventName.PROWLARR_FAILED,
+                LogLevel.WARNING,
+                "Prowlarr could not be asked; unregistered torrents are handled without it",
+                run_id=run_id,
+                detail=f"Prowlarr could not be asked: {out.error}",
+            )
+        return out
+
+    @staticmethod
+    def _note_listing(
+        db: Session,
+        cand: models.Candidate,
+        d: CandidateDecision,
+        run_id: int,
+        client_names: Mapping[int, str],
+        checks: tuple[ListingCheck, ...],
+        now: datetime,
+    ) -> int:
+        """SPEC 5.9 P6, 5.10 A2: what the owner sees and one Activity entry per change. Before ``cand.reasons`` is
+        replaced. Returns 1 when automatic mode would remove it."""
+        code = c.ReasonCode.UNREGISTERED_STILL_LISTED
+        was = any(r.get("code") == code.value for r in cand.reasons or ())
+        now_listed = any(r.code is code for r in d.reasons)
+        common = {
+            "actor": "system",
+            "result": "ok",
+            "run_id": run_id,
+            "client_id": cand.client_id,
+            "client_name": client_names.get(cand.client_id),
+            "hash": cand.hash,
+            "torrent_name": d.assessment.name,
+            "commit": False,
+        }
+        if was != now_listed:
+            text = (
+                "the tracker says it is gone, but its site still lists it" if now_listed else "no longer contradicted"
+            )
+            audit(
+                db,
+                event="listing_contradiction",
+                message=f"{d.assessment.name}: {text}",
+                details={"tracker_host": d.assessment.unregistered.host if d.assessment.unregistered else None}
+                | {"listed": now_listed},
+                log_fields={"candidate": cand},
+                **common,
+            )
+        auto = d.auto_removal
+        if auto is None:
+            cand.auto_removal = None
+            return 0
+        before = cand.auto_removal or {}
+        since = before.get("since") if auto.ready and before.get("ready") else None
+        if auto.ready and since is None:
+            since = now.isoformat()
+            would_remove.record(db, d, checks, client_names.get(cand.client_id, ""), now)
+            audit(
+                db,
+                event="would_remove",
+                message=f"{d.assessment.name}: automatic mode would remove it and keep its files (show only)",
+                details={"confirmed_at": [x.isoformat() for x in auto.confirmed_at]},
+                log_fields={"candidate": cand},
+                **common,
+            )
+        cand.auto_removal = {
+            "ready": auto.ready,
+            "reasons": _reason_dicts(auto.reasons),
+            "confirmed_at": [x.isoformat() for x in auto.confirmed_at],
+            "since": since,
+        }
+        return int(auto.ready)
+
     def _plan_forced(
         self,
         req: models.ForceRequest,
@@ -1471,6 +1619,11 @@ class RunManager:
                     raise EngineCapabilityError("the engine does not implement forced removals")
             if track and UNREGISTERED_CHECK not in getattr(eng, "CAPABILITIES", frozenset()):
                 raise EngineCapabilityError("the engine does not implement the unregistered-torrent check yet")
+            rare_on = settings.get("protect_rare") or db.scalar(
+                select(func.count()).where(models.Rule.enabled.is_(True), models.Rule.rare_max_seeders > 0)
+            )
+            if rare_on and RARE_CHECK not in getattr(eng, "CAPABILITIES", frozenset()):
+                raise EngineCapabilityError("the engine does not implement the protection of rare torrents")
             audit(
                 db,
                 actor="system",
@@ -1498,6 +1651,7 @@ class RunManager:
                 present = {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents}
                 existing: dict[TorrentKey, CandidateStatus] = {}
                 approved_as: dict[TorrentKey, tuple[str | None, bool, str]] = {}  # what the owner approved
+                shown_rare: set[TorrentKey] = set()  # of them the ones that were shown as rare (6.9 R4)
                 choices: dict[TorrentKey, bool] = {}
                 done_as: dict[TorrentKey, str | None] = {}  # action a finished candidate ended with
                 reappeared: dict[TorrentKey, datetime] = {}
@@ -1521,6 +1675,8 @@ class RunManager:
                             choices[key] = x.owner_delete_data
                     elif status is CandidateStatus.APPROVED:
                         approved_as[key] = (x.planned_action, bool(x.delete_data), x.kind)
+                        if x.rare:
+                            shown_rare.add(key)
                         if x.owner_delete_data is not None:
                             choices[key] = x.owner_delete_data
                 snapshot = dataclasses.replace(snapshot, reappeared=reappeared)
@@ -1529,13 +1685,22 @@ class RunManager:
                 watches: dict[TorrentKey, unregistered.Watch] = {}
                 observations: list[TrackerObservation] = []
                 marks = unregistered.marks(db) if track else ()
+                prowlarr = listings.get(db) if track else None
+                use_prowlarr = (
+                    prowlarr is not None
+                    and prowlarr.enabled
+                    and LISTING_CHECK in getattr(eng, "CAPABILITIES", frozenset())
+                )
+                checks: dict[TorrentKey, tuple[ListingCheck, ...]] = {}
+                asked = listings.Outcome()
+
+                def tracker_input(w: dict[TorrentKey, unregistered.Watch]) -> c.UnregisteredInput:
+                    return unregistered.engine_input(w, marks, settings, choices, checks)
 
                 def next_watches(snap: c.ScanSnapshot, seen: list[TrackerObservation]) -> dict:
                     """SPEC 5.7 U4. The trackers are judged with the streaks as they were before this scan: they tell
                     old news from new."""
-                    snap = dataclasses.replace(
-                        snap, unregistered=unregistered.engine_input(old, marks, settings, choices)
-                    )
+                    snap = dataclasses.replace(snap, unregistered=tracker_input(old))
                     sick = {h.host for h in eng.tracker_health(seen, snap) if h.healthy is False}
                     held = {h.host for h in eng.tracker_holds(snap, now)}
                     early = {
@@ -1569,9 +1734,10 @@ class RunManager:
                         )
                     }
                     watches = next_watches(snapshot, observations)
-                    snapshot = dataclasses.replace(
-                        snapshot, unregistered=unregistered.engine_input(watches, marks, settings, choices)
-                    )
+                    if use_prowlarr:
+                        checks = listings.evidence(db, {k: w.since for k, w in watches.items() if w.since is not None})
+                    snapshot = dataclasses.replace(snapshot, unregistered=tracker_input(watches))
+                became_rare: set[TorrentKey] = set()  # approvals that end because of 6.9 R4
                 revoked: dict[TorrentKey, str | None] = {}  # key -> approved action that no longer covers it
                 ended: set[TorrentKey] = set()  # approvals in advance that end in this run (6.7 V4)
                 indexing: dict[int, str] = {}  # clients whose data deletes wait for file lists (4.4)
@@ -1595,6 +1761,7 @@ class RunManager:
                     approved = {k for k in approved_as if k[0] in ok}
                     # an approval covers the action the owner saw, or a less destructive one (SPEC 6.6)
                     revoked.clear()
+                    became_rare.clear()
                     for d in decided:
                         k = d.assessment.key
                         if k not in approved:
@@ -1605,6 +1772,9 @@ class RunManager:
                             action, delete_data, d.action.value if d.action else None, d.delete_data
                         ):
                             revoked[k] = action
+                        elif d.rare and k not in shown_rare:
+                            revoked[k] = action
+                            became_rare.add(k)
                     approved -= revoked.keys()
                     ended.clear()
                     for d in decided:
@@ -1629,6 +1799,14 @@ class RunManager:
                     return ok, assessed, decided, planned
 
                 ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
+                may_ask = use_prowlarr and run.trigger in _ASKS_PROWLARR and not run.dry_run and not snapshot.failures
+                if may_ask and snapshot.unregistered is not None:  # SPEC 5.9 P3
+                    sticky = {k for k, st in existing.items() if st in lifecycle.STICKY}
+                    asked = self._ask_prowlarr(db, run_id, snapshot, decisions, observations, sticky, now)
+                    if asked.rows:
+                        checks = listings.evidence(db, {k: w.since for k, w in watches.items() if w.since is not None})
+                        snapshot = dataclasses.replace(snapshot, unregistered=tracker_input(watches))
+                        ok_clients, assessments, decisions, plan = evaluate_all(snapshot, incomplete)
                 results: list[ActionResult] = []
                 confirmed: dict[TorrentKey, bool | None] = {}
                 if plan.actions and not run.dry_run and not snapshot.failures:
@@ -1687,9 +1865,7 @@ class RunManager:
                     observations = list(eng.classify_trackers(snapshot, marks))
                     health = list(eng.tracker_health(observations, snapshot))
                     watches = next_watches(snapshot, observations)
-                    snapshot = dataclasses.replace(
-                        snapshot, unregistered=unregistered.engine_input(watches, marks, settings, choices)
-                    )
+                    snapshot = dataclasses.replace(snapshot, unregistered=tracker_input(watches))
                     holds = list(eng.tracker_holds(snapshot, now))
             finally:
                 for adapter in adapters.values():
@@ -1710,6 +1886,7 @@ class RunManager:
                 client_names,
                 partial=bool(failures),
                 revoked=revoked,
+                became_rare=became_rare,
                 is_daily=is_daily,
                 forced=req,
                 indexing=indexing,
@@ -1745,6 +1922,24 @@ class RunManager:
                 bool(failures),
             )
             stats.actions_planned = len(plan.actions)
+            if not failures:
+                would_remove.follow(
+                    db,
+                    run_id,
+                    ok_clients,
+                    {(t.client_id, t.hash) for cs in snapshot.clients for t in cs.torrents},
+                    {o.key: o for o in observations},
+                    {
+                        d.assessment.key
+                        for d in decisions
+                        if any(r.code is c.ReasonCode.UNREGISTERED_STILL_LISTED for r in d.reasons)
+                    },
+                    now,
+                )
+            done = [r for r in asked.rows if not r.control]
+            stats.listing_checks = sum(r.searches > 0 for r in done)
+            stats.listing_no_answer = sum(r.verdict == "no_answer" for r in done)
+            stats.prowlarr_error = asked.error
             if req is not None:
                 self._finish_force(db, run, req, results, objections, failures, stats)
             if is_daily:
@@ -1845,6 +2040,7 @@ class RunManager:
         *,
         partial: bool,
         revoked: Mapping[TorrentKey, str | None],
+        became_rare: set[TorrentKey],
         is_daily: bool,
         forced: models.ForceRequest | None,
         indexing: Mapping[int, str],
@@ -1892,6 +2088,7 @@ class RunManager:
                 row.ratio, row.category, row.tags = t.ratio, t.category, list(t.tags)
                 row.tracker_hosts = list(c.tracker_hosts(t.trackers))
                 row.tracker_count = t.tracker_count
+                row.seeders = t.seeders
                 if t.file_list_problem:  # SPEC 4.4: shown on the torrent, never cached (refetched next run)
                     row.file_list_problem = t.file_list_problem
                     row.files = row.file_sizes = row.files_for_name = row.files_for_size = None
@@ -1970,6 +2167,7 @@ class RunManager:
                 reasons=reasons,
                 message=f"{name}: {prev or 'new'} -> {new}{note}",
                 details={"from": prev, "to": new},
+                log_fields={"candidate": cands.get(key)},
                 commit=False,
             )
 
@@ -2016,6 +2214,7 @@ class RunManager:
                 size_bytes=cand.size_bytes,
                 message=f"{cand.name}: {cand.approval_revoked['message']}",
                 details={"cause": cause.value, "approved_by": approval.get("by"), "approved_at": approval.get("at")},
+                log_fields={"candidate": cand},
                 commit=False,
             )
 
@@ -2121,6 +2320,9 @@ class RunManager:
             ]
             cand.force_blockers = _reason_dicts(d.force_blockers)
             cand.hit_and_run = d.hit_and_run
+            cand.seeders, cand.rare = d.seeders, d.rare
+            found = snapshot.unregistered.listings.get(key, ()) if snapshot.unregistered is not None else ()
+            stats.would_remove += self._note_listing(db, cand, d, run.id, client_names, found, now)
             if key[0] in indexing:  # stops only a removal with data, so force.build looks at that
                 why = Reason(c.ReasonCode.FILE_LISTS_INCOMPLETE, indexing[key[0]])
                 cand.force_blockers = [*cand.force_blockers, *_reason_dicts((why,))]
@@ -2172,6 +2374,8 @@ class RunManager:
             if d.status is c.DecisionStatus.WAITING:
                 if cand.shares_data_with_vanished:
                     withdrawn = "vanished_sharer"
+                elif unreg and any(r.code is c.ReasonCode.UNREGISTERED_STILL_LISTED for r in d.reasons):
+                    withdrawn = ApprovalCause.STILL_LISTED.value
                 elif unreg and {r.code for r in d.reasons} & _TRACKER_HOLD_CODES:
                     withdrawn = "tracker_hold"
             if withdrawn and ordinary:
@@ -2257,6 +2461,7 @@ class RunManager:
                         ),
                     },
                     group=p.group,
+                    log_fields={"candidate": cand},
                     commit=False,
                 )
             before = came_back.get(key) or (prev.value if prev else None)
@@ -2271,13 +2476,17 @@ class RunManager:
                     note = f" (approval revoked: the action is now {action}, more destructive than approved)"
                     if other_kind:
                         note = " (approval revoked: it was given for another reason)"
+                    elif key in became_rare:
+                        note = " (approval revoked: it has few seeders now, or their number is unknown)"
                     cand.owner_delete_data = None
                     cand.decided_by = cand.decided_at = None
                     cand.approval_revoked = {
                         "at": now.isoformat(),
                         "from_action": revoked.get(key),
                         "to_action": d.action.value if d.action else None,
-                        "cause": "other_kind" if other_kind else "more_destructive",
+                        "cause": "other_kind"
+                        if other_kind
+                        else (ApprovalCause.BECAME_RARE.value if key in became_rare else "more_destructive"),
                     }
                 log_status(
                     key,
@@ -2319,7 +2528,8 @@ class RunManager:
             if cand.advance_approval is not None and new is CandidateStatus.NOT_SUPERSEDED:
                 withdraw(cand, cand.advance_approval, ApprovalCause.NO_LONGER_CANDIDATE, None)
             cand.unmet = cand.force_blockers = []
-            cand.hit_and_run = False
+            cand.hit_and_run = cand.rare = False
+            cand.auto_removal = None
             if new is not prev or key in came_back:
                 cand.status = new.value
                 cand.last_run_id = run.id

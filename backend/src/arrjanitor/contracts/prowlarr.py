@@ -65,8 +65,8 @@ class SearchAnswer:
 
 
 def looks_cut_off(count: int, highest: int | None, limit: int = SEARCH_LIMIT) -> bool:
-    """SPEC 5.9 P4: entries may be missing from an answer of ``count`` results. ``highest``: the most results this indexer
-    gave in any earlier search, None if there was none."""
+    """SPEC 5.9 P4: entries may be missing from an answer of ``count`` results. ``highest``: the most results this
+    indexer gave in any earlier search, None if there was none."""
     if count >= limit or count in PAGE_SIZES:
         return True
     return highest is not None and count >= MIN_HIGHEST and count == highest

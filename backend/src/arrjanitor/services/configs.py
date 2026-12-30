@@ -60,6 +60,7 @@ def policy(db: Session, settings: dict) -> c.Policy:
             action=c.RuleAction(r.action),
             action_tag=r.action_tag,
             enabled=r.enabled,
+            rare_max_seeders=r.rare_max_seeders,
         )
         for r in ordered_rules(db)
     )
@@ -73,6 +74,7 @@ def policy(db: Session, settings: dict) -> c.Policy:
         max_actions_per_run=int(settings["max_actions_per_run"]),
         cross_seeds_use_hardlinks=settings.get("cross_seeds_use_hardlinks") is True,
         clean_cross_seeds=settings.get("clean_cross_seeds") is True,
+        rare_max_seeders=int(settings["rare_max_seeders"]) if settings.get("protect_rare") is True else None,
     )
 
 

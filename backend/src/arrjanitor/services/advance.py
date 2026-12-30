@@ -42,6 +42,8 @@ SENTENCES = {
     ApprovalCause.KEPT: "it is kept now, because of an exclusion or the cross-seed setting",
     ApprovalCause.MORE_UNACCOUNTED_FILES: "it holds more videos that were never imported than you were shown",
     ApprovalCause.RETURNED: "it was gone from the client and came back",
+    ApprovalCause.BECAME_RARE: "it has few seeders now, or their number is unknown",
+    ApprovalCause.STILL_LISTED: "the tracker's own site still lists it",
 }
 
 
@@ -65,6 +67,10 @@ def end_cause(approval: dict[str, Any], kind: str, d: CandidateDecision) -> Appr
         return ApprovalCause.KEPT
     if d.kind is CandidateKind.UNREGISTERED and any(r.code.value == _UNHEALTHY for r in d.reasons):
         return ApprovalCause.TRACKER_UNHEALTHY
+    if any(r.code is ReasonCode.UNREGISTERED_STILL_LISTED for r in d.reasons) and d.kind is CandidateKind.UNREGISTERED:
+        return ApprovalCause.STILL_LISTED
+    if d.rare and not approval.get("rare"):
+        return ApprovalCause.BECAME_RARE
     if d.assessment.unaccounted_files > int(approval["unaccounted_files"]):
         return ApprovalCause.MORE_UNACCOUNTED_FILES
     action = d.action.value if d.action is not None else None
@@ -83,6 +89,7 @@ def grant(cand: models.Candidate, actor: str, at: datetime) -> dict[str, Any]:
         "action": cand.planned_action,
         "delete_data": bool(cand.delete_data),
         "unaccounted_files": cand.unaccounted_files,
+        "rare": bool(cand.rare),
         "ready_at": cand.eligible_at.isoformat() if cand.eligible_at else None,
     }
 
@@ -134,6 +141,11 @@ def can(cand: models.Candidate, mode: Mode, daily_on: bool) -> Can:
         return no(
             "Its tracker has problems, so what it says about this torrent cannot be believed now. You can approve it "
             "when the tracker works again."
+        )
+    if cand.kind == CandidateKind.UNREGISTERED.value and ReasonCode.UNREGISTERED_STILL_LISTED.value in codes:
+        return no(
+            "The tracker says it is gone, but its own site still lists it. You can approve it when both agree, or "
+            "remove it now."
         )
     if cand.advance_approval is not None:
         return no("You approved it in advance: the daily check removes it when it is ready.")

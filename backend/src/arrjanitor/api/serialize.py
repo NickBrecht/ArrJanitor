@@ -11,7 +11,7 @@ from sqlalchemy.sql import Select
 from arrjanitor.contracts.engine import UnmetRule, UnmetUnit
 from arrjanitor.contracts.models import CandidateKind, Mode, ReasonCode
 from arrjanitor.db import models
-from arrjanitor.services import advance, client_lists, daily, force, summary
+from arrjanitor.services import advance, client_lists, daily, force, listings, summary
 from arrjanitor.services.bootstrap import get_settings
 
 from .schemas import (
@@ -20,6 +20,7 @@ from .schemas import (
     AdvanceApprovalOut,
     ApprovalInfoOut,
     AuditOut,
+    AutoRemovalOut,
     BulkBytes,
     CandidateOut,
     CandidateStatus,
@@ -34,6 +35,8 @@ from .schemas import (
     ForcePreviewOut,
     ForceStatus,
     InstanceOut,
+    ListingCheckOut,
+    ListingOut,
     MediaServerOut,
     RuleOut,
     RunOut,
@@ -234,6 +237,7 @@ def torrent_out(r: models.Torrent, names: dict[int, str], candidate_id: int | No
         cross_seed_parents=_parents_out(r.cross_seed_parents, names),
         tracker_status=r.tracker_status or [],
         tracker_count=r.tracker_count,
+        seeders=r.seeders,
         candidate_id=candidate_id,
         last_seen_at=r.last_seen_at,
     )
@@ -285,6 +289,44 @@ def _members(db: Session, keys: list[tuple[int, str]], names: dict[int, str]) ->
     return out
 
 
+def _listing_out(r: models.Candidate, rows: list[models.ListingSearch] | None, now: datetime) -> ListingOut | None:
+    u = r.unregistered
+    if not rows or not u:
+        return None
+    checks = [listings._check(x) for x in rows]
+    since = datetime.fromisoformat(u["since"])
+    start = listings.first_check_from(since, datetime.fromisoformat(u["confirmed_from"]) - since)
+    out = [
+        ListingCheckOut(
+            checked_at=x.checked_at,
+            verdict=x.result.verdict,
+            cause=x.result.cause,
+            indexer_name=x.indexer_name,
+            message=listings.message(x),
+        )
+        for x in reversed(checks[-10:])
+    ]
+    held = any(x.get("code") == ReasonCode.UNREGISTERED_STILL_LISTED.value for x in r.reasons or ())
+    return ListingOut(checks=out, contradicts=held, next_check_at=max(now, listings.next_check(checks, start)))
+
+
+def listing_rows(db: Session, rows: list[models.Candidate]) -> dict[tuple[int, str], list[models.ListingSearch]]:
+    """The Prowlarr checks of the current streaks of ``rows``, in one query (SPEC 5.9)."""
+    since = {(r.client_id, r.hash): datetime.fromisoformat(r.unregistered["since"]) for r in rows if r.unregistered}
+    return listings.rows_for(db, since)
+
+
+def _auto_out(r: models.Candidate) -> AutoRemovalOut | None:
+    a = r.auto_removal
+    if a is None or r.kind != CandidateKind.UNREGISTERED.value:
+        return None
+    first = next((x["message"].rstrip(".") for x in a["reasons"]), "")
+    text = "Automatic mode would remove it without asking and keep its files. Nothing is removed yet: show only."
+    if not a["ready"]:
+        text = "Automatic mode would not remove it" + (f": {first[:1].lower()}{first[1:]}." if first else ".")
+    return AutoRemovalOut(ready=a["ready"], reasons=a["reasons"], message=text, since=a["since"])
+
+
 def _advance_out(
     r: models.Candidate, names: dict[int, str], forecast: advance.Forecast | None
 ) -> AdvanceApprovalOut | None:
@@ -299,6 +341,7 @@ def _advance_out(
         action=a["action"],
         delete_data=a["delete_data"],
         unaccounted_files=a["unaccounted_files"],
+        rare=bool(a.get("rare")),
         ready_at_when_approved=a["ready_at"],
         ready_at=r.eligible_at,
         expected_removal_at=forecast.removal_at.get(r.id) if forecast is not None else None,
@@ -364,6 +407,9 @@ def _force_warnings(preview: force.Preview) -> list[str]:
     videos = sum(x.facts.unaccounted_files for x in lines if x.facts.delete_data)
     if videos:
         out.append(f"{videos} video file(s) among them were never imported, as far as ArrJanitor can tell.")
+    rare = sum(x.facts.rare for x in lines)
+    if rare:
+        out.append(f"{rare} torrent(s) have few seeders or an unknown number of them; others may no longer find them.")
     group = sum(not x.requested for x in lines)
     if group:
         out.append(f"{group} torrent(s) that share the data are removed too.")
@@ -404,6 +450,8 @@ def force_preview_out(db: Session, preview: force.Preview, req: models.ForceRequ
                 blockers=x.blockers,
                 hit_and_run=x.facts.hit_and_run,
                 unaccounted_files=c.unaccounted_files,
+                seeders=c.seeders,
+                rare=f.rare,
                 not_included=_members(db, x.not_included, names),
             )
         )
@@ -453,6 +501,7 @@ def candidate_out(
     group: GroupRows | None = None,
     forecast: advance.Forecast | None = None,
     settings: dict | None = None,
+    listing: dict[tuple[int, str], list[models.ListingSearch]] | None = None,
 ) -> CandidateOut:
     """``torrents`` / ``group``: preloaded snapshot rows and data-group rows (``group_rows``) for list endpoints;
     looked up for this candidate when omitted."""
@@ -464,12 +513,18 @@ def candidate_out(
     if group is None:
         group = group_rows(session, [r]) if session is not None and r.data_group else ({}, {})
     unregistered = {**r.unregistered, "delete_data_chosen": r.owner_delete_data} if r.unregistered else None
+    if listing is None:
+        listing = listing_rows(session, [r]) if session is not None else {}
     if settings is None:
         settings = get_settings(session) if session is not None else SETTINGS_DEFAULTS
     out = CandidateOut(
         advance_approval=_advance_out(r, names, forecast),
         approval=_approval_out(r, settings),
         unmet=_unmet_out(r.unmet),
+        seeders=r.seeders,
+        rare=bool(r.rare),
+        listing=_listing_out(r, listing.get((r.client_id, r.hash)), datetime.now(UTC)),
+        auto_removal=_auto_out(r),
         kind=r.kind,
         requires_approval=bool(r.requires_approval),
         unaccounted_files=r.unaccounted_files,

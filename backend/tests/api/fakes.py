@@ -24,7 +24,15 @@ from arrjanitor.contracts.errors import (
     ServiceUnreachableError,
     TorrentNotFoundError,
 )
-from arrjanitor.contracts.testing import FakeArrClient, FakeDownloadClient, FakeMediaServerClient
+from arrjanitor.contracts.events import LogTargetConfig
+from arrjanitor.contracts.prowlarr import ProwlarrConfig
+from arrjanitor.contracts.testing import (
+    FakeArrClient,
+    FakeDownloadClient,
+    FakeLogSink,
+    FakeMediaServerClient,
+    FakeProwlarrClient,
+)
 from arrjanitor.services.runner import Integrations
 
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
@@ -207,6 +215,10 @@ class FakeWorld:
     media_files: dict[int, list[c.MediaServerFile]] = field(default_factory=dict)
     media_fail: dict[int, IntegrationError] = field(default_factory=dict)
     seen_media_configs: list[c.MediaServerConfig] = field(default_factory=list)
+    prowlarr: FakeProwlarrClient | None = None
+    prowlarr_configs: list[ProwlarrConfig] = field(default_factory=list)
+    sinks: list[FakeLogSink] = field(default_factory=list)
+    sink_error: str | None = None
     lazy_files: bool = False  # clients behave like real adapters: files only via fetch_files
 
     def make_arr(self, cfg: c.ArrInstanceConfig) -> FakeArrClient:
@@ -230,6 +242,16 @@ class FakeWorld:
         fc.fail_with = self.client_fail.get(cfg.id)
         return fc
 
+    def make_prowlarr(self, cfg: ProwlarrConfig) -> FakeProwlarrClient:
+        self.prowlarr_configs.append(cfg)
+        fake = self.prowlarr or FakeProwlarrClient(cfg)
+        fake.config = cfg
+        return fake
+
+    def make_sink(self, cfg: LogTargetConfig) -> FakeLogSink:
+        self.sinks.append(FakeLogSink(cfg, error=self.sink_error))
+        return self.sinks[-1]
+
     def make_media(self, cfg: c.MediaServerConfig) -> FakeMediaServerClient:
         self.seen_media_configs.append(cfg)
         return FakeMediaServerClient(cfg, files=self.media_files.get(cfg.id, []), fail_with=self.media_fail.get(cfg.id))
@@ -241,4 +263,11 @@ class FakeWorld:
             raise UrlError("host resolves to a blocked address (link-local/metadata)")
 
     def integrations(self) -> Integrations:
-        return Integrations(self.make_arr, self.make_client, self.check_target, self.make_media)
+        return Integrations(
+            self.make_arr,
+            self.make_client,
+            self.check_target,
+            self.make_media,
+            make_prowlarr_client=self.make_prowlarr,
+            make_log_sink=self.make_sink,
+        )

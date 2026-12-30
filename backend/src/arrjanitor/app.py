@@ -20,13 +20,16 @@ from . import engine as engine_module
 from .api import errors
 from .api.deps import admin_exists
 from .api.middleware import SecurityMiddleware
-from .api.routes import auth, core, docs, log_target, prowlarr, settings, sources, system
+from .api.routes import auth, core, docs, prowlarr, settings, sources, system
+from .api.routes import log_target as log_target_routes
 from .api.schemas import ErrorResponse
 from .auth.ratelimit import FailureLog, LoginLimiter
 from .config import EnvConfig, get_env_config
+from .contracts.events import EventName, LogLevel
 from .db.session import DatabaseDamagedError, make_engine, make_sessionmaker, migrate
 from .fsperms import harden_config_dir
 from .scheduler import scheduler_loop
+from .services import events, log_target
 from .services.bootstrap import seed_defaults
 from .services.runner import Integrations, RunManager
 from .services.setup_token import ensure_setup_token
@@ -73,6 +76,11 @@ def create_app(
         app.state.integrations = integrations
         app.state.runs = RunManager(app.state.sessionmaker, integrations, app.state.engine or engine_module)
         app.state.runs.recover()
+        lines = events.LogLineHandler(level=logging.WARNING)
+        logging.getLogger().addHandler(lines)
+        with app.state.sessionmaker() as session:
+            log_target.apply(session, integrations)
+        events.emit(EventName.APP_STARTED, LogLevel.INFO, f"ArrJanitor {DISPLAY_VERSION} started")
         task = None
         if env.scheduler:
             task = asyncio.create_task(scheduler_loop(app.state.runs, app.state.started_at))
@@ -84,6 +92,9 @@ def create_app(
                 await task
         app.state.runs.wait(timeout=30)
         engine.dispose()
+        events.emit(EventName.APP_STOPPED, LogLevel.INFO, "ArrJanitor stopped")
+        logging.getLogger().removeHandler(lines)
+        events.remote.use(None, None)
 
     app = FastAPI(
         title="ArrJanitor",
@@ -116,7 +127,7 @@ def create_app(
         sources.clients,
         sources.media_servers,
         prowlarr.router,
-        log_target.router,
+        log_target_routes.router,
         *core.ROUTERS,
     ):
         api.include_router(r)

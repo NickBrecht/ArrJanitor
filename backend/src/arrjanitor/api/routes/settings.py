@@ -14,7 +14,6 @@ from arrjanitor.services.audit import audit
 from arrjanitor.services.bootstrap import get_settings
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import not_implemented
 from ..schemas import MASK, ApiKeyOut, CandidateStatus, SettingsOut, SettingsPatch
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -39,8 +38,6 @@ def patch_settings(
     principal: Principal = Depends(require_auth),
 ) -> SettingsOut:
     changes = body.model_dump(exclude_unset=True, exclude_none=True, mode="json")
-    if changes.get("protect_rare") or changes.get("unregistered_auto", "off") != "off":
-        raise not_implemented("this setting")  # never accept a protection that does not protect yet
     old_mode = Mode(get_settings(db)["mode"])
     for key, value in changes.items():
         row = db.get(models.Setting, key)

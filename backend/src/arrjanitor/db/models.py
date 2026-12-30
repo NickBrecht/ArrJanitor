@@ -472,9 +472,32 @@ class ListingSearch(Base):
     hash: Mapped[str] = mapped_column(String(64))
     verdict: Mapped[str] = mapped_column(String(16))  # ListingVerdict
     cause: Mapped[str | None] = mapped_column(String(24))  # ListingCause
+    searches: Mapped[int] = mapped_column(Integer, default=0)  # sent for it: 0 (decided without), 1, or 2 (narrowed)
     results: Mapped[int] = mapped_column(Integer, default=0)
     same_title: Mapped[int] = mapped_column(Integer, default=0)
     by_hash: Mapped[bool] = mapped_column(default=False)
+
+
+class WouldRemove(Base):
+    """SPEC 5.10 A2 (0012): one torrent that automatic mode would have removed, and what became of it. No FK: it
+    outlives the torrent, the candidate and the client."""
+
+    __tablename__ = "would_remove"
+    __table_args__ = (Index("ix_would_remove_torrent", "client_id", "hash", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(Integer)
+    client_name: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    tracker_host: Mapped[str | None] = mapped_column(String(255))
+    tracker_message: Mapped[str] = mapped_column(Text, default="")  # sanitised
+    first_at: Mapped[datetime]  # when it would have been removed
+    reported_since: Mapped[datetime | None]  # start of the streak
+    evidence: Mapped[list[Any]] = mapped_column(JSON, default=list)  # [{at, indexer, verdict, results, same_title}]
+    outcome: Mapped[str] = mapped_column(String(24))  # WouldRemoveOutcome
+    outcome_at: Mapped[datetime]
+    last_seen_at: Mapped[datetime]
 
 
 class LogTarget(Base):
