@@ -3,6 +3,7 @@ import type { RunTrigger } from '../api/types'
 import { plural } from './format'
 
 export const RECHECK_HELP = 'Looks at the torrents ArrJanitor already knows: how long they have seeded, and what their tracker says. It asks only your download clients, and Prowlarr if you set it up. It never removes anything.'
+export const LATER_HELP = 'The longer the time between full scans, the later a replaced torrent is found.'
 export const FULL_SCAN_HELP = 'Reads everything, Sonarr, Radarr and Plex too, and finds torrents that were replaced. Of the two, only the full scan can remove anything.'
 
 export const intervalText = (minutes: number): string => {

@@ -38,8 +38,22 @@ describe('the dashboard', () => {
   })
   it('keeps the daily check apart while full scans run at an interval, as after the upgrade', async () => {
     const t = (await wrap(<SchedulesOverview d={dash({ next_recheck_at: null, last_recheck: null })} s={s({ full_scan_daily: false, recheck_enabled: false })} />)).container.textContent!
-    expect(t).toMatch(/listRemoves nothing\.Switched off\.None has run yet\.Full scanEvery hour\./)
+    expect(t).toMatch(/list ?Removes nothing\.Switched off\.None has run yet\.Full scanEvery hour\./)
     expect(t).toMatch(/Daily checkNext: /)
+  })
+})
+
+describe('the offer after an upgrade', () => {
+  const off = s({ full_scan_daily: false, recheck_enabled: false })
+  it('appears while both are off, and stays away after "Not now"', async () => {
+    localStorage.clear()
+    expect((await wrap(<SchedulesOverview d={dash()} s={s({ recheck_enabled: false })} />)).container.textContent).not.toContain('New: two schedules')
+    const { container } = await wrap(<SchedulesOverview d={dash()} s={off} />)
+    expect(container.textContent).toContain('Both are off until you turn them on')
+    await click(button('Not now', container))
+    expect(container.textContent).not.toContain('New: two schedules')
+    expect((await wrap(<SchedulesOverview d={dash()} s={off} />)).container.textContent).not.toContain('New: two schedules')
+    localStorage.clear()
   })
 })
 
@@ -62,7 +76,7 @@ describe('settings', () => {
     expect(container.textContent).toContain('Scan every (minutes)')
     await pick(field(container, 'How often'), 'daily')
     expect(container.textContent).not.toContain('Scan every (minutes)')
-    expect(container.textContent).toMatch(/up to a day later.*Part of the full scan.*Time of the full scan.*Europe\/Berlin/)
+    expect(container.textContent).toMatch(/the later a replaced torrent is found.*Part of the full scan.*Time of the full scan.*Europe\/Berlin/)
     await type(container.querySelector('input[type=time]'), '05:30')
     await click(button('Save', container))
     expect(update).toHaveBeenCalledWith({ scheduler_enabled: true, full_scan_daily: true, daily_check_enabled: true, daily_check_time: '05:30', scan_interval_minutes: 60 })
