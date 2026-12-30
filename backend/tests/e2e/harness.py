@@ -36,6 +36,10 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+class PortTaken(RuntimeError):
+    pass
+
+
 class BackendProcess:
     """The real server, started the way the container starts it (minus the entrypoint)."""
 
@@ -54,8 +58,22 @@ class BackendProcess:
         self.extra_env = extra_env or {}
         self.umask = umask
         self.proc: subprocess.Popen[bytes] | None = None
+        self.known = port is not None  # someone may use the address already
 
     def start(self, timeout: float = 30.0) -> BackendProcess:
+        """Another process of the machine may take the free port before the server does; then with another port, or,
+        when the address is known already (a restart), once more with the same one."""
+        for _ in range(5):
+            try:
+                return self._start(timeout)
+            except PortTaken:
+                if not self.known:
+                    self.port = free_port()
+                    self.base_url = f"http://{LOOPBACK}:{self.port}"
+                time.sleep(0.5)
+        return self._start(timeout)
+
+    def _start(self, timeout: float) -> BackendProcess:
         env = {k: v for k, v in os.environ.items() if not k.startswith("ARRJANITOR_")}
         env.update(
             {
@@ -79,9 +97,12 @@ class BackendProcess:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError(f"backend exited with {self.proc.returncode}:\n{self.log_text()}")
+                self.log_file.close()
+                error = PortTaken if "address already in use" in self.log_text()[-3000:] else RuntimeError
+                raise error(f"backend exited with {self.proc.returncode}:\n{self.log_text()}")
             try:
                 if httpx.get(f"{self.base_url}/api/v1/health", timeout=1).status_code == 200:
+                    self.known = True
                     return self
             except httpx.TransportError:
                 pass

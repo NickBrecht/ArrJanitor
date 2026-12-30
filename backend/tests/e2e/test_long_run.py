@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from .harness import ApiError
+from .harness import ApiError, remove_calls
 from .safety import (
     DAY,
     HOUR,
@@ -36,6 +36,7 @@ from .safety import (
     unseeded,
     world,
 )
+from .second_opinion import ask, checks, connect, living_name, other_releases, site, switch
 
 DAYS = int(os.environ.get("AJ_LONG_DAYS", "7"))
 SEEDS = [int(x) for x in os.environ.get("AJ_LONG_SEEDS", "1").split(",")]
@@ -236,6 +237,57 @@ def test_weeks_of_use(stack, mocks_mod, clock, seed):
     print("\n".join(log))
     assert watch.wrong == [] and watch.removed, log
     assert len(checks()) >= DAYS // 3, "the daily check hardly ever had something to do"
+
+
+@pytest.mark.parametrize("backend_env", ["clocked"], indirect=True)
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_an_outage_with_a_site_that_misses_living_torrents(stack, mocks_mod, clock, mode):
+    """Eleven days through the real runner, "Show only" on. For seven of them the tracker calls five living torrents
+    unregistered, one more every twelve hours, few enough for the guards of 5.7 to stay quiet. The site shows three of
+    them. Two it never shows, whatever is asked, only other releases of the same title: a false "absent" that a second
+    search cannot catch. Three others really are gone.
+
+    Nothing is removed. The three are held back, never "would be removed". The two are recorded as removals that would
+    have been wrong: that is what the record is for."""
+    gone = tuple(f"Lost.{x}.2018.1080p.BluRay-GRP" for x in ("Anchor", "Bridge", "Castle"))
+    w, dead = site(mocks_mod, dead=gone, living=120)
+    shown, hidden = ([w.roles[living_name(k)] for k in ks] for ks in ((50, 51, 52), (53, 54)))
+    for name in (*gone, *(living_name(k) for k in (53, 54))):
+        title = name.split(".1080p")[0]
+        other_releases(w, 2, title=title, start_at=len(w.prowlarr.indexers[0].releases))
+    for x in w.prowlarr.indexers[0].releases:
+        x.unsearchable = x.info_hash.lower() in hidden
+    s, r = start(stack, w, mode="report", scan_interval_minutes=10080)
+    turn_on(s, r, unregistered_min_scans=3, unregistered_min_hours=48)
+    s.scan()
+    connect(s, searches_per_day=10)
+    switch(s, unregistered_auto="show_only", mode=mode)
+    offered: set[str] = set()
+    would: set[str] = set()
+    for half in range(22):
+        clock.forward(12 * HOUR)
+        for h in [*shown, *hidden][max(0, half - 2) : half - 1]:
+            tracker(s, h, UNREGISTERED)
+        if half == 18:
+            for h in (*shown, *hidden):
+                tracker(s, h, "Announce OK")
+        s.scan()
+        c = s.candidates()
+        offered |= {h for h, x in c.items() if x["kind"] == "unregistered" and x["status"] == "pending_approval"}
+        would |= {h for h, x in c.items() if (x["auto_removal"] or {}).get("ready")}
+        for h in shown:
+            if half < 18 and checks(s, h) and checks(s, h)[0] == ("listed", None):
+                assert c[h]["status"] == "waiting", c[h]
+        (i,) = ask(s, "GET", "/prowlarr/indexers")
+        assert i["searches_24h"] <= 10, i
+    assert [h for h, _ in remove_calls(s)] == ([r["original"]] if mode == "auto" else [])
+    assert set(dead) <= offered and not set(shown) & offered, (offered, shown)
+    assert would == {*dead, *hidden}, (would, dead, hidden)
+    page = ask(s, "GET", "/unregistered/would-remove")
+    got = {x["hash"]: x["outcome"] for x in page["items"]}
+    assert got == dict.fromkeys(dead, "still_deleted") | dict.fromkeys(hidden, "working_again"), page
+    assert page["wrong"] == s.api.get("/dashboard")["would_remove_wrong"] == 2
+    assert page["items"][0]["outcome"] == "working_again", "the wrong ones come first"
 
 
 def s_next(s: Any) -> datetime:

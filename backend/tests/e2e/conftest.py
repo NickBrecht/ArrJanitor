@@ -4,6 +4,7 @@ others with ``-m "not e2e"``. They wait as long as the product does, so CI runs 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -14,13 +15,27 @@ import pytest
 
 from .harness import Api, BackendProcess, Clock, Stack
 
+DURATIONS = Path(__file__).with_name("durations.json")  # test function -> seconds per case; see durations.py
+UNKNOWN = 20.0  # a test nobody has measured yet
 
-def shard(count: int, index: int, total: int) -> list[int]:
-    """Positions of the tests that shard ``index`` (1-based) of ``total`` runs: every ``total``-th one, so that the
-    slow variants of one parametrized test end up in different shards. Every position is in exactly one shard."""
+
+def seconds(names: list[str]) -> list[float]:
+    """What each test (node id) takes, as far as it was measured."""
+    known = json.loads(DURATIONS.read_text())
+    return [known.get(n.split("[")[0].split("/")[-1], UNKNOWN) for n in names]
+
+
+def shard(costs: list[float], index: int, total: int) -> list[int]:
+    """Positions of the tests that shard ``index`` (1-based) of ``total`` runs: the longest first, each to the shard
+    with the least to do so far. Every position is in exactly one shard, and every shard computes the same division."""
     if not 1 <= index <= total:
         raise ValueError(f"shard {index}/{total}")
-    return list(range(index - 1, count, total))
+    load, parts = [0.0] * total, [[] for _ in range(total)]
+    for i in sorted(range(len(costs)), key=lambda i: (-costs[i], i)):
+        k = min(range(total), key=lambda k: (load[k], len(parts[k]), k))
+        load[k] += costs[i]
+        parts[k].append(i)
+    return sorted(parts[index - 1])
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -32,7 +47,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     part = os.environ.get("AJ_E2E_SHARD")
     if part:
         index, total = (int(x) for x in part.split("/"))
-        keep = {id(mine[i]) for i in shard(len(mine), index, total)}
+        keep = {id(mine[i]) for i in shard(seconds([x.nodeid for x in mine]), index, total)}
         config.hook.pytest_deselected(items=[x for x in mine if id(x) not in keep])
         items[:] = [x for x in items if id(x) in keep or x not in mine]
 
@@ -97,6 +112,13 @@ def clocked_env(clock: Clock) -> dict[str, str]:
 
 
 @pytest.fixture
+def logbomb_env(tmp_path: Path) -> dict[str, str]:
+    """A server that writes the log lines a test puts into ``tmp_path / "bomb"`` (see logbomb/sitecustomize.py)."""
+    path = os.pathsep.join(x for x in (str(Path(__file__).parent / "logbomb"), os.environ.get("PYTHONPATH", "")) if x)
+    return {"AJ_E2E_LOG_BOMB": str(tmp_path / "bomb"), "PYTHONPATH": path}
+
+
+@pytest.fixture
 def stack(mocks_mod: Any, backend: BackendProcess, api: Api) -> Iterator[Callable[[Any], Stack]]:
     """``stack(world)`` -> Stack: mocks started with the world (rebased to now), services registered via API."""
     with contextlib.ExitStack() as es:
@@ -105,6 +127,7 @@ def stack(mocks_mod: Any, backend: BackendProcess, api: Api) -> Iterator[Callabl
             world = world.rebased(datetime.now(UTC))
             # mock names (instances, clients, Plex servers); every name is a running mock
             kinds = tuple(world.instances) + tuple(world.clients) + tuple(p.name for p in getattr(world, "plex", []))
+            kinds += ("prowlarr",) if getattr(world, "prowlarr", None) else ()
             try:
                 mocks = es.enter_context(mocks_mod.start_mocks(world, names=kinds))
             except (KeyError, ValueError, NotImplementedError) as exc:

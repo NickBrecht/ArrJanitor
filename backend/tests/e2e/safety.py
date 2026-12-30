@@ -222,9 +222,10 @@ def lone(
 
 
 def age(s: Stack, delta: timedelta) -> None:
-    """As if ``delta`` had passed since the last scan: every time the feature stores, streaks and tracker holds."""
+    """As if ``delta`` had passed since the last scan: every time the feature stores, streaks, tracker holds and what
+    was looked up through Prowlarr."""
     with offline_db(s) as con:
-        for table in ("unregistered_watch", "tracker_host_state"):
+        for table in ("unregistered_watch", "tracker_host_state", "listing_search"):
             cols = [r[1] for r in con.execute(f"pragma table_info({table})") if "DATETIME" in r[2].upper()]
             assert cols, table
             for col in cols:

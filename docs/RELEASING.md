@@ -123,7 +123,9 @@ Do these in the GitHub web UI as the repository owner. Each one is needed once, 
    - `docker/dev/release-check.sh vX.Y.Z[-rc.N]`;
    - `docker/dev/ci-lint.sh` (same shellcheck/hadolint versions as CI);
    - the backend and frontend tests.
-3. **Merge** the release commit to `master` (fast-forward) and push. Wait for CI on `master` to pass.
+3. **Merge** the release commit to `master` (fast-forward) and push. Wait for CI on `master` to pass. Do not push the tag before
+   that: GitHub runs at most 20 jobs of an account at once, and two runs side by side wait for each other (rc.6: 24
+   minutes instead of 14).
 4. **Tag that commit** and push the tag:
    ```bash
    git tag -a v2.1.0-rc.1 -m "ArrJanitor 2.1.0-rc.1" <commit on master>

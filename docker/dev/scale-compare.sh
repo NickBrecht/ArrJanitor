@@ -1,7 +1,7 @@
 #!/bin/sh
 # Scan time and number of Deluge calls of two images for the same scale world (about 3,700 torrents, 49k history
 # records), each with fresh mocks and a fresh /config, one after the other.
-#   docker/dev/scale-compare.sh OLD_IMAGE NEW_IMAGE   (e.g. arrjanitor:2.0.0-rc.4 arrjanitor:2.0.0-rc.5)
+#   docker/dev/scale-compare.sh OLD_IMAGE NEW_IMAGE   (e.g. ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.6 arrjanitor:2.1.0-rc.1)
 # NEW runs twice: as it is, and with clean_unregistered on. Fails when a report scan of NEW asks Deluge for torrents more
 # often than OLD (the setting on or off: the tracker text is in the listing), makes more than 4 other calls more (daemon
 # identity), or takes more than AJ_SCALE_FACTOR (1.5) times as long plus 1 s. A run that acts lists again before and after (SPEC 4.6 L4, 7): reported, not compared.

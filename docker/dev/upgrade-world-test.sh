@@ -4,7 +4,7 @@
 # defaults, the documented reset-password while serving right after the migration, an intact database afterwards, the
 # same results (torrents, candidates, statuses, reasons, actions) as the old version, history (runs, audit log) and
 # decisions kept, nothing newly ready, nothing removed; then an approval given on OLD is executed as it was given.
-#   docker/dev/upgrade-world-test.sh OLD_IMAGE NEW_IMAGE   (e.g. arrjanitor:2.0.0-rc.4 arrjanitor:2.0.0-rc.5)
+#   docker/dev/upgrade-world-test.sh OLD_IMAGE NEW_IMAGE   (e.g. ghcr.io/nickbrecht/arrjanitor:2.0.0-rc.6 arrjanitor:2.1.0-rc.1)
 # AJ_VIA=VIA_IMAGE upgrades OLD -> VIA -> NEW. If VIA and NEW have the same database revision, VIA is switched to
 # report mode and NEW must start without a backup, a migration or any recovery.
 #   AJ_VIA=arrjanitor:2.0.0-rc.4 docker/dev/upgrade-world-test.sh arrjanitor:rc1-6a5b552 arrjanitor:2.0.0-rc.5

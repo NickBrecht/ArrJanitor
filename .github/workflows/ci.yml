@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     defaults:
       run:
         working-directory: backend
@@ -84,7 +84,7 @@ jobs:
       - name: pytest (e2e, shard ${{ matrix.shard }} of ${{ strategy.job-total }})
         env:
           AJ_E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: uv run pytest -q -m e2e -rs --durations=5
+        run: uv run pytest -q -m e2e -rs --durations=0 -vv
 
   frontend:
     runs-on: ubuntu-24.04

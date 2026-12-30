@@ -231,8 +231,9 @@ def snap(out, do_scan):
             ],
             "runs": [[r[k] for k in ("id", "status", "trigger", "started_at")] for r in page(c, "/runs")],
             "removals": removals(),
-            "rc5": {k: st[k] for k in st if "unregistered" in k},
+            "rc5": {k: st[k] for k in st if "unregistered" in k and k not in V21},
             "rc6": {k: st[k] for k in st if k.startswith("daily_check")},
+            "v21": {**{k: st[k] for k in V21 if k in st}, **added_in_2_1(c)},
             "in_advance": [x["hash"] for x in page(c, "/candidates") if x.get("advance_approval")],
         },
         open(out, "w"),
@@ -240,6 +241,22 @@ def snap(out, do_scan):
         sort_keys=True,
     )
     print("snap", out, len(t), "torrents", len(cd), "candidates")
+
+
+# 2.1: everything off, nothing set up, no torrent marked
+V21 = {"unregistered_auto": "off", "protect_rare": False, "rare_max_seeders": 3}
+
+
+def added_in_2_1(c):
+    """What must be empty after the upgrade; {} on a version before 2.1."""
+    if c.get("/prowlarr").status_code == 404:
+        return {}
+    cands = page(c, "/candidates")
+    return {
+        "prowlarr": ok(c.get("/prowlarr")),
+        "rule limits": [r["rare_max_seeders"] for r in ok(c.get("/rules")) if r["rare_max_seeders"] is not None],
+        "marked": [x["hash"] for x in cands if x["rare"] or x["listing"] or x["auto_removal"]],
+    }
 
 
 NEW_FIELDS = ("cross", "parents", "group", "vanished", "kind", "unregistered")
@@ -258,6 +275,9 @@ def compare(pa, pb, d=None):
         diff += 1
     if b["rc6"] not in ({}, {"daily_check_enabled": True, "daily_check_time": "04:00"}) or b["in_advance"]:
         print("DIFF daily check", b["rc6"], "approved in advance", b["in_advance"])
+        diff += 1
+    if b["v21"] not in ({}, a["v21"]) and b["v21"] != {**V21, "prowlarr": None, "rule limits": [], "marked": []}:
+        print("DIFF 2.1", b["v21"])
         diff += 1
     returned = json.load(open(os.path.join(d, "expect.json")))["returned"] if d else None
     ready = {h for h, x in b["candidates"].items() if x["status"] in READY}

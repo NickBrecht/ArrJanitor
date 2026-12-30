@@ -1,7 +1,7 @@
 """Two versions of the server make the same decisions and send the clients the same requests (SPEC 6.8 W3).
 
   cd backend && uv run python ../docker/dev/identity_test.py OLD_SRC [NEW_SRC] [--jobs 3] [--only NAME]
-OLD_SRC, NEW_SRC: a ``backend/src`` directory (git archive v2.0.0-rc.5 backend/src | tar -x -C DIR); NEW_SRC defaults to
+OLD_SRC, NEW_SRC: a ``backend/src`` directory (git archive v2.0.0-rc.6 backend/src | tar -x -C DIR); NEW_SRC defaults to
 this checkout. Every scenario world of the mocks runs on both, in automatic mode and in manual mode with every pending
 candidate approved, with all optional clean-ups on and off, three scans each with two days in between. Compared per
 scan: status, kind, action, data handling, reasons and group of every candidate, the headline of every torrent, the
@@ -24,13 +24,20 @@ BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path[:0] = [str(BACKEND), str(BACKEND / "mocks")]
 OPTIONS = {"plain": {}, "all": {"clean_cross_seeds": True, "clean_unregistered": True, "unregistered_min_scans": 2}}
 
+# what 2.1 reads in the same listing in addition (seeders)
+MORE_KEYS = {"total_seeds", "num_complete"}
 FIELDS = ("status", "kind", "decision", "planned_action", "delete_data", "requires_approval", "reclaimable_bytes")
 FIELDS += ("shares_data_with", "possible_linked_copies", "unaccounted_files")
 
 
 def requests_of(s: Any, name: str) -> list[Any]:
     out = [
-        [r.get("method"), r.get("rpc") or r.get("path"), r.get("ids"), sorted(r.get("keys") or r.get("fields") or [])]
+        [
+            r.get("method"),
+            r.get("rpc") or r.get("path"),
+            r.get("ids"),
+            sorted(set(r.get("keys") or r.get("fields") or []) - MORE_KEYS),
+        ]
         for r in s.mocks.requests(name)
     ]
     return out if name in s.world.clients else sorted(out, key=str)  # the arrs are asked in parallel: no fixed order

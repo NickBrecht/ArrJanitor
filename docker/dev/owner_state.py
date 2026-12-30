@@ -86,7 +86,7 @@ def make_world(path):
 
 
 def docker(*a, ok=True, inp=None):
-    r = subprocess.run(["docker", *a], capture_output=True, text=True, input=inp)  # noqa: S603, S607
+    r = subprocess.run(["docker", *a], capture_output=True, text=True, input=inp)
     if ok and r.returncode:
         raise SystemExit(f"docker {' '.join(a)[:200]}: {r.stderr[-800:]}")
     return r
@@ -99,11 +99,11 @@ class Owner:
         self.httpx, self.old, self.new, self.world = httpx, old, new, world
         self.n, self.key, self.bad = f"aj-owner-{os.getpid()}", None, []
         self.clock_dir, self.tmp = clock_dir, tempfile.mkdtemp()
-        os.chmod(self.tmp, 0o755)  # noqa: S103 - read by the container's user
+        os.chmod(self.tmp, 0o755)
         docker("network", "create", self.n)
         docker("volume", "create", self.n)
         mount = ("-v", f"{os.path.abspath(world)}:/w.json:ro")
-        args = ("--scenario", "/w.json", "--host", "0.0.0.0", "--kinds", "radarr,deluge,plex")  # noqa: S104
+        args = ("--scenario", "/w.json", "--host", "0.0.0.0", "--kinds", "radarr,deluge,plex")
         docker(
             "run", "-d", "--name", self.n + "-m", "--network", self.n, *mount, "-p", "127.0.0.1::18112", mocks, *args
         )
@@ -181,7 +181,7 @@ for h in {list(hashes)!r}:
     v = c.execute("select since from unregistered_watch where hash = ?", (h,)).fetchone()[0]
     n = datetime.fromisoformat(v) - timedelta(hours={hours})
     c.execute("update unregistered_watch set since = ?, message_since = ? where hash = ?", (str(n), str(n), h))
-c.commit()"""  # noqa: S608 - hashes of our own world
+c.commit()"""
         docker("run", "--rm", "-u", "99:100", "--entrypoint", "python", "-v", f"{self.n}:/config", self.old, "-c", code)
 
     def check(self, label, cond, info=""):
@@ -238,6 +238,11 @@ c.commit()"""  # noqa: S608 - hashes of our own world
             self.check(f"{self.new}, scan {n + 1}: the same", self.counts() == before, self.counts())
         now = self.get("/settings")
         self.check("settings kept", all(now[k] == v for k, v in settings.items()))
+        new = {"unregistered_auto": "off", "protect_rare": False, "rare_max_seeders": 3}  # 2.1: everything off
+        if "unregistered_auto" in now:
+            self.check("2.1: every new setting off", all(now[k] == v for k, v in new.items()))
+            marks = [x for x in self.candidates().values() if x["rare"] or x["listing"] or x["auto_removal"]]
+            self.check("2.1: no torrent marked, no Prowlarr", marks == [] and self.get("/prowlarr") is None)
         self.check("nothing approved", not any(x.get("advance_approval") for x in self.candidates().values()))
         self.check("nothing removed", self.removals() == sent)
         if self.clock_dir:
