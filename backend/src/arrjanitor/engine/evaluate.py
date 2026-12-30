@@ -35,6 +35,7 @@ from arrjanitor.contracts.models import (
     VanishedTorrent,
     normalize_hash,
     normalize_path,
+    rare_limit,
     tracker_host,
 )
 
@@ -642,6 +643,7 @@ _OVERRIDABLE = frozenset(
         ReasonCode.GRACE_NOT_ELAPSED,
         ReasonCode.UNREGISTERED_NOT_PERSISTENT,
         ReasonCode.UNREGISTERED_TRACKER_HOLD,
+        ReasonCode.UNREGISTERED_STILL_LISTED,
         ReasonCode.GROUP_WAITING,
     }
 )
@@ -677,6 +679,14 @@ def unaccounted_reason(a: TorrentAssessment) -> Reason:
         ReasonCode.UNACCOUNTED_FILES,
         f"{a.unaccounted_files} video file(s) in this torrent match no recorded import; check them before you approve",
     )
+
+
+def _rare_reason(seeders: int | None, limit: int) -> Reason:
+    if seeders is None:
+        text = "The client does not know how many seeders there are; without a number it counts as rare"
+        return Reason(ReasonCode.SEEDERS_UNKNOWN, text)
+    who = "1 seeder" if seeders == 1 else f"{seeders} seeders"
+    return Reason(ReasonCode.RARE_TORRENT, f"{who} including you; rare at {limit} or fewer")
 
 
 def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIndex) -> CandidateDecision:
@@ -751,6 +761,13 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
     ask = a.unaccounted_files > 0 and action in _REMOVALS and not keep
     if ask:
         info.append(unaccounted_reason(a))
+    # 6.9: every removal costs the swarm a seeder, with or without the data
+    limit = rare_limit(rule, policy) if action in _REMOVALS and not keep else None
+    seeders = t.seeders if t.seeders is not None and t.seeders >= 0 else None
+    rare = limit is not None and (seeders is None or seeders <= limit)
+    if rare and limit is not None:
+        info.append(_rare_reason(seeders, limit))
+        ask = True
 
     delete_data = action is RuleAction.REMOVE_WITH_DATA
     # 4e. torrents that left the list recently (6.4c) may still use this data: wait until that is settled
@@ -784,6 +801,8 @@ def _finish(o: _Own, policy: Policy, group: _Group | None, shared: _SharedDataIn
         "shares_data_with_unread": unread,
         "shares_data_with_vanished": _keys_of(held),
         "requires_approval": ask,
+        "seeders": seeders,
+        "rare": rare,
     }
     described = {"unmet": o.unmet, "force_blockers": force_blockers(keep, wait, o.returned)}
     described["hit_and_run"] = not o.seed.passed

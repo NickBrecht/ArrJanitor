@@ -23,6 +23,7 @@ from arrjanitor.contracts.models import (
     TrackerWatch,
     UnregisteredInput,
 )
+from arrjanitor.contracts.prowlarr import ListingCheck
 from arrjanitor.engine import classify_trackers, detect, evaluate, tracker_health, tracker_holds
 
 from ._world import T0, World, h, policy
@@ -48,6 +49,8 @@ class Clock:
     """One tracker, one client, one scan after the other. Times are hours since the setting was turned on."""
 
     def __init__(self, n: int) -> None:
+        self.listings: dict[tuple[int, str], tuple[ListingCheck, ...]] = {}
+        self.auto_show = False
         self.torrents = torrents(n)
         self.watches: dict[tuple[int, str], TrackerWatch] = {}
         self.seen: set[tuple[int, str]] = set()
@@ -60,7 +63,9 @@ class Clock:
         return ScanSnapshot((), (ClientSnapshot(1, ClientKind.DELUGE, "c", now, ts),), unregistered=self.input())
 
     def input(self) -> UnregisteredInput:
-        return UnregisteredInput(MIN_SCANS, MIN_AGE, (), dict(self.watches))
+        return UnregisteredInput(
+            MIN_SCANS, MIN_AGE, (), dict(self.watches), listings=dict(self.listings), auto_show=self.auto_show
+        )
 
     def scan(self, hour: float, says: Callable[[int], TrackerStatus]) -> set[int]:
         """The torrents that are offered for removal after this scan (all others wait or are fine)."""
