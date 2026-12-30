@@ -34,6 +34,9 @@ export const settings: Settings = {
   protect_rare: true,
   rare_max_seeders: 3,
   unregistered_auto: 'show_only',
+  full_scan_daily: true,
+  recheck_enabled: true,
+  recheck_interval_minutes: 180,
   daily_check_enabled: true,
   daily_check_time: '04:00',
   unregistered_min_scans: 3,
@@ -585,12 +588,12 @@ const RUN_GROUPS: Record<number, RunGroups> = {
 
 export const runs: Run[] = Array.from({ length: 30 }, (_, i) => {
   const id = 120 - i
-  const started = (0.4 + i) * H
+  const started = (0.4 + i * 3) * H
   const partialAt = [0, 3, 16].indexOf(i)
   const status: Run['status'] = partialAt >= 0 ? 'partial' : i === 9 ? 'failed' : 'succeeded'
   return {
     id,
-    trigger: i % 7 === 0 ? 'manual' : 'scheduled',
+    trigger: i % 7 === 0 || [3, 5, 16].includes(i) ? 'manual' : i % 8 === 2 ? 'daily_check' : 'recheck',
     mode: 'report',
     dry_run: i === 5,
     status,
@@ -611,7 +614,7 @@ export function pushAudit(a: Omit<Audit, 'id'>) {
   const base = { action: null, bytes_freed: null, client_id: null, client_name: null, details: {}, dry_run: false, hash: null, reasons: [], result: null, rule_id: null, rule_name: null, size_bytes: null, torrent_name: null }
   const list: Omit<Audit, 'id'>[] = []
   for (const r of [...runs].reverse()) {
-    list.push({ ...base, ts: r.started_at, run_id: r.id, actor: r.trigger === 'manual' ? 'user:admin' : 'scheduler', event: 'run_started', message: `${r.trigger === 'manual' ? 'Manual' : 'Scheduled'} run started (${r.mode}${r.dry_run ? ', dry run' : ''})` })
+    list.push({ ...base, ts: r.started_at, run_id: r.id, actor: r.trigger === 'manual' ? 'user:admin' : 'scheduler', event: 'run_started', message: `${r.trigger === 'manual' ? 'Manual' : r.trigger === 'recheck' ? 'Recheck' : 'daily_check'} run started (${r.mode}${r.dry_run ? ', dry run' : ''})` })
     if (r.dry_run) {
       for (const c of candidates.filter((c) => c.status === 'eligible').slice(0, 4))
         list.push({ ...base, ts: r.started_at, run_id: r.id, actor: 'system', event: 'action', dry_run: true, result: 'dry_run', action: c.planned_action, client_id: c.client_id, client_name: c.client_name, hash: c.hash, torrent_name: c.name, rule_id: c.rule_id, rule_name: c.rule_name, size_bytes: c.size_bytes, bytes_freed: 0, reasons: c.reasons, message: 'Dry run: would remove torrent and data' })

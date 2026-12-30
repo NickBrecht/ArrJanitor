@@ -1706,10 +1706,14 @@ export interface components {
              * @default 0
              */
             kept_by_media_server: number;
+            last_full_scan?: components["schemas"]["RunOut"] | null;
+            last_recheck?: components["schemas"]["RunOut"] | null;
             last_run: components["schemas"]["RunOut"] | null;
             /** Log Error */
             log_error?: string | null;
             mode: components["schemas"]["Mode"];
+            /** Next Recheck At */
+            next_recheck_at?: string | null;
             /** Next Run At */
             next_run_at: string | null;
             /** Prowlarr Error */
@@ -2674,7 +2678,7 @@ export interface components {
          * ReasonCode
          * @enum {string}
          */
-        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "unregistered_still_listed" | "listing_absent" | "listing_maybe" | "listing_no_answer" | "rare_torrent" | "seeders_unknown" | "auto_data_not_kept" | "auto_not_confirmed" | "auto_few_others" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
+        ReasonCode: "not_grabbed_by_arr" | "never_imported" | "still_current" | "current_file_unmatched" | "media_file_missing" | "media_removed" | "in_arr_queue" | "instance_unavailable" | "still_in_media_server" | "media_server_unavailable" | "not_complete" | "superseded" | "superseded_cross_seed" | "cross_seed_parent_not_superseded" | "cross_seed_unmatched" | "excluded_label" | "excluded_hash" | "grace_not_elapsed" | "seed_time_not_met" | "ratio_not_met" | "seed_data_unknown" | "cross_seed_skipped" | "cross_seed_data_kept" | "possible_linked_copy" | "unread_client_data_kept" | "file_list_unusable" | "group_waiting" | "no_tracker_host" | "unaccounted_files" | "vanished_sharer" | "unregistered" | "unregistered_not_persistent" | "unregistered_tracker_hold" | "unregistered_tracker_unhealthy" | "unregistered_other_trackers" | "unregistered_not_confirmed" | "unregistered_data_kept" | "unregistered_still_listed" | "listing_absent" | "listing_maybe" | "listing_no_answer" | "rare_torrent" | "seeders_unknown" | "auto_data_not_kept" | "auto_not_confirmed" | "awaits_full_scan" | "auto_few_others" | "eligible" | "cap_reached" | "not_approved" | "report_mode" | "group_incomplete" | "awaits_daily_check" | "file_lists_incomplete";
         /** ReasonOut */
         ReasonOut: {
             code: components["schemas"]["ReasonCode"];
@@ -2991,7 +2995,7 @@ export interface components {
          * RunTrigger
          * @enum {string}
          */
-        RunTrigger: "scheduled" | "manual" | "apply" | "daily_check" | "force";
+        RunTrigger: "scheduled" | "manual" | "apply" | "daily_check" | "force" | "recheck";
         /**
          * SeedRequirement
          * @enum {string}
@@ -3039,6 +3043,11 @@ export interface components {
             file_fetch_max_batches: number;
             /** File Fetch Pause Ms */
             file_fetch_pause_ms: number;
+            /**
+             * Full Scan Daily
+             * @default false
+             */
+            full_scan_daily: boolean;
             /** Max Actions Per Run */
             max_actions_per_run: number;
             mode: components["schemas"]["Mode"];
@@ -3052,6 +3061,16 @@ export interface components {
              * @default 3
              */
             rare_max_seeders: number;
+            /**
+             * Recheck Enabled
+             * @default false
+             */
+            recheck_enabled: boolean;
+            /**
+             * Recheck Interval Minutes
+             * @default 180
+             */
+            recheck_interval_minutes: number;
             /** Scan Interval Minutes */
             scan_interval_minutes: number;
             /** Scheduler Enabled */
@@ -3090,6 +3109,8 @@ export interface components {
             file_fetch_max_batches?: number | null;
             /** File Fetch Pause Ms */
             file_fetch_pause_ms?: number | null;
+            /** Full Scan Daily */
+            full_scan_daily?: boolean | null;
             /** Max Actions Per Run */
             max_actions_per_run?: number | null;
             mode?: components["schemas"]["Mode"] | null;
@@ -3097,6 +3118,10 @@ export interface components {
             protect_rare?: boolean | null;
             /** Rare Max Seeders */
             rare_max_seeders?: number | null;
+            /** Recheck Enabled */
+            recheck_enabled?: boolean | null;
+            /** Recheck Interval Minutes */
+            recheck_interval_minutes?: number | null;
             /** Scan Interval Minutes */
             scan_interval_minutes?: number | null;
             /** Scheduler Enabled */

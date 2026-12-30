@@ -7,11 +7,11 @@ import { FeedbackProvider } from '../components/feedback'
 import { WaitInfo } from '../components/WaitInfo'
 import { AppContext, type AppCtx, type FeedbackCtx } from '../lib/ctx'
 import { RouterProvider } from '../lib/router'
-import { click, render, type } from '../test/render'
+import { click, render } from '../test/render'
 import { runVerb, verbConfirm } from './candidateActions'
 import { ForceSection } from './CandidateDetail'
 import { CandidatesPage } from './Candidates'
-import { DailyCheckPanel, DailyCheckStatus } from './DailyCheck'
+import { DailyCheckStatus } from './DailyCheck'
 import { ForceDialog } from './ForceDialog'
 
 afterEach(() => {
@@ -170,22 +170,6 @@ describe('daily check', () => {
     expect(container.textContent).toContain('Nothing is approved in advance, so it has nothing to do.')
     const off = await wrap(<DailyCheckStatus d={{ ...d, enabled: false }} />)
     expect(off.container.textContent).toContain('The daily check is off')
-  })
-  it('saves switch and time, shows the time zone, and asks before switching off with approvals', async () => {
-    const update = vi.spyOn(api.settings, 'update').mockResolvedValue({} as never)
-    const s = { daily_check_enabled: true, daily_check_time: '04:00', max_actions_per_run: 20 } as Settings
-    const { container } = await wrap(<DailyCheckPanel s={s} onSaved={() => undefined} />, { dashboard: { daily_check: d } as Dashboard })
-    expect(container.textContent).toContain('Time zone of the server: Europe/Berlin')
-    await type(container.querySelector('input[type=time]'), '05:30')
-    await click(button('Save', container))
-    expect(update).toHaveBeenCalledWith({ daily_check_enabled: true, daily_check_time: '05:30' })
-    update.mockClear()
-    await click(container.querySelector('input[type=checkbox]'))
-    await click(button('Save', container))
-    expect(update).not.toHaveBeenCalled()
-    expect(document.querySelector('dialog')!.textContent).toContain('2 approved in advance are not removed while it is off')
-    await click(button('Switch off', document.querySelector('dialog')!))
-    expect(update).toHaveBeenCalledWith({ daily_check_enabled: false, daily_check_time: '05:30' })
   })
 })
 

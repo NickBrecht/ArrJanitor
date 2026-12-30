@@ -11,7 +11,8 @@ import { WRONG_TEXT, wrongTitle } from '../lib/evidence'
 import { endSentence, formatBytes, formatDate, formatRelative, plural } from '../lib/format'
 import { ACTION_LABEL, TRIGGER_LABEL, ALL_STATUSES, MODE_HELP, MODE_LABEL, MODE_TONE, STATUS_LABEL, STATUS_TONE, PARTIAL_RUN_HELP, INDEXING_MULTI_CLIENT_NOTE, staleNote, upTo, failureHint, indexingText, resultTone, runSummary } from '../lib/labels'
 import { Link } from '../lib/router'
-import { DailyCheckStatus } from './DailyCheck'
+import { RUN_KIND } from '../lib/schedules'
+import { SchedulesOverview } from './Schedules'
 import { useApi } from '../lib/useApi'
 
 export function DashboardPage() {
@@ -81,6 +82,7 @@ function DashboardBody({ d }: { d: Dashboard }) {
   const counts = d.candidate_counts
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
   const s = d.sources
+  const settings = useApi(() => api.settings.get(), [])
   const noSources = s.instances_total === 0 || s.clients_total === 0
   return (
     <>
@@ -186,7 +188,7 @@ function DashboardBody({ d }: { d: Dashboard }) {
                   <RunStatusBadge run={d.last_run} />
                   <span title={formatDate(d.last_run.started_at)}>{formatRelative(d.last_run.started_at)}</span>
                   <span className="muted small">
-                    #{d.last_run.id} · {TRIGGER_LABEL[d.last_run.trigger]}
+                    #{d.last_run.id} · {RUN_KIND[d.last_run.trigger]}, {TRIGGER_LABEL[d.last_run.trigger]}
                     {d.last_run.dry_run ? ' · dry run' : ''}
                   </span>
                 </span>
@@ -219,23 +221,8 @@ function DashboardBody({ d }: { d: Dashboard }) {
                 </dd>
               </>
             )}
-            <dt>Next run</dt>
-            <dd>
-              {d.next_run_at ? (
-                <span title={formatDate(d.next_run_at)}>{formatRelative(d.next_run_at)}</span>
-              ) : (
-                <span className="muted">
-                  {noSources ? 'No scheduled scans until an instance and a download client are added' : <>No scheduled scans (<Link to="/settings">Settings</Link>)</>}
-                </span>
-              )}
-            </dd>
           </dl>
-          {d.daily_check && (
-            <>
-              <h3 className="section-title">Daily check</h3>
-              <DailyCheckStatus d={d.daily_check} />
-            </>
-          )}
+          {noSources ? <p className="muted">No scheduled scans until an instance and a download client are added.</p> : <SchedulesOverview d={d} s={settings.data ?? null} />}
           <p className="mt small">
             <Link to="/activity?tab=runs">All runs</Link>
           </p>

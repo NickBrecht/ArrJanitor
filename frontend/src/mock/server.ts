@@ -402,14 +402,17 @@ function dashboard() {
     daily_check: {
       enabled: fx.settings.daily_check_enabled, time: fx.settings.daily_check_time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, next_at: fx.settings.daily_check_enabled ? dailyAt(Date.now()) : null,
       approved_waiting: fx.candidates.filter((c) => c.advance_approval && c.status === 'waiting').length, approved_ready: fx.candidates.filter((c) => c.advance_approval && c.status === 'approved').length,
-      last_at: new Date(Date.parse(dailyAt(Date.now())) - 24 * HOUR).toISOString(), last_run_id: 117, last_result: '2 torrents removed, 1 approval withdrawn.', ...dueNow(),
+      last_at: new Date(Date.parse(dailyAt(Date.now())) - 24 * HOUR).toISOString(), last_run_id: 118, last_result: '2 torrents removed, 1 approval withdrawn.', ...dueNow(),
     },
     unregistered_pending: fx.candidates.filter((c) => c.kind === 'unregistered' && c.status === 'pending_approval').length,
     tracker_holds: fx.settings.clean_unregistered ? fx.trackerHolds() : [],
     unregistered_counts: fx.candidates.filter((c) => c.kind === 'unregistered').reduce<Record<string, number>>((n, c) => ({ ...n, [c.status]: (n[c.status] ?? 0) + 1 }), {}),
     client_list_holds: fx.clients.filter((c) => c.list_hold).map((c) => ({ client_id: c.id, client_name: c.name, hold: c.list_hold! })),
     last_run: last,
-    next_run_at: fx.settings.scheduler_enabled && !NO_SCHEDULER ? nextRunAt : null,
+    next_run_at: fx.settings.scheduler_enabled && !NO_SCHEDULER ? (fx.settings.full_scan_daily ? dailyAt(Date.now()) : nextRunAt) : null,
+    next_recheck_at: fx.settings.recheck_enabled && !NO_SCHEDULER ? new Date(Date.parse(fx.runs[0]?.started_at ?? nowIso()) + fx.settings.recheck_interval_minutes * 60_000).toISOString() : null,
+    last_recheck: fx.runs.find((r) => r.trigger === 'recheck') ?? null,
+    last_full_scan: fx.runs.find((r) => ['manual', 'scheduled', 'daily_check'].includes(r.trigger) && r.status !== 'running') ?? null,
     file_indexing: fx.clients.filter((c) => c.enabled && c.file_lists_indexed < c.file_lists_total).map((c) => ({ client_id: c.id, client_name: c.name, indexed: c.file_lists_indexed, total: c.file_lists_total })),
     running_run_id: runningRun?.id ?? null,
     recent_actions: fx.audit.filter((a) => a.event === 'action').slice(0, 10),
@@ -558,6 +561,7 @@ const routes: Route[] = [
     method: 'PATCH', re: /^\/settings$/, fn: (_m, _q, b) => {
       const n = (k: string, lo: number, hi: number) => { if (b[k] !== undefined && b[k] !== null && (Number(b[k]) < lo || Number(b[k]) > hi)) throw invalid(k, `Input should be between ${lo} and ${hi}`) }
       n('scan_interval_minutes', 5, 10080)
+      n('recheck_interval_minutes', 30, 1440)
       n('max_actions_per_run', 0, 1000)
       n('session_ttl_hours', 1, 8760)
       n('file_fetch_batch_size', 1, 100)

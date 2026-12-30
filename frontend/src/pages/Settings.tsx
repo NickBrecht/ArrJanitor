@@ -2,15 +2,15 @@ import { useState } from 'react'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { Mode, Settings } from '../api/types'
-import { CheckField, NumberField, TextField } from '../components/fields'
+import { NumberField, TextField } from '../components/fields'
 import { copyText } from '../lib/copy'
 import { FILE_FETCH, type FileFetchKey, type FileFetchValues, torrentsPerScan, validateFileFetch } from '../lib/fileFetch'
 import { useFeedback, useSearchParam } from '../lib/ctx'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
-import { DailyCheckPanel } from './DailyCheck'
 import { LoggingSettings } from './Logging'
 import { ProwlarrSettings } from './Prowlarr'
+import { FullScanPanel, RecheckPanel } from './Schedules'
 import { Badge, Callout, PageHead, Panel, QueryView, Spinner } from '../components/ui'
 import { useApp } from '../lib/ctx'
 import { formatDate } from '../lib/format'
@@ -39,8 +39,8 @@ export function SettingsPage() {
           <>
             <ModePanel s={s} onSaved={q.reload} />
             <div className="grid-2">
-              <SchedulePanel s={s} onSaved={q.reload} />
-              <DailyCheckPanel s={s} onSaved={q.reload} />
+              <RecheckPanel s={s} onSaved={q.reload} />
+              <FullScanPanel s={s} onSaved={q.reload} />
             </div>
             <div className="grid-2">
               <ApiKeyPanel s={s} />
@@ -150,45 +150,6 @@ function ModePanel({ s, onSaved }: { s: Settings; onSaved: () => void }) {
             {busy && <Spinner small />} Save mode
           </button>
           {mode !== s.mode && <span className="small muted">Unsaved change</span>}
-        </div>
-      </form>
-    </Panel>
-  )
-}
-
-function SchedulePanel({ s, onSaved }: { s: Settings; onSaved: () => void }) {
-  const { toast } = useFeedback()
-  const { refreshDashboard } = useApp()
-  const [enabled, setEnabled] = useState(s.scheduler_enabled)
-  const [interval, setIntervalV] = useState<number | null>(s.scan_interval_minutes)
-  const [err, setErr] = useState<string | undefined>()
-  const [busy, setBusy] = useState(false)
-  const dirty = enabled !== s.scheduler_enabled || interval !== s.scan_interval_minutes
-  const save = async () => {
-    if (interval === null || !Number.isInteger(interval) || interval < 5 || interval > 10080) return setErr('A whole number of minutes from 5 to 10080 (7 days).')
-    setErr(undefined)
-    setBusy(true)
-    try {
-      await api.settings.update({ scheduler_enabled: enabled, scan_interval_minutes: interval })
-      toast('Schedule saved')
-      onSaved()
-      refreshDashboard()
-    } catch (e) {
-      const ae = e as ApiError
-      setErr(ae.fieldErrors().scan_interval_minutes ?? ae.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Panel title="Schedule">
-      <form className="form" onSubmit={(e) => { e.preventDefault(); void save() }} noValidate>
-        <CheckField label="Scan on a schedule" help="When off, scans run only from “Scan now”." checked={enabled} onChange={setEnabled} />
-        <NumberField label="Scan every (minutes)" value={interval} onValue={setIntervalV} error={err} min={5} max={10080} step={5} disabled={!enabled} help="Measured from the start of the previous run." />
-        <div>
-          <button type="submit" className="btn primary" disabled={!dirty || busy}>
-            {busy && <Spinner small />} Save
-          </button>
         </div>
       </form>
     </Panel>

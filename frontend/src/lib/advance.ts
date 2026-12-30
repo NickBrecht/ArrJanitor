@@ -41,6 +41,7 @@ export const unmetText = (u: { code: string; message: string }) => (u.code === '
 export function readyText(c: Pick<Candidate, 'approval' | 'eligible_at' | 'unmet' | 'reasons'>, now: number): string {
   // The date would only be the day on which the last answer of the site runs out.
   if (c.unmet.some((u) => u.code === 'unregistered_still_listed')) return 'No date: until the tracker and its site agree'
+  if (c.reasons.some((r) => r.code === 'awaits_full_scan')) return 'Ready at the next full scan'
   const at = c.approval ? c.approval.ready_at : c.eligible_at
   if (at) return new Date(at).getTime() <= now ? 'Ready at the next scan' : `Ready about ${formatDayTime(at)}`
   if (c.reasons.some((r) => r.code === 'no_tracker_host')) return 'Never removed automatically'
