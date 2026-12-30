@@ -131,7 +131,7 @@ class TrackerHold:
     unregistered: int  # torrents of this host that are unregistered now
     total: int  # torrents of this host in all clients read
     since: datetime  # newest streak start among the held torrents
-    until: datetime | None  # end of a burst hold; None for the others (they last as long as their cause)
+    until: datetime | None  # when the last held torrent is let go by time (hold_days); None = not by time
     keys: tuple[TorrentKey, ...]  # held torrents (released ones are not listed), sorted
 
 

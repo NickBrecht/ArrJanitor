@@ -177,6 +177,10 @@ class SettingsOut(Model):
     clean_unregistered: bool = False
     unregistered_min_scans: int = 3  # consecutive successful scans that must all see it
     unregistered_min_hours: int = 48  # and the time since the first of them
+    # SPEC 5.7 U5: torrents held because of a suspected outage are let go after so many days of the same answer. Off
+    # (default): they stay held until the tracker is fine again or the owner releases them, never by time alone
+    outage_hold_expires: bool = False
+    outage_hold_days: int = 14
     unregistered_auto: UnregisteredAuto = UnregisteredAuto.OFF  # SPEC 5.10; needs clean_unregistered and Prowlarr
     # SPEC 6.9: torrents with ``rare_max_seeders`` seeders or fewer, OURSELVES INCLUDED, or with an unknown number, need
     # an approval in automatic mode, too. A rule can have its own limit, also while this is off
@@ -206,6 +210,8 @@ class SettingsPatch(Model):
     clean_unregistered: bool | None = None
     unregistered_min_scans: Annotated[int, Field(ge=2, le=100)] | None = None
     unregistered_min_hours: Annotated[int, Field(ge=1, le=720)] | None = None
+    outage_hold_expires: bool | None = None
+    outage_hold_days: Annotated[int, Field(ge=2, le=365)] | None = None
     unregistered_auto: UnregisteredAuto | None = None
     protect_rare: bool | None = None
     rare_max_seeders: Annotated[int, Field(ge=1, le=1000)] | None = None
@@ -231,6 +237,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "clean_unregistered": False,  # SPEC 5.7 torrents the tracker removed, opt-in
     "unregistered_min_scans": 3,
     "unregistered_min_hours": 48,
+    "outage_hold_expires": False,  # SPEC 5.7 U5
+    "outage_hold_days": 14,
     "unregistered_auto": UnregisteredAuto.OFF.value,  # SPEC 5.10
     "protect_rare": False,  # SPEC 6.9
     "rare_max_seeders": 3,
@@ -768,7 +776,7 @@ class TrackerHoldOut(Model):
     total: int
     held: int  # torrents held back now (without the ones the owner released)
     since: datetime
-    until: datetime | None  # when the hold ends by itself, if that is known (burst, most share holds); else null
+    until: datetime | None  # when the last one is let go by time (outage_hold_expires); null: not by time alone
     can_release: bool = True  # false for "unhealthy" (it ends when the tracker works again) and once released
     released: bool = False  # the owner released it; the numbers stay as they were until the next scan
 
@@ -1364,7 +1372,7 @@ class TrackerHealthOut(Model):
     hold: str | None  # "unhealthy" | "share" | "burst"; null when nothing is held back
     held: int  # unregistered torrents held back now
     since: datetime | None  # when this hold started
-    until: datetime | None  # when the hold ends by itself, if that is known (burst, most share holds)
+    until: datetime | None  # when the last one is let go by time (outage_hold_expires); null: not by time alone
     can_release: bool  # false for "unhealthy" and once released
     released: bool = False  # the owner released this hold; the numbers stay as they were until the next scan
 

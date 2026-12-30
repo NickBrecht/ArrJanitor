@@ -613,6 +613,7 @@ class TrackerWatch:
     baseline: bool = False  # not news (U4): never read before, or unregistered before a blank; no part of a burst
     guard_released: bool = False  # the owner released it from the U5 hold (not from an "unhealthy" one)
     paused: bool = False  # U5b: its tracker has problems; the streak does not count and starts again afterwards
+    held: bool = False  # in a share or burst hold after the last scan: a hold goes on although its start is long ago
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,6 +629,9 @@ class UnregisteredInput:
     # SPEC 5.9: finished Prowlarr checks per torrent, oldest first; only those of the current streak. Empty without
     # Prowlarr, which changes nothing
     listings: Mapping[tuple[int, str], tuple[ListingCheck, ...]] = field(default_factory=dict)
+    # SPEC 5.7 U5: share and burst holds end for a torrent this many days after its streak began (setting
+    # outage_hold_expires). None = never by time alone
+    hold_days: int | None = None
     # SPEC 5.10: fill ``CandidateDecision.auto_removal``
     auto_show: bool = False
 

@@ -5586,6 +5586,16 @@
           "mode": {
             "$ref": "#/components/schemas/Mode"
           },
+          "outage_hold_days": {
+            "default": 14,
+            "title": "Outage Hold Days",
+            "type": "integer"
+          },
+          "outage_hold_expires": {
+            "default": false,
+            "title": "Outage Hold Expires",
+            "type": "boolean"
+          },
           "protect_rare": {
             "default": false,
             "title": "Protect Rare",
@@ -5791,6 +5801,30 @@
                 "type": "null"
               }
             ]
+          },
+          "outage_hold_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outage Hold Days"
+          },
+          "outage_hold_expires": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outage Hold Expires"
           },
           "protect_rare": {
             "anyOf": [
