@@ -36,7 +36,7 @@ from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields
+from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields, swarm_seeders
 
 log = logging.getLogger("arrjanitor.integrations.deluge")
 
@@ -62,6 +62,7 @@ LIST_KEYS = [
     "label",
     "trackers",
     "tracker_status",
+    "total_seeds",
 ]
 FILE_CHUNK = 100  # hashes per core.get_torrents_status({"id": [...]}, ["files"]) in fetch_files
 
@@ -353,6 +354,7 @@ class DelugeAdapter(AdapterBase):
             file_sizes=None,
             tracker_status=report.status,
             tracker_count=report.count,
+            seeders=swarm_seeders(st.get("total_seeds"), seeding=state_raw == "seeding"),
         )
 
     def _require(self, h: str) -> None:

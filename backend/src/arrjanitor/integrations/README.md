@@ -74,6 +74,32 @@ documentation and not yet seen in a real response.
 - Every scan reads every movie/show library (about 22 requests for 21k items). Skipping unchanged libraries via
   `contentChangedAt` is not done until it is proven to change on in-place replacements and deletions.
 
+### Prowlarr (optional)
+- API v1 (port 9696), key in the `X-Api-Key` header, read-only: indexers, their state, text searches, and its own
+  history. ArrJanitor never contacts a tracker's site itself and never downloads a .torrent.
+- Prowlarr reports a failed search as an empty one. An answer counts only if Prowlarr's history has a successful record
+  of that very search and the indexer is not switched off afterwards.
+- Results are never complete for sure on an indexer set to *freeleech only*; such an answer can only find a torrent.
+- Searches on one indexer are at least 5 s apart and are not repeated on errors. They count towards the tracker's and
+  Prowlarr's own query limits.
+- Prowlarr's indexer status describes its access to the site, not the tracker's announce server.
+
+### Seeders
+- The number the tracker told the client, normally including yourself: Deluge `total_seeds`, qBittorrent `num_complete`,
+  Transmission `trackerStats[].seederCount`; the highest one with several trackers. No extra request.
+- It is as old as the last successful announce and stays when announces fail.
+- Unknown: a negative number, or 0 while you are seeding yourself. qBittorrent hides "unknown": it shows the seeders among
+  the peers it knows instead.
+
+### Log servers (optional)
+- GELF or syslog (RFC 5424), over UDP or TCP, TLS for TCP. Example Graylog: a *GELF UDP* input (port 12201).
+- UDP: a lost packet goes unnoticed. TCP: events wait (10,000 at most, then the oldest go).
+- One event is at most 32 KB with GELF (cut texts end with `[cut]`), 2 KB with syslog over UDP and 8 KB over TCP; there the
+  longest fields are left out first.
+- Syslog over TCP sends the length first (octet counting, RFC 6587): in syslog-ng use the `syslog()` driver, not
+  `network()`.
+- All own fields start with `aj_`. The host shown is the container's host name.
+
 ## Common to all
 - Only `http://` / `https://` URLs; redirects are never followed (a redirect is reported, so credentials are not sent
   to another host); proxy environment variables are ignored.

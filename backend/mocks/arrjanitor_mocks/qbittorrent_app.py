@@ -83,7 +83,7 @@ def info_json(t: Torrent, v5: bool) -> dict[str, Any]:
         "max_ratio": -1,
         "max_seeding_time": -1,
         "name": t.name,
-        "num_complete": 10,
+        "num_complete": t.seeders if t.seeders >= 0 else t.known_seeders,
         "num_incomplete": 0,
         "num_leechs": 0,
         "num_seeds": 0,

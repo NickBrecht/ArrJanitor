@@ -274,6 +274,7 @@ def test_safety_scenarios_through_the_adapters(name: str) -> None:
         "safety_row_missing_once": [6, 7, 7],
         "safety_cross_seed_added_late": [6, 7, 7],
         "safety_removal_ignored": [6, 6, 6],
+        "prowlarr_second_opinion": [21, 21, 21],
         "unregistered_wordings": [18, 18, 18],
         "unregistered_whole_tracker": [19, 19, 19],
     }

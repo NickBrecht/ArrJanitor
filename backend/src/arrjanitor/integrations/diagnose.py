@@ -13,11 +13,20 @@ from arrjanitor.contracts.errors import IntegrationError
 
 from .http import reason_of
 
-PORTS = {"Sonarr": 8989, "Radarr": 7878, "Deluge": 8112, "qBittorrent": 8080, "Transmission": 9091, "Plex": 32400}
+PORTS = {
+    "Sonarr": 8989,
+    "Radarr": 7878,
+    "Deluge": 8112,
+    "qBittorrent": 8080,
+    "Transmission": 9091,
+    "Plex": 32400,
+    "Prowlarr": 9696,
+}
 
 CREDENTIALS = {
     "Sonarr": "API key rejected: copy it from Sonarr > Settings > General > Security > API Key",
     "Radarr": "API key rejected: copy it from Radarr > Settings > General > Security > API Key",
+    "Prowlarr": "API key rejected: copy it from Prowlarr > Settings > General > Security > API Key",
     "Deluge": "password rejected: use the Deluge Web UI password (Preferences > Interface)",
     "qBittorrent": "username or password rejected (qBittorrent > Tools > Options > Web UI > Authentication)",
     "Transmission": "username or password rejected (rpc-username / rpc-password in Transmission's settings.json)",
@@ -31,6 +40,8 @@ WRONG_PLACE = {
     "Radarr": "no Radarr API at this URL. Check the port (usually 7878) and, if Radarr has a URL base "
     "(Settings > General > URL Base, e.g. /radarr), include it "
     "(http://host:7878/radarr); leave it out if Radarr has none",
+    "Prowlarr": "no Prowlarr API at this URL. Check the port (usually 9696) and, if Prowlarr has a URL base "
+    "(Settings > General > URL Base, e.g. /prowlarr), include it",
     "Deluge": "no Deluge Web UI at this URL. Use the Web UI address (usually port 8112, plus its URL base behind a "
     "proxy); the daemon port 58846 does not work",
     "qBittorrent": "no qBittorrent Web API at this URL. Use the Web UI address (usually port 8080, plus its path "

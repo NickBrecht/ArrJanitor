@@ -377,6 +377,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -407,6 +409,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -437,6 +441,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -467,6 +473,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     }
    ],
@@ -579,6 +587,7 @@
    ]
   }
  ],
+ "prowlarr": null,
  "roles": {},
  "notes": ""
 }

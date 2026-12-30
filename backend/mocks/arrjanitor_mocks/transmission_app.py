@@ -40,6 +40,7 @@ def _tracker_stats(t: Torrent, i: int, url: str) -> dict[str, Any]:
         "lastAnnounceResult": text if kind == "error" else ("Success" if announced else ""),
         "lastAnnounceSucceeded": announced and kind != "error",
         "lastAnnounceTimedOut": False,
+        "seederCount": t.seeders,
         "tier": i,
     }
 

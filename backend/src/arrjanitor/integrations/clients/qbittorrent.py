@@ -33,7 +33,7 @@ from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import tag
-from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields
+from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields, swarm_seeders
 
 log = logging.getLogger("arrjanitor.integrations.qbittorrent")
 
@@ -308,6 +308,8 @@ class QBittorrentAdapter(AdapterBase):
             files=None,
             file_sizes=None,
             tracker_status=report.status if report is not None else None,
+            # When the tracker does not say, qBittorrent puts the seeders among its known peers here instead (often 0)
+            seeders=swarm_seeders(t.get("num_complete"), seeding=STATES.get(state_raw) is TorrentState.SEEDING),
             tracker_count=report.count if report is not None else to_int(t.get("trackers_count")),
         )
 

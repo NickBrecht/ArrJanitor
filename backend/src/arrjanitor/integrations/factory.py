@@ -19,7 +19,9 @@ from arrjanitor.contracts.models import (
 
 from .arr import RadarrClient, SonarrClient
 from .clients import DelugeAdapter, QBittorrentAdapter, TransmissionAdapter
+from .logs import RemoteLogSink
 from .media import PlexClient
+from .prowlarr import ProwlarrClient as HttpProwlarrClient
 
 if TYPE_CHECKING:
     from arrjanitor.contracts.events import LogSink, LogTargetConfig
@@ -60,8 +62,8 @@ def make_media_server_client(config: MediaServerConfig) -> MediaServerClient:
 
 
 def make_prowlarr_client(config: ProwlarrConfig) -> ProwlarrClient:
-    raise NotImplementedError("SPEC 5.9")
+    return HttpProwlarrClient(config)
 
 
 def make_log_sink(config: LogTargetConfig) -> LogSink:
-    raise NotImplementedError("SPEC 11.1")
+    return RemoteLogSink(config)

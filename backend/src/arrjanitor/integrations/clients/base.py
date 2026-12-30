@@ -61,6 +61,15 @@ def known_size(*values: Any) -> int:
     return 0
 
 
+def swarm_seeders(value: Any, *, seeding: bool) -> int | None:
+    """Seeders of the whole swarm as the tracker counts them, ourselves included. None = unknown: a negative number
+    (never announced, or the tracker does not say), or 0 while we are seeding ourselves."""
+    n = to_int(value)
+    if n is None or n < 0 or (n == 0 and seeding):
+        return None
+    return n
+
+
 def bad_row(service: str, row: int, what: str) -> ProtocolError:
     return ProtocolError(f"{service}: entry {row} of the torrent list {what}: torrent list unusable", service=service)
 

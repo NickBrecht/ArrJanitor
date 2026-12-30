@@ -201,6 +201,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -231,6 +233,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -261,6 +265,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -291,6 +297,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -321,6 +329,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -351,6 +361,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -381,6 +393,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     }
    ],
@@ -422,6 +436,7 @@
   }
  },
  "plex": [],
+ "prowlarr": null,
  "roles": {
   "original": "085dbcece02cce25d17f460641b3641f4b558457",
   "upgrade": "d0bd5bfd689d40dd7a35371f0a70aa96050346b4",

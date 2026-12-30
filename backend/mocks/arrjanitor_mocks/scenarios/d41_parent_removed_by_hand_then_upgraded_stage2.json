@@ -201,6 +201,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     },
     {
@@ -231,6 +233,8 @@
      "tracker_status": "Announce OK",
      "tracker_status_index": 0,
      "has_metadata": true,
+     "seeders": 12,
+     "known_seeders": 0,
      "files_skipped": false
     }
    ],
@@ -269,6 +273,7 @@
   }
  },
  "plex": [],
+ "prowlarr": null,
  "roles": {
   "original": "646d6f9b9743cf0bee8cc152616a38bc5fbc9722",
   "cross_seed": "59315e5e0f3384eb36abb6b6b815f31721e05802",

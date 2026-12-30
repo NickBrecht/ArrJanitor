@@ -18,6 +18,7 @@ from .arr_app import create_arr_app
 from .deluge_app import create_deluge_app
 from .hub import Fault, MockHub
 from .plex_app import create_plex_app
+from .prowlarr_app import create_prowlarr_app
 from .qbittorrent_app import create_qbittorrent_app
 from .transmission_app import create_transmission_app
 from .world import MockWorld
@@ -30,12 +31,15 @@ DEFAULT_PORTS = {
     "qbittorrent": 18080,
     "transmission": 19091,
     "plex": 32401,
+    "prowlarr": 19696,
 }
-ALL_KINDS = ("sonarr", "radarr", "deluge", "qbittorrent", "transmission", "plex")
+ALL_KINDS = ("sonarr", "radarr", "deluge", "qbittorrent", "transmission", "plex", "prowlarr")
 
 
 def create_app(hub: MockHub, name: str, *, url_base: str = "") -> FastAPI:
     w = hub.world
+    if name == "prowlarr":
+        return create_prowlarr_app(hub, name, url_base=("/" + url_base.strip("/")) if url_base.strip("/") else "")
     plex_names = {p.name for p in w.plex}
     kind = "plex" if name in plex_names else w.instances[name].kind if name in w.instances else w.clients[name].kind
     url_base = ("/" + url_base.strip("/")) if url_base.strip("/") else ""
@@ -114,6 +118,8 @@ class RunningMocks:
         w = self.hub.world
         if name in w.instances:
             return {"api_key": w.instances[name].api_key}
+        if name == "prowlarr" and w.prowlarr is not None:
+            return {"api_key": w.prowlarr.api_key}
         for p in w.plex:
             if p.name == name:
                 return {"token": p.token}
@@ -215,6 +221,8 @@ def _start(
             if k in ("sonarr", "radarr"):
                 if not any(s.kind == k for s in world.instances.values()):
                     world.add_instance(k, k)  # type: ignore[arg-type]
+            elif k == "prowlarr":
+                world.add_prowlarr()
             elif k == "plex":
                 if not world.plex:
                     world.add_plex()
@@ -223,6 +231,7 @@ def _start(
         names = [n for n, s in world.instances.items() if s.kind in wanted_kinds]
         names += [n for n, c in world.clients.items() if c.kind in wanted_kinds]
         names += [p.name for p in world.plex if "plex" in wanted_kinds]
+        names += ["prowlarr"] if "prowlarr" in wanted_kinds else []
         hub.initial = world.model_dump_json()
     servers: dict[str, _Server] = {}
     try:

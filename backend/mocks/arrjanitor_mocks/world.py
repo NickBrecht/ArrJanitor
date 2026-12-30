@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -63,6 +64,7 @@ CREDENTIALS: dict[str, dict[str, str]] = {
     "qbittorrent": {"username": "admin", "password": "mock-qbit"},
     "transmission": {"username": "mock", "password": "mock-transmission"},
     "plex": {"token": "mock-plex-token"},
+    "prowlarr": {"api_key": "mock-prowlarr-key"},
 }
 VERSIONS = {
     "sonarr": "4.0.20.2911",
@@ -71,6 +73,7 @@ VERSIONS = {
     "qbittorrent": "v5.0.2",
     "transmission": "4.0.6 (38c164933e)",
     "plex": "1.43.5.11079-b3b13e506",
+    "prowlarr": "3.2.0.5840",
 }
 
 
@@ -206,6 +209,10 @@ class Torrent(BaseModel):
     # False: a magnet still fetching its metadata. ``name`` is its display name (or the hash) and ``files`` what it will
     # turn out to hold; clients report size 0 and no files until then
     has_metadata: bool = True
+    # Seeders of the swarm as the tracker counts them, ourselves included; -1 = the tracker does not say. qBittorrent
+    # then reports the seeders among its known peers instead: ``known_seeders``
+    seeders: int = 12
+    known_seeders: int = 0
     files_skipped: bool = False  # every file deselected: complete, wanted size 0
 
     @property
@@ -343,6 +350,65 @@ class PlexServer(BaseModel):
         return max((i.rating_key for s in self.sections for i in s.items), default=50000) + 1
 
 
+# ---------------------------------------------------------------------------------------- prowlarr
+IndexerFailure = Literal["http_error", "unreadable", "silent"]
+
+
+class ProwlarrRelease(BaseModel):
+    title: str
+    size: int
+    info_hash: str
+    seeders: int = 5
+    freeleech: bool = False
+    unsearchable: bool = False  # alive, but the site's search does not return it (seen for about 1 in 24)
+
+
+class ProwlarrIndexer(BaseModel):
+    id: int
+    name: str
+    base_url: str
+    enabled: bool = True
+    privacy: Literal["private", "semiPrivate", "public"] = "private"
+    gives_hashes: bool = True
+    only_freeleech: bool = False
+    whole_words: bool = False  # "S01" finds only the season pack; False: also "S01E05" (sites differ)
+    page_size: int | None = None  # the site silently cuts longer lists here; Prowlarr's ``limit`` never cuts
+    query_limit: int | None = None
+    queries: int = 0  # done so far
+    blocked: bool = False  # after failures: Prowlarr does not ask it
+    # What Prowlarr makes of a failure; the search answers 200 and [] every time. http_error: history record with
+    # successful false; unreadable: successful true and 0 results, then blocked; silent (login refused, timeout): no
+    # record, then blocked
+    failure: IndexerFailure | None = None
+    releases: list[ProwlarrRelease] = Field(default_factory=list)
+
+
+class ProwlarrRecord(BaseModel):
+    id: int
+    indexer_id: int
+    date: datetime
+    query: str
+    results: int
+    successful: bool
+
+
+class ProwlarrServer(BaseModel):
+    name: str = "prowlarr"
+    api_key: str = CREDENTIALS["prowlarr"]["api_key"]
+    version: str = VERSIONS["prowlarr"]
+    indexers: list[ProwlarrIndexer] = Field(default_factory=list)
+    history: list[ProwlarrRecord] = Field(default_factory=list)
+
+    def indexer(self, name: str) -> ProwlarrIndexer:
+        return next(i for i in self.indexers if i.name == name)
+
+    def add_indexer(self, name: str, **kw: Any) -> ProwlarrIndexer:
+        i = max((x.id for x in self.indexers), default=0) + 1
+        x = ProwlarrIndexer(id=i, name=name, base_url=kw.pop("base_url", f"https://{name.lower()}.example/"), **kw)
+        self.indexers.append(x)
+        return x
+
+
 # ------------------------------------------------------------------------------------------- world
 class MockWorld(BaseModel):
     anchor: datetime = DEFAULT_ANCHOR  # scenario "now"; rebase() shifts every date relative to it
@@ -350,6 +416,7 @@ class MockWorld(BaseModel):
     instances: dict[str, ArrState] = Field(default_factory=dict)
     clients: dict[str, ClientState] = Field(default_factory=dict)
     plex: list[PlexServer] = Field(default_factory=list)
+    prowlarr: ProwlarrServer | None = None
     # scenario metadata (ignored by the mocks): role -> lowercase hash (e.g. "original", "cross_seed_b") and a
     # short description of the expected outcome and any settings the case needs
     roles: dict[str, str] = Field(default_factory=dict)
@@ -1085,6 +1152,19 @@ class MockWorld(BaseModel):
         )
         self.plex.append(srv)
         return srv
+
+    def add_prowlarr(self) -> ProwlarrServer:
+        if self.prowlarr is None:
+            self.prowlarr = ProwlarrServer()
+        return self.prowlarr
+
+    def list_on_indexer(self, indexer: str, client: str, h: str, **kw: Any) -> ProwlarrRelease:
+        """The site behind ``indexer`` lists torrent ``h`` (by default under the torrent's own name)."""
+        t = self.torrent(client, h)
+        name = re.sub(r"\.mkv$", "", t.name)
+        r = ProwlarrRelease(**{"title": name, "size": t.size, "info_hash": h, **kw})
+        self.add_prowlarr().indexer(indexer).releases.append(r)
+        return r
 
     def _plex(self, server: str) -> PlexServer:
         for p in self.plex:

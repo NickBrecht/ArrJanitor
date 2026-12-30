@@ -31,7 +31,7 @@ from arrjanitor.contracts.tracker_messages import sanitize_tracker_message
 
 from ..common import epoch_to_dt, sanitize_tracker, seconds, to_float, to_int, unique
 from ..http import BaseUrl, tag
-from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields
+from .base import HASH_RE, AdapterBase, bad_row, file_list, known_size, list_hash, require_fields, swarm_seeders
 
 log = logging.getLogger("arrjanitor.integrations.transmission")
 
@@ -66,6 +66,7 @@ STATUS = {
     6: TorrentState.SEEDING,
 }
 LOCAL_ERROR = 3
+SEEDING = 6
 ANNOUNCING = 3  # announceState: an announce is running right now
 
 
@@ -226,6 +227,7 @@ class TransmissionAdapter(AdapterBase):
             file_sizes=None,
             tracker_status=report.status,
             tracker_count=report.count,
+            seeders=_seeders(t, seeding=status == SEEDING),
         )
 
     def _get_one(self, h: str, fields: list[str]) -> dict[str, Any]:
@@ -260,6 +262,17 @@ class TransmissionAdapter(AdapterBase):
         if tag in labels:
             return
         self._rpc_call("torrent-set", {"ids": [h], "labels": [*labels, tag]}, idempotent=False)
+
+
+def _seeders(t: dict[str, Any], *, seeding: bool) -> int | None:
+    """The highest count of any tracker (as libtorrent does it in the other clients): their swarms overlap."""
+    stats = t.get("trackerStats")
+    counts = [
+        n
+        for s in (stats if isinstance(stats, list) else [])
+        if isinstance(s, dict) and (n := swarm_seeders(s.get("seederCount"), seeding=seeding)) is not None
+    ]
+    return max(counts, default=None)
 
 
 def _tracker_report(t: dict[str, Any]) -> TrackerReport:

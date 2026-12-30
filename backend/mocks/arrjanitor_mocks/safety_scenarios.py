@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from .cross_seed_scenarios import TRACKER_B, TRACKER_C, _announce, _single_movie
-from .world import DaemonHost, LateTorrent, MockWorld
+from .world import DaemonHost, LateTorrent, MockWorld, ProwlarrRelease
 
 DAY = timedelta(days=1)
 GB = 1_000_000_000
@@ -222,6 +222,51 @@ def tracker_all_unregistered() -> MockWorld:
     return w
 
 
+def prowlarr_second_opinion() -> MockWorld:
+    w = _base()
+    now = w.anchor
+    p = w.add_prowlarr()
+    a = p.add_indexer("SiteA", base_url="https://www.site-a.example/")  # another name than its announce host
+    b = p.add_indexer("SiteB", base_url="https://site-b.example/", gives_hashes=False)
+    c = p.add_indexer("SiteC", base_url="https://site-c.example/", page_size=25)
+    hosts = {a.name: TRACKER_B, b.name: "announce.site-b.example", c.name: "announce.site-c.example"}
+
+    def torrent(role: str, site: str, name: str, *, dead: bool, listed: bool, **kw: object) -> None:
+        h = w.add_torrent(
+            "deluge", name, size=2 * GB + len(w.roles), added_at=now - 40 * DAY, trackers=_announce(hosts[site])
+        )
+        if dead:
+            w.set_tracker_status("deluge", h, UNREGISTERED_WORDINGS["unregistered"])
+        if listed:
+            w.list_on_indexer(site, "deluge", h, **kw)
+        w.roles[role] = h
+
+    for site in hosts:
+        for n in range(1, 4):  # living torrents, usable as control
+            torrent(
+                f"{site}_alive_{n}", site, f"Living.Show.{site}.S01E0{n}.1080p.WEB.H264-GRP", dead=False, listed=True
+            )
+        torrent(f"{site}_deleted", site, f"Deleted.Show.{site}.S02E01.1080p.WEB.H264-GRP", dead=True, listed=False)
+        for n in range(3):  # other releases of the deleted one's title
+            title = f"Deleted.Show.{site}.S02.{('2160p', '1080p', '720p')[n]}.WEB.H264-OTHER"
+            p.indexer(site).releases.append(ProwlarrRelease(title=title, size=30 * GB + n, info_hash=f"{n + 1:040x}"))
+    torrent("still_listed", "SiteA", "Wronged.Movie.2019.1080p.BluRay-GRP", dead=True, listed=True)
+    torrent(
+        "missed_by_the_search", "SiteA", "Missed.Movie.2019.1080p.BluRay-GRP", dead=True, listed=True, unsearchable=True
+    )
+    a.releases.append(ProwlarrRelease(title="Missed.Movie.2019.2160p.BluRay-GRP", size=50 * GB, info_hash="f" * 40))
+    for n in range(40):  # more than SiteC shows
+        title = f"Deleted.Show.SiteC.S{n % 9 + 3:02d}E{n:02d}.1080p.WEB-GRP"
+        c.releases.insert(0, ProwlarrRelease(title=title, size=GB + n, info_hash=f"{n + 100:040x}"))
+    w.notes = (
+        "Unregistered torrents and what their sites say. SiteA gives info-hashes: SiteA_deleted is absent; "
+        "still_listed is found, so the tracker's message is wrong and it must be held back; missed_by_the_search is "
+        "alive but reads as absent, as about 1 in 24 do in reality: absence alone must never remove anything. "
+        "SiteB gives no hashes: living ones are only maybe listed. SiteC cuts lists at 25: a narrower query helps."
+    )
+    return w
+
+
 SAFETY_SCENARIOS = {
     "safety_empty_list": empty_list,
     "safety_half_loaded_list": half_loaded_list,
@@ -232,6 +277,7 @@ SAFETY_SCENARIOS = {
     "safety_short_queue_page": short_queue_page,
     "safety_cross_seed_added_late": cross_seed_added_late,
     "safety_removal_ignored": removal_ignored,
+    "prowlarr_second_opinion": prowlarr_second_opinion,
     "unregistered_wordings": unregistered_wordings,
     "unregistered_whole_tracker": tracker_all_unregistered,
 }
