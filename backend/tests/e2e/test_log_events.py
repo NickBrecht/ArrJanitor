@@ -36,7 +36,7 @@ from .safety import (
     turn_on,
     unseeded,
 )
-from .second_opinion import ask, open_defect
+from .second_opinion import ask
 
 PROTOCOLS = ("gelf_udp", "gelf_tcp", "syslog_udp", "syslog_tcp")
 PASSKEY = announce("x")[0].split("/")[3]
@@ -334,7 +334,7 @@ def test_a_receiver_that_closes_every_connection_is_reported_once(stack, mocks_m
             time.sleep(2)
         lines = [x for x in s.backend.log_text().splitlines() if " WARNING " in x and str(got.port) in x]
     n = len({x[:23] for x in lines})
-    open_defect(n <= 2, f"one warning when it starts, not one per attempt: {n}")
+    assert 1 <= n <= 2, f"one warning when it starts, not one per attempt: {lines[:5]}"
 
 
 def test_a_source_that_fails_is_an_event(stack, mocks_mod):
@@ -345,7 +345,7 @@ def test_a_source_that_fails_is_an_event(stack, mocks_mod):
         s.scan(expect_status="partial")
         kinds = {event(f, "gelf_tcp")["event"] for f in drained(s, got)}
     assert "run_finished" in kinds
-    open_defect({"source_failed", "source_read"} <= kinds, "source_read and source_failed are named but never sent")
+    assert {"source_failed", "source_read"} <= kinds, kinds
 
 
 def test_the_test_button(stack, mocks_mod):

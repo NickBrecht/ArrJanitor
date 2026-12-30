@@ -33,14 +33,6 @@ def missing(what: str) -> None:
     pytest.skip(f"not built yet: {what}")
 
 
-def open_defect(ok: bool, what: str) -> None:
-    """A defect that is known and not fixed yet; everything else in the test holds. Fails in a release run."""
-    if not ok:
-        if os.environ.get("AJ_E2E_REQUIRE_ALL") == "1":
-            pytest.fail(what)
-        pytest.xfail(what)
-
-
 def ask(s: Stack, method: str, path: str, json: Any = None, **kw: Any) -> Any:
     """As ``s.api.request``; an endpoint that still answers 501 skips the test."""
     r = s.api.http.request(method, path, json=json, headers={"X-Api-Key": s.api.api_key or ""})
@@ -168,8 +160,12 @@ def decided(s: Stack) -> dict[str, Any]:
 
 
 def next_day(s: Stack, delta: timedelta = DAY + HOUR, **kw: Any) -> dict[str, Any]:
+    """The run a day later, which asks Prowlarr at its end, and one more: answers count from the next run on. Returns
+    the first."""
     age(s, delta)
-    return s.scan(**kw)
+    run = s.scan(**kw)
+    s.scan()
+    return run
 
 
 def release(s: Stack, what: Any) -> None:

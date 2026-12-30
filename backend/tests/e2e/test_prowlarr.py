@@ -57,7 +57,6 @@ from .second_opinion import (
     missing,
     next_day,
     on_site,
-    open_defect,
     other_releases,
     queries,
     release,
@@ -159,7 +158,7 @@ def test_a_cut_list_is_asked_once_more_in_a_narrower_way(stack, mocks_mod):
     other_releases(w, 10, res="1080p", start_at=50)
     s, _ = confirmed(stack, w)
     next_day(s)
-    open_defect(checks(s, h) == [("absent", None)], "no narrower query yet (Engine: SearchTarget.narrow_query)")
+    assert checks(s, h) == [("absent", None)]
     ours = [q for q in queries(s) if "vanished" in q.casefold()]
     assert len(ours) == 2 and len(ours[1]) > len(ours[0]), queries(s)
 
@@ -284,9 +283,9 @@ def test_a_very_slow_prowlarr_gets_two_minutes_and_locks_nothing(stack, mocks_mo
         time.sleep(1)
     took = time.monotonic() - began
     assert s.api.get(f"/runs/{run_id}")["status"] == "succeeded" and removes(s) == [(r["original"], True)]
-    assert took < 200 and slowest < 3, (took, slowest)
+    assert took < 120 + 35 and slowest < 3, (took, slowest)
+    s.scan()
     assert sum(bool(checks(s, h)) for h in dead) < 4, "not all could be reached"
-    open_defect(took < 120 + 35, "a search that is under way at 120 s may take its whole timeout (up to 300 s) longer")
 
 
 def test_a_stop_while_prowlarr_hangs(stack, mocks_mod):
@@ -299,7 +298,7 @@ def test_a_stop_while_prowlarr_hangs(stack, mocks_mod):
         time.sleep(0.2)
     s.backend.stop()  # terminates; kills after 10 s, as Docker does (with a hanging client it is the same since rc.1)
     s.backend.start()
-    assert "interrupted" in str(s.api.page("/runs")[0]).lower() or s.api.page("/runs")[0]["status"] == "failed"
+    assert s.api.page("/runs")[0]["status"] == "succeeded", "everything but the searches was done and stored"
     s.mocks.set_fault("prowlarr", None)
     s.scan()
     assert checks(s, h) == [("no_answer", "empty")]
@@ -340,6 +339,7 @@ def test_no_search_before_it_matters(stack, mocks_mod):
     s.scan(expect_status="partial")
     s.mocks.set_fault("radarr", None)
     assert asked(s) == []
+    s.scan()
     s.scan()
     assert checks(s, h) and cand(s, h)["status"] == "waiting"
 
@@ -424,8 +424,8 @@ def test_found_withdraws_an_approval_in_advance(stack, mocks_mod):
 
 
 @clocked
-def test_found_in_the_daily_check_itself_removes_nothing(adv, mocks_mod, clock):  # noqa: F811
-    """Approved in advance and ready; only the check's own search finds it."""
+def test_found_before_the_daily_check(adv, mocks_mod, clock):  # noqa: F811
+    """Approved in advance and ready on the day. An ordinary scan before the check asked and found it."""
     w, (h,) = site(mocks_mod)
     on_site(w, h)
     other = unseeded(w, "Control Film", new=30 * DAY)
@@ -434,11 +434,39 @@ def test_found_in_the_daily_check_itself_removes_nothing(adv, mocks_mod, clock):
     s.scan()
     in_advance(s, h, other)
     connect(s)
+    s.scan()
+    assert checks(s, h)[:1] == [("listed", None)], cand(s, h)["listing"]
     make_ready(s, other)
     to_next(s, clock)
     wait_check(s, 1)
     assert removes(s) == [(other, True)]
     assert cand(s, h)["approval_revoked"]["cause"] == "still_listed", cand(s, h)
+
+
+def test_found_counts_for_an_approval_right_after_the_search(stack, mocks_mod):
+    """The candidate still looks ready, because the answer came at the end of the run. An approval given now starts a
+    run of its own, and that one knows."""
+    w, (h,) = site(mocks_mod)
+    on_site(w, h)
+    s, _ = confirmed(stack, w)
+    age(s, DAY + HOUR)
+    s.scan()
+    assert checks(s, h) == [("listed", None)]
+    out = s.api.post(f"/candidates/{cand(s, h)['id']}/approve", expect={200, 409})
+    if out.get("apply_run_id"):
+        s.wait_apply(out["apply_run_id"])
+    assert removes(s) == [] and cand(s, h)["status"] == "waiting", cand(s, h)
+
+
+def test_no_pair_test_during_a_run(stack, mocks_mod):
+    """It would search between the reading of the library and the removals."""
+    w, _ = site(mocks_mod)
+    s, _ = confirmed(stack, w)
+    i = pair(s)["indexer_id"]
+    s.mocks.set_fault("radarr", "slow", delay_s=3)
+    run = s.api.post("/runs", {"dry_run": False}, expect=202)["id"]
+    s.api.post(f"/prowlarr/pairs/{HOST}/test", {"indexer_id": i}, expect=409)
+    s.wait_run(run)
 
 
 def test_found_can_be_forced(listed):
@@ -616,6 +644,7 @@ def twice_absent(stack: Any, mocks_mod: Any, mode: str, **kw: Any) -> tuple[Stac
     s, r = confirmed(stack, w)
     switch(s, unregistered_auto="show_only", mode=mode)
     s.scan()
+    s.scan()
     assert checks(s, h) == [("absent", None)], cand(s, h)["listing"]
     auto = cand(s, h)["auto_removal"]
     assert auto["ready"] is False and [x["code"] for x in auto["reasons"]] == ["auto_not_confirmed"], auto
@@ -626,10 +655,10 @@ def twice_absent(stack: Any, mocks_mod: Any, mode: str, **kw: Any) -> tuple[Stac
 def test_show_only_removes_nothing(stack, mocks_mod, mode):
     s, r, h = twice_absent(stack, mocks_mod, mode)
     before = decided(s)
-    run = next_day(s)
+    next_day(s)
     x = cand(s, h)["auto_removal"]
     assert x["ready"] is True and x["reasons"] == [] and x["message"] and x["since"], x
-    assert run["stats"]["would_remove"] == 1 and s.api.get("/dashboard")["would_remove"] == 1
+    assert s.scan()["stats"]["would_remove"] == 1 and s.api.get("/dashboard")["would_remove"] == 1
     for _ in range(2):
         next_day(s, 6 * HOUR)
     assert len(s.audit(event="would_remove", hash=h)) == 1, "once per streak"
@@ -682,7 +711,8 @@ def test_not_ready_and_why(stack, mocks_mod):
     next_day(s)
     x = cand(s, h)["auto_removal"]
     assert x["ready"] is False and "auto_not_confirmed" in [c["code"] for c in x["reasons"]], x
-    assert next_day(s)["stats"]["would_remove"] == 1
+    next_day(s)
+    assert s.scan()["stats"]["would_remove"] == 1
     s.mocks.set_fault("prowlarr", "http500")
     next_day(s, 8 * DAY)
     x = cand(s, h)["auto_removal"]
@@ -825,25 +855,73 @@ def test_two_trackers_on_one_indexer_have_a_control_each(stack, mocks_mod):
     next_day(s)
     assert checks(s, h) == [("absent", None)]
     got = checks(s, x)[:1]
-    open_defect(
-        got in ([], [("no_answer", "control_failed")]),
-        f"the control of another tracker on the same indexer counts: {got}",
-    )
+    assert got in ([], [("no_answer", "control_failed")]), got
 
 
-def test_the_library_changes_while_prowlarr_is_asked(stack, mocks_mod):
-    """Automatic mode, something to remove, and searches that take a while. Meanwhile Radarr imports the old release
-    again. The longer the run waits for Prowlarr, the older is what it knows about the library."""
+@clocked
+@pytest.mark.parametrize("kind", ["scan", "daily"])
+def test_the_library_changes_while_prowlarr_is_asked(adv, mocks_mod, clock, kind):  # noqa: F811
+    """Searches that take a while. Meanwhile Radarr imports the old release of a film again that this run
+    removes. Everything must have been removed before: nothing is removed on what was read before a search. (Apply and
+    forced runs never search: test_removal_window.)"""
     w, _ = site(mocks_mod)
-    s, r = confirmed(stack, w)
-    s.settings(mode="auto")
+    film = unseeded(w, "Birch Harbor", new=30 * DAY)
+    s, r = adv(w)
+    turn_on(s, {})
+    settle(s)
+    connect(s)
+    in_advance(s, film)
+    s.mocks.set_fault("prowlarr", "slow", paths=["/api/v1/search"], delay_s=6)
     age(s, DAY + HOUR)
-    s.mocks.set_fault("prowlarr", "slow", paths=["/api/v1/search"], delay_s=8)
-    run = s.api.post("/runs", {"dry_run": False}, expect=202)["id"]
+    n = len(s.api.page("/runs"))
+    h, title = (r["original"], "Amber Coast") if kind == "scan" else (film, "Birch Harbor")
+    if kind == "scan":
+        s.settings(mode="auto")
+        s.api.post("/runs", {"dry_run": False}, expect=202)
+    else:
+        make_ready(s, film)
+        to_next(s, clock)
     while not asked(s):
         time.sleep(0.1)
+    before = removes(s)
     with world(s) as live:
-        m = next(m for m in live.instances["radarr"].movies if m.title == "Amber Coast")
-        live.import_("radarr", r["original"], m.id)
-    s.wait_run(run)
-    open_defect(removes(s) == [], "removed although the library uses it again since the run read it")
+        m = next(m for m in live.instances["radarr"].movies if m.title == title)
+        live.import_("radarr", h, m.id)
+    run = s.api.page("/runs")[0]
+    assert run["status"] == "running" and len(s.api.page("/runs")) == n + 1, run
+    s.wait_run(run["id"])
+    assert before == removes(s) == [(h, True)], (before, removes(s))
+
+
+@pytest.mark.parametrize("n", [1, 14, 30])
+def test_the_same_answer_two_days_in_a_row(stack, mocks_mod, n):
+    """A complete list has the same length again the next day. That is no sign of a cut."""
+    w, (h,) = site(mocks_mod)
+    other_releases(w, n, res="1080p")
+    s, _ = confirmed(stack, w)
+    switch(s, unregistered_auto="show_only")
+    next_day(s)
+    assert checks(s, h) == [("absent", None)]
+    next_day(s)
+    assert checks(s, h) == [("absent", None)] * 2 and cand(s, h)["auto_removal"]["ready"] is True, cand(s, h)
+
+
+@clocked
+def test_approved_in_advance_after_the_site_was_asked(adv, mocks_mod, clock):  # noqa: F811
+    """Found at the end of the last scan. The candidate does not show it yet, the owner approves in advance, and the
+    daily check is the next run."""
+    w, (h,) = site(mocks_mod)
+    on_site(w, h)
+    other = unseeded(w, "Control Film", new=30 * DAY)
+    s, _ = adv(w)
+    turn_on(s, {}, unregistered_min_scans=2, unregistered_min_hours=12)
+    s.scan()
+    connect(s)
+    s.scan()
+    assert checks(s, h) == [("listed", None)] and cand(s, h)["status"] == "waiting"
+    s.api.post(f"/candidates/{cand(s, h)['id']}/approve", {"in_advance": True}, expect={200, 409})
+    in_advance(s, other)
+    make_ready(s, other)
+    to_next(s, clock)
+    wait_check(s, 1)
+    assert removes(s) == [(other, True)] and cand(s, h)["advance_approval"] is None, cand(s, h)

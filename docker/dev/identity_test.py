@@ -49,9 +49,10 @@ def decision(c: dict[str, Any]) -> dict[str, Any]:
 
 
 def play(src: str, scenario: str, mode: str, options: str) -> list[Any]:
+    from tests.e2e.harness import Api, BackendProcess, Stack
+
     import arrjanitor_mocks
     from arrjanitor_mocks.scenarios import SCENARIOS
-    from tests.e2e.harness import Api, BackendProcess, Stack
 
     out = []
     with tempfile.TemporaryDirectory() as tmp:

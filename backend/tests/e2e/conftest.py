@@ -134,6 +134,9 @@ def stack(mocks_mod: Any, backend: BackendProcess, api: Api) -> Iterator[Callabl
                 pytest.skip(f"mock kind not available yet in arrjanitor_mocks ({kinds}): {exc!r}")
             s = Stack(api=api, backend=backend, mocks=mocks, world=world, kinds=kinds)
             s.register_all(path_mappings)
+            # a new installation has both schedules of 7.1 on; tests of them switch them on again (test_schedules.py)
+            if "recheck_enabled" in api.get("/settings"):
+                s.settings(full_scan_daily=False, recheck_enabled=False)
             return s
 
         yield make

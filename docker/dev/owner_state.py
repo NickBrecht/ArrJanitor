@@ -7,8 +7,10 @@ owner_state.py run OLD NEW MOCKS FILE [CLOCK_DIR]
 On OLD: manual mode, cross-seed cleanup, hardlinks and unregistered torrents on; 12 done, 6 pending approval, 38
 waiting. On NEW: the same after three scans, nothing approved, nothing removed. With CLOCK_DIR
 (backend/tests/e2e/clock) the container's clock then passes two times of the daily check (rc.6): no check runs and no
-service is asked. Then one
-approval in advance: only that torrent goes, at the next check. Containers aj-owner-<pid>*, ports on 127.0.0.1.
+service is asked. Then one approval in advance: only that torrent goes, at the next check. From 2.1 on everything new is
+then switched on at once (both schedules, Prowlarr with "Show only", rare at 3, GELF): two days of rechecks and daily
+scans remove nothing without an approval, automatic mode removes only what needs none, and no name or key reaches the log
+receiver. Containers aj-owner-<pid>*, ports on 127.0.0.1.
 """
 
 import json
@@ -79,6 +81,12 @@ def make_world(path):
     while len(w.clients["deluge"].torrents) < 3620:
         fill(f"tracker-{i % 14}.example")
     w.plex_sync_from_arr("radarr", prefix=("/media/movies", "/data/movies"))
+    w.torrent("deluge", dead[0][1]).name = "Lost.Film.2011.1080p.BluRay-GRP"  # something to search for
+    p = w.add_prowlarr()
+    p.add_indexer("SiteA", base_url="https://www.site-a.example/")
+    for t in w.clients["deluge"].torrents:
+        if t.name.startswith("Current.Film") or t.hash == dead[0][1]:  # the site still lists one of the dead ones
+            w.list_on_indexer("SiteA", "deluge", t.hash)
     w.roles = {f"dead{n}": h for n, (_, h) in enumerate(dead)}
     with open(path, "w") as f:
         f.write(w.rebased(datetime.now(UTC)).model_dump_json())
@@ -96,21 +104,21 @@ class Owner:
     def __init__(self, old, new, mocks, world, clock_dir=None):
         import httpx
 
-        self.httpx, self.old, self.new, self.world = httpx, old, new, world
+        self.httpx, self.old, self.new, self.world, self.mocks = httpx, old, new, world, mocks
         self.n, self.key, self.bad = f"aj-owner-{os.getpid()}", None, []
         self.clock_dir, self.tmp = clock_dir, tempfile.mkdtemp()
         os.chmod(self.tmp, 0o755)
         docker("network", "create", self.n)
         docker("volume", "create", self.n)
         mount = ("-v", f"{os.path.abspath(world)}:/w.json:ro")
-        args = ("--scenario", "/w.json", "--host", "0.0.0.0", "--kinds", "radarr,deluge,plex")
+        args = ("--scenario", "/w.json", "--host", "0.0.0.0", "--kinds", "radarr,deluge,plex,prowlarr")
         docker(
             "run", "-d", "--name", self.n + "-m", "--network", self.n, *mount, "-p", "127.0.0.1::18112", mocks, *args
         )
         self.ctl = f"http://127.0.0.1:{self.port(self.n + '-m', 18112)}/__mock__"
 
     def close(self):
-        docker("rm", "-f", "-v", self.n, self.n + "-m", ok=False)
+        docker("rm", "-f", "-v", self.n, self.n + "-m", self.n + "-g", ok=False)
         docker("volume", "rm", self.n, ok=False)
         docker("network", "rm", self.n, ok=False)
 
@@ -239,6 +247,7 @@ c.commit()"""
         now = self.get("/settings")
         self.check("settings kept", all(now[k] == v for k, v in settings.items()))
         new = {"unregistered_auto": "off", "protect_rare": False, "rare_max_seeders": 3}  # 2.1: everything off
+        new |= {"full_scan_daily": False, "recheck_enabled": False}  # the scans stay as they were
         if "unregistered_auto" in now:
             self.check("2.1: every new setting off", all(now[k] == v for k, v in new.items()))
             marks = [x for x in self.candidates().values() if x["rare"] or x["listing"] or x["auto_removal"]]
@@ -247,6 +256,8 @@ c.commit()"""
         self.check("nothing removed", self.removals() == sent)
         if self.clock_dir:
             self.daily(before, sent)
+            if "unregistered_auto" in now:
+                self.everything_on()
         print("FAIL " + ", ".join(self.bad) if self.bad else f"PASS owner state {self.old} -> {self.new}")
         return bool(self.bad)
 
@@ -270,6 +281,110 @@ c.commit()"""
             time.sleep(40)
         got = self.removals()[len(sent) :]
         self.check("one approved in advance: only that one, without its data", got == [(x["hash"], False)], got)
+
+    def replace_films(self):
+        """Three films of the library were replaced 20 days ago: few seeders, many, an unknown number."""
+        from arrjanitor_mocks import MockWorld
+
+        w = MockWorld.model_validate(self.mock("world"))
+        now, out = datetime.now(UTC), []
+        for n, seeders in ((1, 2), (2, 40), (3, -1)):
+            m = next(m for m in w.instances["radarr"].movies if m.title == f"Current Film {n}")
+            old = next(t for t in w.clients["deluge"].torrents if t.name.startswith(f"Current.Film.{n}."))
+            old.seeders = seeders
+            new = w.add_torrent(
+                "deluge",
+                old.name.replace("1080p", "2160p").replace("GRP", "NEW"),
+                size=old.size * 3,
+                added_at=now - 20 * DAY,
+                trackers=old.trackers,
+            )
+            w.grab("radarr", new, m.id, at=now - 20 * DAY)
+            w.import_("radarr", new, m.id, at=now - 20 * DAY)
+            w.list_on_indexer("SiteA", "deluge", new)
+            out.append(old.hash)
+        w.plex.clear()
+        w.plex_sync_from_arr("radarr", prefix=("/media/movies", "/data/movies"))
+        self.ok(self.httpx.put(f"{self.ctl}/world", json=w.model_dump(mode="json"), trust_env=False, timeout=60))
+        return out
+
+    def next_due(self):
+        d = self.get("/dashboard")
+        return min(datetime.fromisoformat(d[k]) for k in ("next_run_at", "next_recheck_at"))
+
+    def everything_on(self):
+        self.ok(self.c.patch("/settings", json={"scheduler_enabled": True}))
+        code = """import base64, socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("", 12201))
+while True:
+    print(base64.b64encode(s.recv(65535)).decode(), flush=True)"""
+        g = self.n + "-g"
+        docker("run", "-d", "--name", g, "--network", self.n, "--entrypoint", "python", self.mocks, "-c", code)
+        target = {"enabled": True, "protocol": "gelf_udp", "host": g, "port": 12201, "min_level": "debug"}
+        self.ok(self.c.patch("/logging", json=target))
+        url, key = f"http://{self.n}-m:19696", "mock-prowlarr-key"
+        self.ok(self.c.put("/prowlarr", json={"url": url, "api_key": key}))
+        (site,) = self.get("/prowlarr/indexers")
+        self.ok(self.c.put("/prowlarr/pairs/tracker-a.example.org", json={"indexer_id": site["id"]}))
+        new = {"unregistered_auto": "show_only", "protect_rare": True, "full_scan_daily": True, "recheck_enabled": True}
+        self.ok(self.c.patch("/settings", json=new))
+        before, base = self.removals(), len(self.get("/runs", page_size=500)["items"])
+        few, many, unknown = self.replace_films()
+        ends = datetime.fromisoformat(self.get("/dashboard")["next_run_at"]) + timedelta(hours=25)
+        while (at := self.next_due()) < ends:
+            n = self.get("/runs")["total"]
+            self.offset(at + timedelta(seconds=5) - datetime.now(UTC))
+            while self.get("/runs")["total"] == n:
+                time.sleep(1)
+            self.wait(self.get("/runs", page_size=1)["items"][0]["id"])
+        kinds = [r["trigger"] for r in self.get("/runs", page_size=500)["items"]][:-base]
+        done = {k: kinds.count(k) for k in set(kinds)}
+        self.check("everything on: two daily scans, rechecks in between", done.get("daily_check") == 2, done)
+        self.check("no other full scan", set(done) == {"daily_check", "recheck"}, done)
+        self.check("manual mode: nothing removed without approval", self.removals() == before)
+        c = self.candidates()
+        ready = {h: (c[h]["status"], c[h]["rare"]) for h in (few, many, unknown)}
+        want = {few: ("pending_approval", True), many: ("pending_approval", False), unknown: ("pending_approval", True)}
+        self.check("replaced films are offered, two of them as rare", ready == want, ready)
+        looked = [[(y["verdict"], y["cause"]) for y in x["listing"]["checks"]] for x in c.values() if x["listing"]]
+        listed = [x for x in c.values() if x["listing"] and x["listing"]["contradicts"]]
+        self.check("the one its site still lists is held", [x["status"] for x in listed] == ["waiting"], len(looked))
+        self.ok(self.c.patch("/settings", json={"mode": "auto"}))
+        self.scan()
+        self.scan()
+        got = self.removals()[len(before) :]
+        self.check("automatic mode: only the film with many seeders", [h for h, _ in got] == [many], got)
+        self.receiver(g, key)
+
+    def receiver(self, g, key):
+        import base64
+        import gzip
+
+        parts, texts = {}, []
+        time.sleep(3)
+        for line in docker("logs", g).stdout.split():
+            raw = base64.b64decode(line)
+            if raw[:2] == b"\x1e\x0f":
+                have = parts.setdefault(raw[2:10], {})
+                have[raw[10]] = raw[12:]
+                if len(have) < raw[11]:
+                    continue
+                raw = b"".join(have[i] for i in range(raw[11]))
+            texts.append((gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw).decode())
+        kinds = {json.loads(x)["_aj_event"] for x in texts}
+        text = "\n".join(texts).lower()
+        self.check(
+            f"{len(texts)} log events arrived", {"run_finished", "action", "listing_check"} <= kinds, sorted(kinds)
+        )
+        with open(self.world) as f:
+            torrents = json.load(f)["clients"]["deluge"]["torrents"]
+        names = {t["hash"] for t in torrents} | {t["name"].lower() for t in torrents}
+        names |= {t["name"].lower().replace(".", " ") for t in torrents}
+        keys = {u.split("/")[3].lower() for t in torrents for u in t["trackers"]}
+        keys |= {key, "mock-radarr-key", "mock-plex-token", "mock-deluge", self.key.lower()}
+        self.check("no torrent name or hash in them", not [x for x in names if x in text])
+        self.check("no key, password or passkey in them", not [x for x in keys if x in text])
 
 
 if __name__ == "__main__":

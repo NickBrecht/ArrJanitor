@@ -214,6 +214,8 @@ def snap(out, do_scan):
                 for k in (
                     "mode",
                     "max_actions_per_run",
+                    "scan_interval_minutes",
+                    "scheduler_enabled",
                     "clean_cross_seeds",
                     "cross_seeds_use_hardlinks",
                     "cross_seed_policy",
@@ -245,6 +247,7 @@ def snap(out, do_scan):
 
 # 2.1: everything off, nothing set up, no torrent marked
 V21 = {"unregistered_auto": "off", "protect_rare": False, "rare_max_seeders": 3}
+V21 |= {"full_scan_daily": False, "recheck_enabled": False, "recheck_interval_minutes": 180}
 
 
 def added_in_2_1(c):

@@ -19,4 +19,4 @@ PYTHONPATH="$repo/backend/mocks" "$PY" "$repo/docker/dev/owner_state.py" world "
 chmod 755 "$W" && chmod 644 "$W/world.json"
 clock="$repo/backend/tests/e2e/clock"
 [ "${AJ_OWNER_NO_DAILY:-0}" = 0 ] || clock=""
-"$PY" "$repo/docker/dev/owner_state.py" run "$OLD" "$NEW" "$M" "$W/world.json" ${clock:+"$clock"}
+PYTHONPATH="$repo/backend/mocks" "$PY" "$repo/docker/dev/owner_state.py" run "$OLD" "$NEW" "$M" "$W/world.json" ${clock:+"$clock"}
