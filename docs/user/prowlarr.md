@@ -36,7 +36,7 @@ indexers may have limits of their own.
 | Still listed | The site has exactly this torrent (same info hash). |
 | Maybe listed | This indexer shows no hashes, but there is an entry with the same size or name. It may be yours or a new upload. |
 | Not found | A complete answer with other releases of the same title, but not yours. |
-| No answer | The indexer did not answer, the list was cut off, nothing was shown for this title, or a working torrent was not found either. The reason is shown. |
+| No answer | The indexer did not answer, the list was cut off or the indexer is set to free leech only, nothing was shown for this title, or a working torrent was not found either. The reason is shown. |
 
 A torrent is looked up at the earliest one day before its [waiting
 time](unregistered.md#when-a-torrent-counts-as-deleted) is over, then once a day, and about once a week when it is

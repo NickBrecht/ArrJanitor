@@ -20,6 +20,8 @@ MB).
 - **GELF**, for example Graylog, or Logstash and Fluentd with a GELF input;
 - **syslog** (RFC 5424), for example rsyslog, syslog-ng, Loki through Promtail or Alloy, or a NAS.
 
+With syslog-ng, use a `syslog()` source for TCP, not `network()`: messages are sent with their length in front.
+
 Enter the address and port of the input on your log server, then press the test. It sends one message with a code to
 search for. **UDP cannot tell whether anything arrived**, so look on the other side. TCP reports a refused connection.
 
@@ -49,5 +51,5 @@ Names stay the same within version 2. The most useful ones:
 | `client_name`, `tracker_host`, `rule_name`, `reason_codes` | where and why |
 | `torrent_name`, `torrent_hash`, `detail` | only with names switched on |
 
-A log server may show them with a prefix (`aj_`). Useful alerts: `event = action` with `result = failed`, `event =
-source_failed`, and `event = auth` with `result = failed`.
+On a log server they have the prefix `aj_`, for example `aj_event`. Useful alerts: `event = action` with `result =
+failed`, `event = source_failed`, and `event = auth` with `result = failed`.

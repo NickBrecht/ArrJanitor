@@ -176,7 +176,7 @@ def test_existing_world_readable_files_are_tightened(tmp_path: Path) -> None:
 
 def test_main_hardens_before_logging_and_hides_server_header(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict = {}
-    monkeypatch.setattr(main_module, "configure", lambda level, log_dir: seen.setdefault("configure", log_dir))
+    monkeypatch.setattr(main_module, "configure", lambda level, log_dir, **_: seen.setdefault("configure", log_dir))
     monkeypatch.setattr(main_module, "harden_config_dir", lambda d: seen.setdefault("harden", d))
     monkeypatch.setattr(main_module.uvicorn, "run", lambda *a, **kw: seen.setdefault("run", kw))
     env = EnvConfig(config_dir=tmp_path / "c")

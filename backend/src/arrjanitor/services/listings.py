@@ -204,7 +204,7 @@ def prepare(
     skip: Collection[TorrentKey],
     now: datetime,
 ) -> Work:
-    """P3. ``held``: torrents of a tracker that is not known to be healthy; ``skip``: skipped, excluded or finished ones."""
+    """P3. ``held``: torrents of trackers not known to be healthy; ``skip``: skipped, excluded or finished ones."""
     un = snapshot.unregistered
     row = get(db)
     assert un is not None and row is not None
@@ -405,7 +405,7 @@ _CAUSE = {
     X.INDEXER_DOWN: "the indexer did not answer",
     X.FAILED: "Prowlarr did not answer",
     X.LIMIT: "the daily number of searches was used up",
-    X.CUT_OFF: "the answer was too long to be complete",
+    X.CUT_OFF: "the answer may be incomplete, because it was cut off or the indexer hides torrents",
     X.EMPTY: "the site showed nothing for this title",
     X.CONTROL_FAILED: "a working torrent of this tracker was not found either, so the search proves nothing",
     X.NO_CONTROL: "there is no working torrent of this tracker to compare with",
