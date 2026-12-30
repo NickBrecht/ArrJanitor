@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from .errors import IntegrationError, TorrentNotFoundError
+from .events import LogEvent, LogSinkStatus, LogTargetConfig
 from .models import (
     ArrHistoryEvent,
     ArrInstanceConfig,
@@ -30,6 +31,7 @@ from .models import (
     TorrentInfo,
     TrackerReport,
 )
+from .prowlarr import SEARCH_LIMIT, IndexerInfo, ProwlarrConfig, SearchAnswer, SearchStatus
 
 
 class FakeArrClient:
@@ -217,4 +219,68 @@ class FakeMediaServerClient:
         return list(self.files)
 
     def close(self) -> None:
+        self.closed = True
+
+
+class FakeProwlarrClient:
+    """``answers[(indexer_id, query)]`` or ``answers[indexer_id]``; anything else is an empty OK answer. Searches are
+    recorded in ``searches``."""
+
+    def __init__(
+        self,
+        config: ProwlarrConfig,
+        *,
+        indexers: Iterable[IndexerInfo] = (),
+        answers: Mapping[object, SearchAnswer] | None = None,
+        fail_with: IntegrationError | None = None,
+    ) -> None:
+        self.config = config
+        self._indexers = list(indexers)
+        self.answers = dict(answers or {})
+        self.fail_with = fail_with  # raised by indexers(); a search then answers FAILED
+        self.searches: list[tuple[int, str]] = []
+        self.closed = False
+
+    def test_connection(self) -> ConnectionTestResult:
+        if self.fail_with is not None:
+            return ConnectionTestResult(ok=False, message=str(self.fail_with))
+        return ConnectionTestResult(ok=True, message="ok", version="fake")
+
+    def indexers(self) -> list[IndexerInfo]:
+        if self.fail_with is not None:
+            raise self.fail_with
+        return sorted(self._indexers, key=lambda x: x.id)
+
+    def search(self, indexer_id: int, query: str, *, limit: int = SEARCH_LIMIT) -> SearchAnswer:
+        self.searches.append((indexer_id, query))
+        if self.fail_with is not None:
+            return SearchAnswer(SearchStatus.FAILED, error=str(self.fail_with))
+        empty = SearchAnswer(SearchStatus.OK, complete=True)
+        return self.answers.get((indexer_id, query), self.answers.get(indexer_id, empty))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeLogSink:
+    """Keeps every event in ``events``."""
+
+    def __init__(self, config: LogTargetConfig, *, error: str | None = None) -> None:
+        self.config = config
+        self.error = error
+        self.events: list[LogEvent] = []
+        self.closed = False
+
+    def submit(self, event: LogEvent) -> None:
+        self.events.append(event)
+
+    def status(self) -> LogSinkStatus:
+        bad = self.error is not None
+        return LogSinkStatus(0, 0 if bad else len(self.events), len(self.events) if bad else 0, None, self.error, None)
+
+    def send_test(self, event: LogEvent, timeout_s: float = 5.0) -> str | None:
+        self.events.append(event)
+        return self.error
+
+    def close(self, timeout_s: float = 2.0) -> None:
         self.closed = True

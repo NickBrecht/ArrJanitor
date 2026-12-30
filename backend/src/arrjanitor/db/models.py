@@ -128,6 +128,7 @@ class Rule(Base):
     min_ratio: Mapped[float | None] = mapped_column(Float)
     seed_requirement: Mapped[str] = mapped_column(String(8), default="all")
     grace_hours: Mapped[float] = mapped_column(Float, default=96.0)
+    rare_max_seeders: Mapped[int | None]  # SPEC 6.9: null = global setting, 0 = never
     action: Mapped[str] = mapped_column(String(32), default="remove_with_data")
     action_tag: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -194,6 +195,7 @@ class Torrent(Base):
     # SPEC 5.7 (0010), empty while clean_unregistered is off: [{host, state, message, tracker_class}], sanitised
     tracker_status: Mapped[list[Any]] = mapped_column(JSON, default=list)
     tracker_count: Mapped[int | None] = mapped_column(Integer)
+    seeders: Mapped[int | None]  # SPEC 6.9: ourselves included; null = unknown
     trackers_read_at: Mapped[datetime | None]  # last reading that said anything (neither blank nor unreadable)
     first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -366,6 +368,9 @@ class Candidate(Base):
     force_blockers: Mapped[list[Any]] = mapped_column(JSON, default=list)  # SPEC 6.8 W2: [{code, message}]
     action_tag: Mapped[str | None] = mapped_column(String(64))
     hit_and_run: Mapped[bool] = mapped_column(default=False)
+    seeders: Mapped[int | None]  # SPEC 6.9
+    rare: Mapped[bool] = mapped_column(default=False)
+    auto_removal: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))  # SPEC 5.10
     media_server_checks: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaServerCheckOut list
     instance_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
     media: Mapped[list[Any]] = mapped_column(JSON, default=list)  # MediaAssessmentOut list
@@ -413,6 +418,78 @@ class ForceRequest(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     results: Mapped[list[Any]] = mapped_column(JSON, default=list)
     next_id: Mapped[int | None] = mapped_column(Integer)  # refused: the request that holds the new preview
+
+
+class Prowlarr(Base):
+    """SPEC 5.9 (0012): the one Prowlarr, id 1."""
+
+    __tablename__ = "prowlarr"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url: Mapped[str] = mapped_column(String(512))
+    api_key: Mapped[str] = mapped_column(String(255))
+    enabled: Mapped[bool] = mapped_column(default=True)
+    verify_tls: Mapped[bool] = mapped_column(default=True)
+    timeout_s: Mapped[float] = mapped_column(Float, default=30.0)
+    searches_per_day: Mapped[int] = mapped_column(Integer, default=10)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    last_ok_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class IndexerPair(Base):
+    """SPEC 5.9 P2 (0012): which indexer shows the site of a tracker. A row exists once it was decided or proven."""
+
+    __tablename__ = "indexer_pair"
+    tracker_host: Mapped[str] = mapped_column(String(255), primary_key=True)
+    indexer_id: Mapped[int | None] = mapped_column(Integer)  # null = the owner wants none
+    indexer_name: Mapped[str | None] = mapped_column(String(255))
+    state: Mapped[str] = mapped_column(String(16))  # "none" | "confirmed" | "proven"
+    control_client_id: Mapped[int | None] = mapped_column(Integer)  # the torrent that the last good control found
+    control_hash: Mapped[str | None] = mapped_column(String(64))
+    problem: Mapped[str | None] = mapped_column(Text)
+    last_checked_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class ListingSearch(Base):
+    """SPEC 5.9 (0012): every search ArrJanitor sent, kept 30 days. Counts for the daily limit; the ones for a torrent
+    are its evidence."""
+
+    __tablename__ = "listing_search"
+    __table_args__ = (
+        Index("ix_listing_search_torrent", "client_id", "hash", "at"),
+        Index("ix_listing_search_indexer", "indexer_id", "at"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime]
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    indexer_id: Mapped[int] = mapped_column(Integer)
+    indexer_name: Mapped[str] = mapped_column(String(255))
+    control: Mapped[bool] = mapped_column(default=False)  # a living torrent was looked for
+    client_id: Mapped[int] = mapped_column(Integer)
+    hash: Mapped[str] = mapped_column(String(64))
+    verdict: Mapped[str] = mapped_column(String(16))  # ListingVerdict
+    cause: Mapped[str | None] = mapped_column(String(24))  # ListingCause
+    results: Mapped[int] = mapped_column(Integer, default=0)
+    same_title: Mapped[int] = mapped_column(Integer, default=0)
+    by_hash: Mapped[bool] = mapped_column(default=False)
+
+
+class LogTarget(Base):
+    """SPEC 11.1 (0012): where log events are sent, id 1. No row = nowhere."""
+
+    __tablename__ = "log_target"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    protocol: Mapped[str] = mapped_column(String(16))
+    host: Mapped[str] = mapped_column(String(255))
+    port: Mapped[int] = mapped_column(Integer)
+    tls: Mapped[bool] = mapped_column(default=False)
+    verify_tls: Mapped[bool] = mapped_column(default=True)
+    min_level: Mapped[str] = mapped_column(String(8), default="info")
+    include_names: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
 
 class AuditEntry(Base):

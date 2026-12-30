@@ -34,7 +34,7 @@ from arrjanitor.services.configs import ordered_rules
 from arrjanitor.services.runner import RunInProgressError, RunManager
 
 from ..deps import Principal, get_db, require_auth
-from ..errors import ApiError, conflict, not_found
+from ..errors import ApiError, conflict, not_found, not_implemented
 from ..schemas import (
     AuditEvent,
     AuditOut,
@@ -131,6 +131,8 @@ def _check_rule(row: models.Rule) -> None:
         raise _validation("action_tag", "action_tag is required when action is 'tag'")
     if not row.is_default and not row.tracker_patterns:
         raise _validation("tracker_patterns", "a non-default rule needs at least one tracker pattern")
+    if row.rare_max_seeders is not None:
+        raise not_implemented("rare_max_seeders")  # until the engine handles it
 
 
 def _commit_rule(db: Session) -> None:
@@ -179,7 +181,7 @@ def patch_rule(rule_id: int, body: RulePatch, p: Auth, db: Db) -> RuleOut:
             raise conflict("the default rule cannot have tracker patterns")
         if changes.get("enabled") is False:
             raise conflict("the default rule cannot be disabled")
-    clearable = {"min_seed_time_hours", "min_ratio", "action_tag"}
+    clearable = {"min_seed_time_hours", "min_ratio", "action_tag", "rare_max_seeders"}
     for k, v in changes.items():
         if v is None and k not in clearable:
             continue
@@ -580,6 +582,10 @@ def list_candidates(
         bool | None, Query(description="true: only superseded cross-seeds (SPEC 5.6); false: only arr-grabbed")
     ] = None,
     kind: Annotated[CandidateKind | None, Query(description="superseded or unregistered (SPEC 5.7)")] = None,
+    rare: Annotated[bool | None, Query(description="few seeders, or an unknown number (SPEC 6.9)")] = None,
+    would_remove: Annotated[
+        bool | None, Query(description="true: automatic mode would remove it without asking (SPEC 5.10)")
+    ] = None,
 ) -> Page[CandidateOut]:
     key = _CANDIDATE_SORT[sort]
     primary = key.desc() if order is SortOrder.DESC else key.asc()
@@ -594,6 +600,11 @@ def list_candidates(
         stmt = stmt.where(models.Candidate.rule_id == rule_id)
     if kind is not None:
         stmt = stmt.where(models.Candidate.kind == kind.value)
+    if rare is not None:
+        stmt = stmt.where(models.Candidate.rare.is_(rare))
+    if would_remove is not None:
+        ready = func.coalesce(models.Candidate.auto_removal["ready"].as_boolean(), False)
+        stmt = stmt.where(ready.is_(would_remove))
     if advance is not None:
         has = models.Candidate.advance_approval.is_not(None) & models.Candidate.status.in_(("waiting", "approved"))
         stmt = stmt.where(has if advance else ~has)

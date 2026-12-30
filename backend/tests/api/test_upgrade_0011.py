@@ -34,7 +34,7 @@ def test_0010_with_data_migrates_and_back(env: EnvConfig) -> None:
                 " '[]', '[]', '2026-01-01', '2026-01-01', 'remove_with_data', 'user:admin')",
                 (h, status),
             )
-    assert migrate(eng, backup_dir=env.backup_dir) == "0011"
+    assert migrate(eng, backup_dir=env.backup_dir) == "0012"
     assert len(list(env.backup_dir.glob("arrjanitor-0010-*.db"))) == 1
     con = sqlite3.connect(env.db_path)
     got = con.execute(

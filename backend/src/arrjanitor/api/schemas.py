@@ -14,6 +14,7 @@ from typing import Annotated, Any, Generic, TypeVar
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
 
 from arrjanitor.contracts.engine import FORCE_MAX_TORRENTS, UnmetUnit
+from arrjanitor.contracts.events import LogLevel, LogProtocol
 from arrjanitor.contracts.models import (
     ActionStatus,
     ArrKind,
@@ -35,6 +36,7 @@ from arrjanitor.contracts.models import (
     TrackerClass,
     TrackerState,
 )
+from arrjanitor.contracts.prowlarr import ListingCause, ListingVerdict
 
 MASK = "********"
 
@@ -146,6 +148,13 @@ class PasswordChangeIn(Model):
 # ---------------------------------------------------------------------------------------- settings
 
 
+class UnregisteredAuto(StrEnum):
+    """SPEC 5.10. 2.1.0-rc.1 cannot remove by itself; "on" follows in a later version."""
+
+    OFF = "off"
+    SHOW_ONLY = "show_only"  # say which ones would be removed, remove none
+
+
 class SettingsOut(Model):
     mode: Mode
     scheduler_enabled: bool
@@ -163,6 +172,11 @@ class SettingsOut(Model):
     clean_unregistered: bool = False
     unregistered_min_scans: int = 3  # consecutive successful scans that must all see it
     unregistered_min_hours: int = 48  # and the time since the first of them
+    unregistered_auto: UnregisteredAuto = UnregisteredAuto.OFF  # SPEC 5.10; needs clean_unregistered and Prowlarr
+    # SPEC 6.9: torrents with ``rare_max_seeders`` seeders or fewer, OURSELVES INCLUDED, or with an unknown number, need
+    # an approval in automatic mode, too. A rule can have its own limit, also while this is off
+    protect_rare: bool = False
+    rare_max_seeders: int = 3
     # SPEC 6.7: once a day, remove what was approved in advance and is ready by then; idle without such approvals
     daily_check_enabled: bool = True
     daily_check_time: str = "04:00"  # HH:MM in the time zone of the app (SystemStatusOut.timezone)
@@ -184,6 +198,9 @@ class SettingsPatch(Model):
     clean_unregistered: bool | None = None
     unregistered_min_scans: Annotated[int, Field(ge=2, le=100)] | None = None
     unregistered_min_hours: Annotated[int, Field(ge=1, le=720)] | None = None
+    unregistered_auto: UnregisteredAuto | None = None
+    protect_rare: bool | None = None
+    rare_max_seeders: Annotated[int, Field(ge=1, le=1000)] | None = None
     daily_check_enabled: bool | None = None
     daily_check_time: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")] | None = None
     session_ttl_hours: Annotated[int, Field(ge=1, le=8760)] | None = None
@@ -203,6 +220,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "clean_unregistered": False,  # SPEC 5.7 torrents the tracker removed, opt-in
     "unregistered_min_scans": 3,
     "unregistered_min_hours": 48,
+    "unregistered_auto": UnregisteredAuto.OFF.value,  # SPEC 5.10
+    "protect_rare": False,  # SPEC 6.9
+    "rare_max_seeders": 3,
     "daily_check_enabled": True,
     "daily_check_time": "04:00",
     "session_ttl_hours": 720,
@@ -256,6 +276,145 @@ class InstanceOut(Model):
     updated_at: datetime
     last_sync_at: datetime | None
     last_error: str | None
+
+
+# ----------------------------------------------------------------------------------------- Prowlarr (SPEC 5.9)
+
+
+class ProwlarrIn(Model):
+    """There is at most one Prowlarr. PUT creates or replaces it."""
+
+    url: Url
+    api_key: Secret  # MASK = unchanged (only while host, port and scheme stay the same)
+    enabled: bool = True
+    verify_tls: bool = True
+    timeout_s: Annotated[float, Field(ge=1, le=300)] = 30.0
+    searches_per_day: Annotated[int, Field(ge=2, le=500)] = 10  # per indexer in 24 hours, control searches included
+
+
+class ProwlarrOut(Model):
+    url: str
+    api_key: str  # MASK
+    enabled: bool
+    verify_tls: bool
+    timeout_s: float
+    searches_per_day: int
+    created_at: datetime
+    updated_at: datetime
+    last_ok_at: datetime | None
+    last_error: str | None  # it never stops a scan; unregistered torrents are then handled as without Prowlarr
+
+
+class IndexerOut(Model):
+    id: int
+    name: str
+    enabled: bool
+    healthy: bool
+    problem: str | None
+    hosts: list[str]
+    searches_24h: int  # by ArrJanitor
+
+
+class PairState(StrEnum):
+    NONE = "none"  # no indexer: nothing is searched for this tracker
+    SUGGESTED = "suggested"  # same domain; not used until the owner confirms it
+    CONFIRMED = "confirmed"  # by the owner
+    PROVEN = "proven"  # a torrent of this tracker was found there by its info hash
+
+
+class PairOut(Model):
+    """Which indexer shows the site of a tracker. One entry per tracker host of the current torrents."""
+
+    tracker_host: str
+    torrents: int
+    indexer_id: int | None
+    indexer_name: str | None  # also when the indexer is gone from Prowlarr
+    state: PairState
+    problem: str | None = None  # e.g. "the indexer no longer exists", "the last control search failed"
+    last_checked_at: datetime | None = None
+
+
+class PairIn(Model):
+    indexer_id: int | None  # null = none, also declines a suggestion
+
+
+class PairTestOut(Model):
+    """A control search for a working torrent of the tracker (counts towards the daily limit)."""
+
+    ok: bool
+    by_hash: bool
+    message: str
+
+
+class ListingCheckOut(Model):
+    checked_at: datetime
+    verdict: ListingVerdict
+    cause: ListingCause | None  # set for "no_answer"
+    indexer_name: str
+    message: str  # one plain sentence, ready to show
+
+
+class ListingOut(Model):
+    """What the tracker's own site shows, according to Prowlarr (SPEC 5.9)."""
+
+    checks: list[ListingCheckOut]  # of the current streak, newest first, at most 10
+    contradicts: bool  # "listed": it is held back, because tracker and site disagree
+    next_check_at: datetime | None
+
+
+class AutoRemovalOut(Model):
+    """SPEC 5.10 "Show only": would automatic mode remove it without asking?"""
+
+    ready: bool
+    reasons: list[ReasonOut]  # why not
+    message: str  # one plain sentence
+    since: datetime | None  # when it became ready
+
+
+# -------------------------------------------------------------------------------- logging (SPEC 11.1)
+
+
+class LogTargetOut(Model):
+    enabled: bool = False
+    protocol: LogProtocol = LogProtocol.GELF_UDP
+    host: str = ""
+    port: int = 12201
+    tls: bool = False
+    verify_tls: bool = True
+    min_level: LogLevel = LogLevel.INFO
+    include_names: bool = False  # torrent names, hashes and titles are sent only when true
+
+
+class LogStatusOut(Model):
+    queued: int
+    sent: int
+    dropped: int
+    last_sent_at: datetime | None
+    last_error: str | None
+    last_error_at: datetime | None
+
+
+class LoggingOut(Model):
+    local_format: str  # "text" | "json", from ARRJANITOR_LOG_FORMAT
+    local_level: str
+    remote: LogTargetOut
+    status: LogStatusOut | None  # null while nothing is sent
+
+
+class LoggingPatch(Model):
+    enabled: bool | None = None  # true needs a host
+    protocol: LogProtocol | None = None
+    host: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
+    port: Annotated[int, Field(ge=1, le=65535)] | None = None
+    tls: bool | None = None  # 422 with a UDP protocol
+    verify_tls: bool | None = None
+    min_level: LogLevel | None = None
+    include_names: bool | None = None
+
+
+class LogTestOut(Model):
+    ok: bool
+    message: str  # for UDP: sent, but whether it arrived can only be seen on the other side
 
 
 # -------------------------------------------------------------------------------- download clients
@@ -406,6 +565,11 @@ TrackerPattern = Annotated[
 ]
 
 
+# SPEC 6.9: null = the global setting, 0 = no protection for this rule, n = rare with n seeders or fewer (ourselves
+# included), whatever the global setting says
+RareLimit = Annotated[int, Field(ge=0, le=1000)]
+
+
 class RuleIn(Model):
     name: Name
     enabled: bool = True
@@ -415,6 +579,7 @@ class RuleIn(Model):
     min_ratio: Annotated[float, Field(ge=0)] | None = None
     seed_requirement: SeedRequirement = SeedRequirement.ALL
     grace_hours: Annotated[float, Field(ge=0)] = 96.0
+    rare_max_seeders: RareLimit | None = None
     action: RuleAction = RuleAction.REMOVE_WITH_DATA
     action_tag: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
 
@@ -430,6 +595,7 @@ class RulePatch(Model):
     min_ratio: Annotated[float, Field(ge=0)] | None = None  # send null explicitly to clear
     seed_requirement: SeedRequirement | None = None
     grace_hours: Annotated[float, Field(ge=0)] | None = None
+    rare_max_seeders: RareLimit | None = None  # send null explicitly to go back to the global setting
     action: RuleAction | None = None
     action_tag: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = None
 
@@ -445,6 +611,7 @@ class RuleOut(Model):
     min_ratio: float | None
     seed_requirement: SeedRequirement
     grace_hours: float
+    rare_max_seeders: int | None = None
     action: RuleAction
     action_tag: str | None
     created_at: datetime
@@ -563,6 +730,10 @@ class RunStats(Model):
     removed_in_advance: int = 0  # actions_ok of candidates approved in advance (SPEC 6.7)
     approvals_withdrawn: int = 0  # advance approvals this run withdrew
     forced: int = 0  # actions_ok of a forced removal (SPEC 6.8)
+    listing_checks: int = 0  # torrents looked up through Prowlarr in this run (SPEC 5.9)
+    listing_no_answer: int = 0  # of them without a usable answer
+    would_remove: int = 0  # unregistered torrents that automatic mode would remove without asking (SPEC 5.10)
+    prowlarr_error: str | None = None  # it could not be asked; the run is not affected
     unregistered: int = 0  # candidates of kind "unregistered" in this run (SPEC 5.7; not part of ``superseded``)
     tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5
 
@@ -656,6 +827,7 @@ class TorrentOut(Model):
     cross_seed_parents: list[CrossSeedParentOut] = []
     tracker_status: list[TrackerStatusOut] = []  # SPEC 5.7; [] while clean_unregistered is off or nothing was read
     tracker_count: int | None = None  # trackers configured on the torrent, when the client says
+    seeders: int | None = None  # SPEC 6.9: in the whole swarm, ourselves included; null = unknown
 
 
 class CandidateStatus(StrEnum):
@@ -701,6 +873,9 @@ class ApprovalCause(StrEnum):
     KEPT = "kept"  # an exclusion or the cross-seed policy keeps it now
     MORE_UNACCOUNTED_FILES = "more_unaccounted_files"  # never-imported videos that were not shown before
     RETURNED = "returned"  # it left the client and came back
+    BECAME_RARE = "became_rare"  # SPEC 6.9: it is rare now and was not when it was approved
+    # SPEC 5.9, also for ordinary approvals: the tracker's site still lists it
+    STILL_LISTED = "still_listed"
 
 
 class ApprovalRevokedOut(Model):
@@ -792,6 +967,7 @@ class AdvanceApprovalOut(Model):
     action: RuleAction  # what was approved; the approval covers this or less
     delete_data: bool
     unaccounted_files: int  # as shown when it was approved
+    rare: bool = False  # as shown when it was approved (SPEC 6.9)
     ready_at_when_approved: datetime | None  # compare with ``ready_at``: a rule edited since then moves the date
     ready_at: datetime | None  # when every rule is met, as far as that is known; null: depends on ratio or a scan
     # the daily check that will remove it, counting the limit per run; null when unknown or the check is off
@@ -895,6 +1071,10 @@ class CandidateOut(Model):
     advance_approval: AdvanceApprovalOut | None = None
     approval: ApprovalInfoOut | None = None  # null only for done and gone
     unmet: list[UnmetRuleOut] = []  # SPEC 6.8: the rules it waits for
+    seeders: int | None = None  # SPEC 6.9: ourselves included; null = unknown
+    rare: bool = False  # needs an approval because it has few seeders, or because their number is unknown
+    listing: ListingOut | None = None  # SPEC 5.9; null when it was never looked up
+    auto_removal: AutoRemovalOut | None = None  # SPEC 5.10; null unless "Show only" is on and it is unregistered
 
 
 class CandidateSort(StrEnum):
@@ -1017,6 +1197,8 @@ class ForceItemOut(Model):
     blockers: list[ReasonOut]  # why it cannot be forced; any entry stops the whole request
     hit_and_run: bool  # seed time or ratio is not met on a tracker that still has the torrent
     unaccounted_files: int
+    seeders: int | None = None  # SPEC 6.9
+    rare: bool = False
     # members of its data group that are not part of this request; with one or more, the data is kept
     not_included: list[SharedMemberOut] = []
 
@@ -1144,6 +1326,9 @@ class AuditEvent(StrEnum):
     REMOVAL_CONFIRMED = "removal_confirmed"  # a later scan settled an unconfirmed removal; result ok | failed
     CLIENT_LIST_HELD = "client_list_held"  # SPEC 4.6: a list was not trusted; details {reason, known, listed, missing}
     CLIENT_LIST_ACCEPTED = "client_list_accepted"  # the owner accepted the new count; same details
+    # SPEC 5.9: tracker and site disagree, or agree again; details {tracker_host, indexer, listed}
+    LISTING_CONTRADICTION = "listing_contradiction"
+    WOULD_REMOVE = "would_remove"  # SPEC 5.10, once per streak; details {confirmed_at}
     AUTH = "auth"  # setup, login ok/failed, logout, password change/CLI reset (actor "cli"), api key regenerated
 
 
@@ -1246,6 +1431,10 @@ class DashboardOut(Model):
     unregistered_counts: dict[CandidateStatus, int] = {}
     unregistered_pending: int = 0  # candidates of kind "unregistered" waiting for approval, in every mode
     tracker_holds: list[TrackerHoldOut] = []  # SPEC 5.7 U5, from the last evaluated run
+    rare_pending: int = 0  # SPEC 6.9: candidates that wait for an approval because they are rare
+    would_remove: int = 0  # SPEC 5.10
+    prowlarr_error: str | None = None  # SPEC 5.9: null when it works or is not set up
+    log_error: str | None = None  # SPEC 11.1: why log events are not sent; null when all is well
 
 
 __all__ = [n for n in dir() if not n.startswith("_")] + ["ActionStatus"]

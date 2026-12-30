@@ -20,7 +20,7 @@ from . import engine as engine_module
 from .api import errors
 from .api.deps import admin_exists
 from .api.middleware import SecurityMiddleware
-from .api.routes import auth, core, docs, settings, sources, system
+from .api.routes import auth, core, docs, log_target, prowlarr, settings, sources, system
 from .api.schemas import ErrorResponse
 from .auth.ratelimit import FailureLog, LoginLimiter
 from .config import EnvConfig, get_env_config
@@ -115,6 +115,8 @@ def create_app(
         sources.instances,
         sources.clients,
         sources.media_servers,
+        prowlarr.router,
+        log_target.router,
         *core.ROUTERS,
     ):
         api.include_router(r)

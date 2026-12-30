@@ -33,9 +33,11 @@ from .models import (
     ReasonCode,
     RuleAction,
     ScanSnapshot,
+    TorrentInfo,
     TrackerClass,
     TrackerStatus,
 )
+from .prowlarr import ListingResult, SearchAnswer, SearchTarget
 
 TorrentKey = tuple[int, str]  # (client_id, lowercase hash)
 
@@ -83,6 +85,11 @@ MEDIA_SERVER_CHECK = "media_server_check"
 UNREGISTERED_CHECK = "unregistered_check"
 # SPEC 6.8: plan_forced exists and evaluate() fills ``unmet`` and ``force_blockers``. Without it nothing can be forced.
 FORCED_REMOVAL = "forced_removal"
+# SPEC 5.9, 5.10: search_target and judge_search exist, and evaluate() uses UnregisteredInput.listings and auto_show.
+# Without it Prowlarr is not asked.
+LISTING_CHECK = "listing_check"
+# SPEC 6.9: evaluate() handles rare_max_seeders. The runner fails a run in which it is set while this is missing.
+RARE_CHECK = "rare_check"
 FORCE_MAX_TORRENTS = 50  # per request, group members included (SPEC 6.8 W4)
 
 
@@ -187,12 +194,22 @@ class UnmetRule:
     overrides are listed; everything else that stops a torrent is in ``CandidateDecision.force_blockers``."""
 
     # SEED_TIME_NOT_MET | RATIO_NOT_MET | SEED_DATA_UNKNOWN | GRACE_NOT_ELAPSED | UNREGISTERED_NOT_PERSISTENT |
-    # UNREGISTERED_TRACKER_HOLD
+    # UNREGISTERED_TRACKER_HOLD | UNREGISTERED_STILL_LISTED
     code: ReasonCode
-    unit: UnmetUnit | None  # None for a tracker hold
-    have: float | None  # None = unknown (SEED_DATA_UNKNOWN), or a tracker hold
+    unit: UnmetUnit | None  # None for a tracker hold and for "still listed"
+    have: float | None  # None = unknown (SEED_DATA_UNKNOWN), or no number applies
     need: float | None
     until: datetime | None = None  # when time alone meets it, if that is known
+
+
+@dataclass(frozen=True, slots=True)
+class AutoRemoval:
+    """SPEC 5.10: whether automatic mode would remove this unregistered torrent without asking. Description only."""
+
+    ready: bool
+    reasons: tuple[Reason, ...]  # why not; () when ready
+    confirmed_at: tuple[datetime, ...] = ()  # checks that found it absent and count, oldest first, at most the first
+    # and the latest
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,6 +259,11 @@ class CandidateDecision:
     # the seed time or ratio of its rule is not met, and the tracker may still count that. False for an unregistered
     # torrent only when its wait is complete on a healthy tracker
     hit_and_run: bool = False
+    # SPEC 6.9: seeders as TorrentInfo.seeders. ``rare``: at or below the limit that applies, or unknown while a limit
+    # applies. Always False for kind UNREGISTERED, for actions that remove nothing, and while no limit applies
+    seeders: int | None = None
+    rare: bool = False
+    auto_removal: AutoRemoval | None = None  # SPEC 5.10; set for kind UNREGISTERED while auto_show is on
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,12 +403,25 @@ class EngineProtocol(Protocol):
         """Outage guard (U5) from ``snapshot.unregistered.watches``; evaluate() uses the same function."""
         ...
 
+    # SPEC 5.9 (capability LISTING_CHECK)
+    def search_target(self, torrent: TorrentInfo, release_title: str | None = None) -> SearchTarget | None:
+        """How to look for this torrent. ``release_title``: the title under which an arr grabbed it, better than the
+        name in the client. None when no title can be read from either."""
+        ...
+
+    def judge_search(self, target: SearchTarget, answer: SearchAnswer, control: bool | None) -> ListingResult:
+        """P4. ``control``: whether a living torrent of the same tracker was found in the same way in this run; None =
+        there was none to look for. Used for the control itself with ``control=True``: it was found when the verdict is
+        LISTED or, on an indexer without hashes, MAYBE_LISTED."""
+        ...
+
 
 # Statuses re-exported for convenience
 __all__ = [
     "ActionPlan",
     "ActionResult",
     "ActionStatus",
+    "AutoRemoval",
     "CandidateDecision",
     "CrossSeedParent",
     "DecisionStatus",
@@ -397,11 +432,13 @@ __all__ = [
     "ForceOrder",
     "ForcePlan",
     "ForceRefusal",
+    "LISTING_CHECK",
     "MEDIA_SERVER_CHECK",
     "MediaAssessment",
     "MediaServerCheck",
     "MediaServerMatch",
     "PlannedAction",
+    "RARE_CHECK",
     "Reason",
     "TorrentAssessment",
     "TorrentKey",

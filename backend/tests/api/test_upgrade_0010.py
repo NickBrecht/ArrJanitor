@@ -41,7 +41,7 @@ def test_0009_with_data_migrates(env: EnvConfig) -> None:
                 " '[]', '2026-01-01', '2026-01-01')",
                 (h,),
             )
-    assert migrate(eng, backup_dir=env.backup_dir) == "0011"
+    assert migrate(eng, backup_dir=env.backup_dir) == "0012"
     assert len(list(env.backup_dir.glob("arrjanitor-0009-*.db"))) == 1
     con = sqlite3.connect(env.db_path)
     assert con.execute(

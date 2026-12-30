@@ -1,11 +1,11 @@
 # ArrJanitor v2: technical specification
 
-Status: 2.0.0-rc.6, 2026-12-29 (what was new in rc.5 and rc.6 is marked). This document is the source of
-requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This document plus the committed code
-it points to is the contract. Where code and prose disagree, the **code in `backend/src/arrjanitor/contracts/` and
-`backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug: please open a GitHub issue. Changes to
-the contracts or the API go through a pull request that updates this document, the code and `docs/api/openapi.json`
-together.
+Status: 2.1.0-rc.1 in development, 2026-12-29 (what is new in 2.1, and was in 2.0.0-rc.5 and rc.6, is marked). This
+document is the source of requirements for ArrJanitor v2; user-visible changes are listed in `CHANGELOG.md`. This
+document plus the committed code it points to is the contract. Where code and prose disagree, the **code in
+`backend/src/arrjanitor/contracts/` and `backend/src/arrjanitor/api/schemas.py` wins**, and the disagreement is a bug:
+please open a GitHub issue. Changes to the contracts or the API go through a pull request that updates this document,
+the code and `docs/api/openapi.json` together.
 
 Section index: 1 Stack, 2 Repository layout, 3 Data model, 4 Python interfaces, 5 Superseded detection,
 6 Safety rules, planning, modes, 7 Runs and scheduler, 8 REST API, 9 Mock servers, 10 Testing,
@@ -160,6 +160,7 @@ Datetimes stored as UTC (`UTCDateTime` type, rejects naive values).
 | `candidate` | superseded torrent + review lifecycle | unique (client_id, hash); `status` (section 6.6), `decision`, `rule_id`, `planned_action`, `delete_data`, `reclaimable_bytes`, `possible_linked_copies` JSON + `reclaimable_uncertain` (0005, 6.4), `approval_revoked` JSON (0006, 6.6), `cross_seed_parents` JSON (0007, 5.6), `data_group` / `group_waiting_for` JSON `[[client_id, hash]]` (0008, 5.6 X9), `shares_data_with_unread` JSON (0009, 6.4b), `media` JSON, `reasons` JSON, `decided_by/at`, `executed_at`, `result_message` |
 | rc.5, migration 0010 | | `download_client`: `list_hold`, `list_accepted` JSON, `daemon_identity` (4.6). `torrent`: `tracker_status` JSON, `tracker_count`, `trackers_read_at` (5.7). `candidate`: `kind`, `unregistered` JSON, `owner_delete_data`, `shares_data_with_vanished` JSON, `reappeared_at`, `absent_since`, `removal_confirmed`, `requires_approval`, `unaccounted_files` (5.8). New tables `vanished_torrent` (6.4c; PK client_id, hash; columns as `retired_torrent`), `unregistered_watch` (5.7 U4; PK client_id, hash; `since`, `scans`, `baseline`, `guard_released`), `tracker_message_mark` (5.7 U3), `tracker_host_state` (5.7 U5b). Additive only |
 | rc.6, migration 0011 | | `candidate`: `advance_approval`, `unmet`, `force_blockers` JSON, `hit_and_run` (6.7, 6.8). New tables `job_state` (PK `name`; `last_due_at`, `pending_due_at`, `attempts`, `next_attempt_at`, `last_run_id`, `last_at`, `last_result`; 6.7 V3) and `force_request` (`token_hash` = sha256, `status`, `created_at`, `expires_at`, `requested_by`, `requested_at`, `items` / `orders` / `results` JSON, `run_id`, `message`, `next_id`; 6.8). Additive only |
+| 2.1, migration 0012 | | `torrent.seeders`, `rule.rare_max_seeders`, `candidate`: `seeders`, `rare`, `auto_removal` JSON (5.10, 6.9). New tables `prowlarr` (one row; `url`, `api_key` secret, `enabled`, `verify_tls`, `timeout_s`, `searches_per_day`, `last_ok_at`, `last_error`), `indexer_pair` (PK `tracker_host`; 5.9 P2), `listing_search` (5.9 P6), `log_target` (one row; 11.1). Additive only |
 | `media_server` | Plex servers (Addendum 1) | `name` unique, `kind` (`plex`), `url`, `token` (secret), `path_mappings` JSON `[{server_prefix, arr_prefix}]`, `enabled`, `verify_tls`, `timeout_s`, `last_sync_at`, `last_error`, `last_file_count` |
 | `audit_log` | every decision change and action | `ts`, `run_id`, `actor`, `event`, `result`, `dry_run`, client/torrent/rule identity copied by value (no FK, survives deletes), `size_bytes`, `bytes_freed`, `reasons`, `message`, `details`, `group` (data group id, 0008, 5.6 X10) |
 
@@ -194,8 +195,10 @@ All in `backend/src/arrjanitor/contracts/` (stdlib only). Read the docstrings; t
   `detect`, `evaluate`, `plan`, `execute`. `arrjanitor.engine` exports these four as module functions with
   identical signatures (enforced by `tests/api/test_contracts.py`).
 - `download_client.py` optional protocols (rc.5): `TrackerStatusReader.fetch_trackers(hashes)` (5.7),
-  `DaemonIdentifier.daemon_identity()` (4.6). `engine.py` (rc.5): `classify_message`, `classify_trackers`,
-  `tracker_holds` (5.7). `tracker_messages.py`: `sanitize_tracker_message`, `tracker_message_key`.
+  `DaemonIdentifier.daemon_identity()` (4.6). 2.1: `prowlarr.py` (`ProwlarrClient`, 5.9), `events.py` (`LogEvent`,
+  `LogSink`, 11.1); factories `make_prowlarr_client`, `make_log_sink`; fakes `FakeProwlarrClient`, `FakeLogSink`.
+  `engine.py` (rc.5): `classify_message`, `classify_trackers`, `tracker_holds` (5.7). `tracker_messages.py`:
+  `sanitize_tracker_message`, `tracker_message_key`.
 - `errors.py`: `IntegrationError` > `ServiceUnreachableError`, `AuthenticationError`, `ProtocolError`,
   `TorrentNotFoundError`. Adapters raise nothing else.
 - `testing.py`: `FakeArrClient`, `FakeDownloadClient` (records `calls`, applies removals, injectable failures).
@@ -236,6 +239,7 @@ rule, 5.5 R8, covers moves without a history event).
 | `ratio` | Deluge `ratio` (<0 = None); qBit `ratio`; Transmission `uploadRatio` (<0 = None) | |
 | `category` / `tags` | Deluge `label` / (); qBit `category` / `tags` split on ","; Transmission None / `labels` | |
 | `file_sizes` | Deluge `files[].size`; qBit `/torrents/files` `size`; Transmission `files[].length` (same order as `files`) | |
+| `seeders` (2.1) | Deluge `total_seeds` (<0 = None); qBit `num_complete` (<0 = None); Transmission highest `trackerStats[].seederCount` (<0 = None). Ourselves included; never the connected peers | |
 | `is_complete` | progress == 1.0 and state not checking (Deluge `is_finished`, qBit `progress==1`, Transmission `percentDone==1 and leftUntilDone==0`) | |
 
 
@@ -868,6 +872,99 @@ If the count is above 0:
 The runner stores the count (`candidate.unaccounted_files`, `CandidateOut.unaccounted_files`), the summary sentence
 names it, and approve works in automatic mode for every candidate with `requires_approval`.
 
+### 5.9 Prowlarr as a second opinion on unregistered torrents (2.1)
+"Unregistered" (5.7) rests on one source: the tracker's message. Prowlarr can search the tracker's **own site**, which
+is often another system. It is a general source of the app (section 3), used here only for torrents that their tracker
+says it removed.
+
+**P1 It supports, it never decides alone, and it never stops anything.** Found on the site contradicts the tracker, and
+the torrent is held back. Not found supports the tracker's message and nothing more: measured on one real installation,
+17 of 24 healthy torrents were found; of the other 7, 4 answers were cut off, 1 title was so generic that 50 other
+entries came back, 1 answer was empty, and **1 of 24 looked exactly like "removed"** (complete answer, another release
+shown, the healthy torrent missing). Of 23 torrents that the trackers had removed, none was listed. A Prowlarr that is
+down, slow, misconfigured or absent changes nothing: it is no `SourceFailure`, the run is not partial, and unregistered
+torrents are handled as in 5.7. `prowlarr.last_error`, `RunStats.prowlarr_error` and the dashboard show it.
+
+**P2 Pairs.** A tracker host and an indexer have different names, so they are paired once (`indexer_pair`). A
+*suggestion* (same registrable domain as one of the indexer's site addresses, or one a subdomain of the other) is only
+shown. A pair is used when the owner confirmed it, or when it is *proven*: a torrent of that tracker was found there by
+its info hash (the test button does this search). A confirmed pair that a hash search proves becomes proven. An indexer
+that vanished from Prowlarr or is a Usenet one gives `NO_INDEXER`. Hosts are never matched by the indexer's display
+name.
+
+**P3 What is searched, and when.** In `scheduled`, `manual` and `daily_check` runs that evaluate (no failed source, no
+dry run), after the first evaluation and before "before acting" (section 7), with no database transaction open. The step
+takes at most 120 s; what it does not reach waits for the next run. A torrent is *due* when
+- it is unregistered on all its trackers, its host is healthy and not held (U5), its streak is not paused, has the
+  required scans, and is at most 24 h away from the required time (so that two checks a day apart fit into it);
+- it is not already ELIGIBLE on the superseded path;
+- the last check of this streak is at least 24 h old, or 7 days once it was found absent twice (5.10) or `maybe_listed`.
+
+Never-checked ones first, then the longest ago. Per indexer at most `searches_per_day` searches (default 10) in any 24
+h, control searches and the owner's tests included; what exceeds it stays due and is not recorded. A torrent that is not
+due is never searched, so nothing is sent for healthy torrents except the control.
+
+*Control.* The first search on an indexer in a run is for a living torrent of the same tracker (complete, tracker
+answers OK): the one the last good control found if it still qualifies, else another one, at most two tries. If none is
+found the same way, the torrents due there get `CONTROL_FAILED` without a search. Without any living torrent:
+`NO_CONTROL`.
+
+*Query.* `engine.search_target`: title and season for episodes and packs, title and year for movies, read from the
+release title under which an arr grabbed it, else from the name in the client. No title: `NO_TITLE`. Only the title goes
+out, to an indexer the owner already uses for exactly that tracker. A .torrent file is never downloaded.
+
+**P4 Verdict** (`engine.judge_search`), first match:
+1. the answer's status is not OK -> `NO_ANSWER` with `LIMIT`, `INDEXER_DOWN` or `FAILED`;
+2. an entry has our info hash -> `LISTED`, also in a cut-off answer and whatever the control said;
+3. an entry **without** a hash has our name (case, separators and file extension ignored) or our size (within 0.5 %,
+   sites round) -> `MAYBE_LISTED`. An entry with another hash is another torrent, even with the same name;
+4. the answer is not known to be complete -> `NO_ANSWER`, `CUT_OFF`;
+5. no entry is for the same title -> `NO_ANSWER`, `EMPTY`;
+6. no control, or it failed -> `NO_ANSWER`, `NO_CONTROL` / `CONTROL_FAILED`;
+7. else `ABSENT`.
+
+**P5 Effect** (`UnregisteredInput.listings`). The latest real answer (not `NO_ANSWER`) of the current streak counts for
+7 days:
+- `LISTED`: the unregistered decision **waits** with `UNREGISTERED_STILL_LISTED`. An approval, ordinary or in advance,
+  is withdrawn with cause `still_listed`. The superseded path (U9) is not affected. The owner can skip, exclude or force
+  it (6.8: it is in `unmet`, and `hit_and_run` counts as for an unproven message). It ends with a later answer or after
+  7 days;
+- `MAYBE_LISTED`, `ABSENT`: status and action stay as in 5.7; the reasons `LISTING_MAYBE` / `LISTING_ABSENT` tell the
+  owner;
+- no real answer: as in 5.7, with `LISTING_NO_ANSWER` and why, if a check was tried.
+
+A new streak (U4) starts without evidence. With Prowlarr removed or switched off `listings` is empty.
+
+**P6 Kept.** `listing_search` holds one row per search sent and per check that ended without one (`NO_CONTROL`,
+`CONTROL_FAILED`, `NO_TITLE`, `NO_INDEXER`; these do not count for the limit), for 30 days. Audit:
+`listing_contradiction` when a torrent becomes `LISTED` and when that ends. Single checks are log events (11.1), not
+audit entries.
+
+### 5.10 Automatic removal of unregistered torrents (setting `unregistered_auto`, 2.1)
+Values: `off` (default), `show_only`, and later `on`. **2.1.0-rc.1 offers `off` and `show_only`.** U8 stays true until
+`on` exists: every removal needs the owner's approval.
+
+**A1 Ready** (`CandidateDecision.auto_removal.ready`), all of:
+- the unregistered decision is ELIGIBLE by 5.7 with everything in it: said by all trackers, required scans and hours,
+  healthy tracker, no hold;
+- at least 5 other torrents of the tracker work now (`AUTO_FEW_OTHERS`): "no answer from the tracker" or a tracker on
+  which hardly anything works is never a reason to remove;
+- its files stay by default, `data_choice` is `keep` or `keep_required` (`AUTO_DATA_NOT_KEPT`). Where they would be
+  deleted the owner decides: after a removal that keeps them no torrent refers to them any more, and ArrJanitor does not
+  look for orphaned files;
+- found `ABSENT` twice in this streak, at least 24 h apart, the latest at most 7 days ago, and since the first of them
+  neither `LISTED` nor `MAYBE_LISTED` (`AUTO_NOT_CONFIRMED`). `NO_ANSWER` in between neither counts nor resets.
+
+**A2 Show only.** The candidate says "would be removed automatically" or why not, in every mode; one `would_remove`
+audit entry per streak when it becomes ready; counts in `RunStats` and on the dashboard. Nothing else changes, and
+approving works as before. The owner compares this list with the trackers for some weeks before `on` is offered.
+
+**A3 On (specified, not built in rc.1).** Only in automatic mode, only in the daily check (6.7 V3), which then also
+starts when something is ready. The second `ABSENT` must come from the removing run itself, so Prowlarr down means no
+automatic removal. Always `remove_keep_data`. At most 5 per tracker host in any 24 h, within `max_actions_per_run`; the
+rest the next day. A skipped, excluded or never-approved torrent of another kind is not touched by it. A tracker that
+gives no answer (timeouts, silence) never leads here: 5.7 counts only an explicit message.
+
 ## 6. Safety rules, planning, modes, actions (Engine: `evaluate`, `plan`, `execute`)
 
 `evaluate` processes the assessments that are superseded or, with the setting of 5.7 on, unregistered, and returns one
@@ -1244,6 +1341,31 @@ change the mode first"): that promise is the reason the mode exists.
 refusal gets one with the reason. The `action` entries carry `details.forced` (`force_id`, `by`, `overridden` codes,
 `numbers` as sentences).
 
+### 6.9 Rare torrents (setting `protect_rare`, 2.1)
+**R1 Rare** means: `TorrentInfo.seeders` is at or below the limit. The number is the size of the swarm as the client
+last heard it from the tracker, **ourselves included**, because that is what trackers count; every text says so. The
+limit is the rule's `rare_max_seeders` if set (0 = never rare), else the global one (default 3) if `protect_rare` is on,
+else there is none (`models.rare_limit`). A rule's own limit works while the global switch is off. An **unknown** number
+(None) counts as rare while a limit applies, with its own reason: on the measured installation 52 of 3,630 torrents were
+unknown, 37 had 3 or fewer.
+
+**R2 Effect.** A superseded torrent whose action removes it (with or without data: the swarm loses a seeder either way)
+gets `requires_approval` and the reason `RARE_TORRENT` ("3 seeders including you; rare at 3 or fewer") or
+`SEEDERS_UNKNOWN`. Status, action and data rule stay as they were, so it is shown as ready and the owner decides:
+automatic mode asks, manual mode asks anyway and says why it matters. It is not protected for ever and does not vanish
+from the list. When more seeders appear the flag goes away by itself.
+
+**R3 Not** for kind `unregistered` (the tracker no longer counts), nor for pause and label actions.
+
+**R4 Approvals.** The count is read again before acting. If a torrent is rare then and was not when the owner approved
+it (ordinary or in advance), the approval is withdrawn with cause `became_rare`. An approval given while it was shown as
+rare stays valid.
+
+**R5 Forced removal** (6.8). The preview shows the seeders and warns; "rare now, not rare in the preview" is worse (W6).
+It is no blocker.
+
+**R6 Groups** (5.6 X10). As in 5.8: a rare member needs the owner's approval, and the group waits for it.
+
 ## 7. Runs and scheduler
 
 A run (`services/runner.py`), executed in a single worker thread, at most one at a time (`409` otherwise; the run's
@@ -1261,6 +1383,8 @@ final commit and the release of the run slot happen together, so a run that read
    `detect`, `evaluate` and `plan` run on the result. Only that plan is executed. A cross-seed added while the scan ran
    is therefore seen. Arr history, arr queues and Plex are not read again. Remaining gap: a torrent added after the last
    list and before the removal.
+   *Prowlarr (2.1, 5.9 P3):* asked after the first evaluation, before this. Its answers go into the snapshot and the
+   decisions are made again. It is never asked in the second pass.
 4. If any `SourceFailure` (arr instance or client): status `partial`, **no real actions**, and the candidate
    lifecycle is **frozen** (decided 2026-12-27): no new candidates, no status changes, no revoked
    approvals, no `not_superseded`/`gone` flips, reasons untouched. Only `run.stats`/`failures`, source
@@ -1371,6 +1495,12 @@ and for scripts using the API key.
 | POST `/instances/{id}/test` | | `TestResultOut` | always 200; `ok` tells the result |
 | `/download-clients...` | `ClientIn` / `ClientPatch` / `ClientTestIn` | `ClientOut` ... | same shape as instances; `password` MASK or null |
 | `/media-servers...` | `MediaServerIn` / `MediaServerPatch` / `MediaServerTestIn` | `MediaServerOut` ... | same shape and secret rules as instances; `token` MASK; `path_mappings` list replaces the stored list on PATCH |
+| GET / PUT / DELETE `/prowlarr` | `ProwlarrIn` | `ProwlarrOut` or null / 204 | 2.1, 5.9; `api_key` MASK as for instances |
+| POST `/prowlarr/test` | `ProwlarrIn` | `TestResultOut` | 2.1 |
+| GET `/prowlarr/indexers` | | `IndexerOut[]` | 2.1; asks Prowlarr; 409 when not set up or not answering |
+| GET `/prowlarr/pairs`, PUT `/prowlarr/pairs/{tracker_host}` | `PairIn` | `PairOut[]` / `PairOut` | 2.1, 5.9 P2 |
+| POST `/prowlarr/pairs/{tracker_host}/test` | `PairIn` | `PairTestOut` | 2.1; one search, 409 when the daily limit is used up |
+| GET / PATCH `/logging`, POST `/logging/test` | `LoggingPatch` | `LoggingOut` / `LogTestOut` | 2.1, 11.1 |
 | GET / POST `/rules` | `RuleIn` | `RuleOut[]` / 201 | list in evaluation order, default last |
 | GET / PATCH / DELETE `/rules/{id}` | `RulePatch` | `RuleOut` / 204 | default rule: cannot delete, disable, or get patterns (409) |
 | GET / POST `/exclusions`, DELETE `/exclusions/{id}` | `ExclusionIn` | `ExclusionOut[]` / 201 / 204 | 409 duplicate |
@@ -1383,7 +1513,7 @@ and for scripts using the API key.
 | GET / POST `/unregistered/marks`, DELETE `/unregistered/marks/{id}` | `MessageMarkIn` | `MessageMarkOut[]` / 201 / 204 | rc.5; 409 for `removed` on a tracker problem |
 | GET `/unregistered/trackers` | | `TrackerHealthOut[]` | rc.5, 5.7 U5b; held ones first |
 | POST `/unregistered/holds/release` | `TrackerHoldReleaseIn` | `TrackerHoldReleaseOut` | rc.5, 5.7 U5; 404 when not held, 409 for kind `unhealthy` |
-| GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order&cross_seed&kind` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
+| GET `/candidates?page&page_size&status(repeatable)&client_id&rule_id&tracker_host&q&sort&order&cross_seed&kind&advance&rare&would_remove` | | `Page[CandidateOut]` | `sort` = `superseded_at` (default) \| `eligible_at` \| `size_bytes` \| `reclaimable_bytes` \| `name` (case-insensitive), `order` = `asc` (default) \| `desc`; nulls last, ties by id. `q`: substring of the torrent name or of any media title, or a hash prefix (>= 6 hex chars). `tracker_host` exact, case-insensitive, trailing dot ignored |
 | GET `/candidates/{id}` | | `CandidateOut` | |
 | POST `/candidates/{id}/approve\|skip\|exclude\|reset` | | `CandidateActionOut` | 409 if verb not allowed from current status (6.6) or approve outside manual mode (with `requires_approval`: outside manual and automatic). approve: optional `CandidateApproveIn {delete_data}`, only for that kind |
 | POST `/candidates/{id}/cancel` | | `CandidateActionOut` | rc.6, 6.7 V5 |
@@ -1518,6 +1648,17 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   withdrawal cause of 6.7 V4 and every case that only moves the date; the daily check across both DST changes, after
   days off, with the limit reached and with a failed source; every blocker of 6.8 W2 and every "worse" of W6; report
   mode never acts.
+- 2.1: decisions identical to 2.0.0-rc.6 with the new settings off, and with Prowlarr configured but not answering
+  (frozen engine copy). Every line of 5.9 P4 with and without hashes; the limit, the 120 s and the due times; "found"
+  holds, withdraws and can be forced. **Simulation** (permanent, as the outage simulation of U5b): the 270 outages
+  combined with a truthful site, a site that is down, empty answers with status 200, cut-off answers, results with and
+  without hashes, a stale index, **and false `ABSENT` for healthy torrents at 1 in 24 and at 1 in 12 (the generic title
+  may count as one, too), both independent per check and sticky per torrent** (the same odd title is missed every time,
+  so the second check does not help). Measured: living torrents that would be removed, with and without Prowlarr, and
+  the delay for torrents really removed. Expected: never more than without Prowlarr; with a truthful site only those
+  with a sticky false `ABSENT`. The result goes into this document before `on` is built. Rare: every rule of 6.9,
+  unknown counts, a count that changes between scan and removal. Logging: every event uses known fields only, no private
+  field or value without `include_names`, no secret ever, and a dead, slow or full target during a removal.
 - API: tests per endpoint (auth, CSRF, masking, validation, status codes), runner tests with fakes.
 - e2e: start mocks + backend (TestClient or uvicorn on 127.0.0.1), configure through the public API only,
   `POST /runs`, assert `/candidates`, approve, check mock `calls`.
@@ -1530,9 +1671,10 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   SABnzbd 8080/9090, NZBGet 6789).
 - Environment variables: `ARRJANITOR_CONFIG_DIR` (default `/config`), `ARRJANITOR_HOST` (`0.0.0.0`), `ARRJANITOR_PORT`
   (`8484`), `ARRJANITOR_LOG_LEVEL` (`info`), `ARRJANITOR_STATIC_DIR` (default `<package>/web/static`),
-  `ARRJANITOR_SECURE_COOKIES` (`false`), `ARRJANITOR_SCHEDULER` (`true`; `false` turns the background scheduler off,
-  used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals + `localhost`; 8.6). Container entrypoint: `PUID` (99),
-  `PGID` (100), `UMASK` (022), `TZ` (log timestamps and, from rc.6, the time of the daily check; 6.7 V3).
+  `ARRJANITOR_LOG_FORMAT` (`text` or `json`, 2.1, 11.1), `ARRJANITOR_SECURE_COOKIES` (`false`), `ARRJANITOR_SCHEDULER`
+  (`true`; `false` turns the background scheduler off, used by tests), `ARRJANITOR_ALLOWED_HOSTS` (empty: IP literals +
+  `localhost`; 8.6). Container entrypoint: `PUID` (99), `PGID` (100), `UMASK` (022), `TZ` (log timestamps and, from
+  rc.6, the time of the daily check; 6.7 V3).
 - `/config` layout: `arrjanitor.db` (+ `-wal`, `-shm`), `backups/` (pre-migration copies), `logs/arrjanitor.log`
   (rotating 5 x 5 MB, M1), `setup-token` (only until first-run setup), `arrjanitor.db.lock` (server lock),
   `arrjanitor.db.migrating` (only while a migration runs or after one stopped), `arrjanitor.db.stale-marker-<UTC>`
@@ -1545,6 +1687,41 @@ Mocks must record mutating calls and apply them to the world (removed torrents d
   applies UMASK, drops to PUID:PGID, runs `arrjanitor`; `HEALTHCHECK` curls/pythons `/api/v1/health`;
   `EXPOSE 8484`; `VOLUME /config`.
 
+### 11.1 Log events (2.1)
+Two records, two purposes. The **Activity log** (`audit_log`) is what happened, kept in the database, complete. **Log
+events** are for tools outside: one JSON object or line per event, best effort. Every Activity entry also gives a log
+event with the same name where one exists (`contracts/events.py`), plus events that are too many for Activity (sources
+read, Prowlarr checks).
+
+- **Names and fields** are fixed in `contracts/events.py` (`EventName`, `PUBLIC_FIELDS`, `PRIVATE_FIELDS`) and stay
+  stable within 2.x. Correlation: `run_id`, `candidate_id`, and `activity_id` = `audit_log.id`. Every record also
+  carries `app: "arrjanitor"` and `app_version`.
+- **Levels.** error: a removal failed, a run failed, a damaged database. warning: a source could not be read, a list was
+  not trusted, a tracker hold, an approval withdrawn, Prowlarr failed. info: runs, removals, decisions of the owner,
+  settings, logins (failed: warning). debug: sources read, single checks, unchanged results.
+- **After the commit.** Events of a transaction are handed over when it is committed and dropped when it is rolled back,
+  so that the log never tells of something that did not happen.
+- **Never logged,** neither here nor in text lines: API keys, passwords, tokens, cookies, the setup token (except its
+  one local line, which is marked and must not reach a remote sink), passkeys, announce URLs or any URL path or query,
+  the owner's IP address. Tracker messages pass `sanitize_tracker_message`.
+- **Names.** `PRIVATE_FIELDS` (torrent names, hashes, titles, free text) are always in the local log. A remote target
+  gets them only with `include_names` (default off). `message` is built from public fields only, so it is safe either
+  way; the sentence of the Activity entry, which holds names, is the private field `detail`. An ordinary log line of
+  level warning or above is sent as event `log`: without names only its logger, level and kind of error.
+- **Local.** stdout and `/config/logs/arrjanitor.log` as before. `ARRJANITOR_LOG_FORMAT` = `text` (default) or `json`
+  (one object per line, for log collectors that read the container's output); `ARRJANITOR_LOG_LEVEL` as before.
+- **Remote** (`log_target`, page Settings > Logging): GELF over UDP or TCP, or syslog (RFC 5424) over UDP or TCP, TCP
+  optionally with TLS. GELF: public and private fields as additional fields (`_run_id`), `short_message` = `message`,
+  `full_message` = `detail` if sent, level as syslog number. Syslog: app name `arrjanitor`, MSGID = event name, the
+  message is the same JSON object as in the local JSON format. Lists are sent as comma-separated text in GELF, which
+  knows no lists.
+- **It cannot hurt a run.** `submit` puts the event into a bounded queue (10,000, the oldest is dropped) and returns.
+  One thread sends, reconnects with growing pauses (1 s to 60 s) and counts what it dropped. A dead target is one local
+  warning when it starts and one info line when it ends, never one per event, and `DashboardOut.log_error`. At shutdown
+  it gets 2 s.
+- The address follows 8.4 (no metadata or link-local addresses). The test sends one `log_test` event and says for UDP
+  that only the other side can tell whether it arrived.
+
 ## 12. Delivery status
 
 All MVP scope is implemented for 2.0.0-rc.1: report-only scans end to end against mocks (M1); manual approval, real
@@ -1554,7 +1731,7 @@ actions and audit (M2); automatic mode, packaging and hardening (M3). Release re
 ## 13. Later (not MVP; keep the design open)
 Usenet clients; orphan/unlinked-file cleanup; cross-seed cleanup; hardlink-aware freed-space and an optional
 filesystem `st_nlink` check before `remove_with_data` (needs path mappings + mounts); notifications;
-multi-user roles; Lidarr/Readarr/Prowlarr; incremental history sync via `/history/since`; URL base for
+multi-user roles; Lidarr/Readarr; incremental history sync via `/history/since`; URL base for
 reverse proxies; encrypting secrets at rest; per-rule max-actions and max-bytes caps; Transmission 4.1
 JSON-RPC 2.0 dialect; Deluge daemon (port 58846) direct RPC.
 
@@ -1588,3 +1765,9 @@ Decided 2026-12-27; each is the protective choice unless noted.
 - **Q13** (rc.6, confirmed by the owner's side) A forced removal does not override an unhealthy tracker or a missing
   tracker (6.8 W2). In the first case the message that makes the torrent a candidate cannot be believed, in the second
   the owner cannot be told which rule he breaks.
+- **Q14** (2.1, owner) A rare torrent asks for approval instead of being kept for ever, and an unknown number of seeders
+  counts as rare. The number includes ourselves, as trackers count it.
+- **Q15** (2.1, owner) Prowlarr can hold a removal back but never causes one alone, and its failure stops nothing: a
+  second opinion that could block all work would be a new single point of failure for torrents it says nothing about.
+- **Q16** (2.1, owner) The automatic path never deletes files and leaves the torrents whose files could go to the owner.
+- **Q17** (2.1, owner) Log events are sent without torrent names unless the owner turns names on.

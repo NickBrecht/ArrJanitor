@@ -143,13 +143,25 @@ def test_changed_settings_need_force(cfg, capsys) -> None:
 
 
 def _seed_defaults(db: Path) -> None:
+    """The defaults of this version, also into a database of an older revision: the columns it has."""
     from arrjanitor.db.session import make_sessionmaker
     from arrjanitor.services.bootstrap import seed_defaults
 
-    eng = make_engine(db)
-    with make_sessionmaker(eng)() as s:
-        seed_defaults(s)
-    eng.dispose()
+    fresh = db.with_name("seed.db")
+    if not fresh.exists():
+        eng = make_engine(fresh)
+        migrate(eng, backup_dir=db.parent / "seed-backups")
+        with make_sessionmaker(eng)() as s:
+            seed_defaults(s)
+        eng.dispose()
+    con = sqlite3.connect(db)
+    con.execute("attach ? as seed", (str(fresh),))
+    for table in ("settings", "rule"):
+        both = [{r[1] for r in con.execute(f"pragma {x}table_info({table})")} for x in ("main.", "seed.")]
+        cols = ", ".join(f'"{x}"' for x in sorted(both[0] & both[1]))
+        con.execute(f"insert or ignore into main.{table} ({cols}) select {cols} from seed.{table}")  # noqa: S608
+    con.commit()
+    con.close()
 
 
 def test_pre_migration_backup_after_a_completed_upgrade_needs_no_force(cfg, capsys) -> None:

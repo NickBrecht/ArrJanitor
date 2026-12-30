@@ -15,6 +15,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .prowlarr import ListingCheck
 
 
 def normalize_hash(value: str | None) -> str | None:
@@ -237,6 +241,18 @@ class ReasonCode(StrEnum):
     UNREGISTERED_OTHER_TRACKERS = "unregistered_other_trackers"  # U6: other trackers not known to agree
     UNREGISTERED_NOT_CONFIRMED = "unregistered_not_confirmed"  # tracker state not readable in this run
     UNREGISTERED_DATA_KEPT = "unregistered_data_kept"  # U7: why the data stays
+    # SPEC 5.9: Prowlarr finds the torrent on the tracker's own site although the tracker says it is gone
+    UNREGISTERED_STILL_LISTED = "unregistered_still_listed"
+    LISTING_ABSENT = "listing_absent"  # information: the site shows other releases of the title, not this one
+    LISTING_MAYBE = "listing_maybe"  # information: an entry with the same size or name, without a hash to be sure
+    LISTING_NO_ANSWER = "listing_no_answer"  # information: the site could not be asked usably
+    # SPEC 6.9 (information, each makes ``requires_approval`` true)
+    RARE_TORRENT = "rare_torrent"  # as few seeders as the limit, or fewer
+    SEEDERS_UNKNOWN = "seeders_unknown"  # the client does not know how many seeders there are
+    # SPEC 5.10, only in CandidateDecision.auto_removal: why it would not be removed automatically
+    AUTO_DATA_NOT_KEPT = "auto_data_not_kept"  # its files would be deleted, so the owner decides
+    AUTO_NOT_CONFIRMED = "auto_not_confirmed"  # not absent twice, a day apart
+    AUTO_FEW_OTHERS = "auto_few_others"  # too few other torrents of the tracker work to be sure
     ELIGIBLE = "eligible"
     # planning
     CAP_REACHED = "cap_reached"
@@ -416,6 +432,9 @@ class TorrentInfo:
     # announce URLs configured on the torrent (all tiers, without DHT/PeX/LSD); None = the client does not say.
     # Larger than len(tracker_status) when the client shows fewer states than trackers (Deluge shows one).
     tracker_count: int | None = None
+    # SPEC 6.9: seeders of the whole swarm as the client last heard from the tracker, OURSELVES INCLUDED, which is how
+    # trackers count. None = unknown (Deluge -1, qBittorrent < 0, never announced); never 0 for "unknown"
+    seeders: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -604,6 +623,11 @@ class UnregisteredInput:
     watches: Mapping[tuple[int, str], TrackerWatch] = field(default_factory=dict)  # by (client_id, hash)
     # the owner's data choice given with an approval (SPEC 5.7 U7): True = delete, False = keep
     delete_choices: Mapping[tuple[int, str], bool] = field(default_factory=dict)
+    # SPEC 5.9: finished Prowlarr checks per torrent, oldest first; only those of the current streak. Empty without
+    # Prowlarr, which changes nothing
+    listings: Mapping[tuple[int, str], tuple[ListingCheck, ...]] = field(default_factory=dict)
+    # SPEC 5.10: fill ``CandidateDecision.auto_removal``
+    auto_show: bool = False
 
 
 RETIRED_TORRENT_DAYS = 30  # how long a removed client's torrents keep protecting data (SPEC 6.4b)
@@ -643,6 +667,7 @@ class Rule:
     action: RuleAction
     action_tag: str | None = None  # required when action == TAG
     enabled: bool = True
+    rare_max_seeders: int | None = None  # SPEC 6.9: None = as Policy.rare_max_seeders, 0 = never rare, n = this limit
 
 
 @dataclass(frozen=True, slots=True)
@@ -663,3 +688,12 @@ class Policy:
     # SPEC 5.6: superseded cross-seeds can become candidates; data groups are removed together (X9-X11).
     # False = behaviour identical to 2.0.0-rc.1.
     clean_cross_seeds: bool = False
+    # SPEC 6.9: a torrent with this many seeders or fewer (ourselves included) is rare. None = off
+    rare_max_seeders: int | None = None
+
+
+def rare_limit(rule: Rule, policy: Policy) -> int | None:
+    """SPEC 6.9: the number of seeders, ourselves included, up to which a torrent of this rule is rare; None = never."""
+    own = rule.rare_max_seeders
+    limit = policy.rare_max_seeders if own is None else own
+    return limit if limit else None

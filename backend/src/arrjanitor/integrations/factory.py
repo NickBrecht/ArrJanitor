@@ -22,7 +22,9 @@ from .clients import DelugeAdapter, QBittorrentAdapter, TransmissionAdapter
 from .media import PlexClient
 
 if TYPE_CHECKING:
+    from arrjanitor.contracts.events import LogSink, LogTargetConfig
     from arrjanitor.contracts.history_store import HistoryStateStore
+    from arrjanitor.contracts.prowlarr import ProwlarrClient, ProwlarrConfig
 
 
 def make_arr_client(config: ArrInstanceConfig, *, history_store: HistoryStateStore | None = None) -> ArrClient:
@@ -55,3 +57,11 @@ def make_media_server_client(config: MediaServerConfig) -> MediaServerClient:
     if kind is MediaServerKind.PLEX:
         return PlexClient(config)
     raise ProtocolError(f"unsupported media server kind {kind}")  # pragma: no cover
+
+
+def make_prowlarr_client(config: ProwlarrConfig) -> ProwlarrClient:
+    raise NotImplementedError("SPEC 5.9")
+
+
+def make_log_sink(config: LogTargetConfig) -> LogSink:
+    raise NotImplementedError("SPEC 11.1")
