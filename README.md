@@ -1,3 +1,5 @@
+<img src="unraid/arrjanitor.png" alt="ArrJanitor logo" width="128">
+
 # ArrJanitor
 
 When Sonarr or Radarr upgrades a release, the old torrent stays in your download client and keeps seeding.

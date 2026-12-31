@@ -22,7 +22,7 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
 ]
 
 export function Logo({ size = 24 }: { size?: number }) {
-  return <Icon name="broom" size={size} />
+  return <img src="/logo.png" width={size} height={size} alt="" />
 }
 
 export function Layout({ children }: { children: ReactNode }) {

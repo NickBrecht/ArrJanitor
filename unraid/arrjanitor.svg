@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <title>ArrJanitor</title>
-  <rect width="256" height="256" rx="48" fill="#1f2937"/>
-  <!-- broom handle -->
-  <rect x="122" y="28" width="12" height="120" rx="6" fill="#e5e7eb" transform="rotate(25 128 128)"/>
-  <!-- broom head -->
-  <path d="M70 150 L150 150 L172 224 L48 224 Z" fill="#35c5f4" transform="rotate(25 128 128)"/>
-  <rect x="66" y="142" width="88" height="14" rx="4" fill="#0e7490" transform="rotate(25 128 128)"/>
-</svg>
