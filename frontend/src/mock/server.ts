@@ -512,8 +512,8 @@ function crud<T extends { id: number; name: string; updated_at: string }>(
 }
 
 const routes: Route[] = [
-  { method: 'GET', re: /^\/health$/, public: true, fn: () => ({ status: 'ok', version: '2.1.0-rc.1 (mock)' }) },
-  { method: 'GET', re: /^\/system\/status$/, fn: () => ({ version: '2.1.0-rc.1 (mock)', python_version: '3.13.5', db_revision: '0001', setup_required: !auth.setup, started_at: fx.iso(50 * 3600_000) }) },
+  { method: 'GET', re: /^\/health$/, public: true, fn: () => ({ status: 'ok', version: '2.1.1 (mock)' }) },
+  { method: 'GET', re: /^\/system\/status$/, fn: () => ({ version: '2.1.1 (mock)', python_version: '3.13.5', db_revision: '0001', setup_required: !auth.setup, started_at: fx.iso(50 * 3600_000) }) },
   {
     method: 'GET', re: /^\/auth\/state$/, public: true, fn: () => ({
       setup_required: !auth.setup,
