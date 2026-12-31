@@ -2,6 +2,11 @@
 
 # ArrJanitor
 
+[![Latest release](https://img.shields.io/github/v/release/NickBrecht/ArrJanitor)](https://github.com/NickBrecht/ArrJanitor/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/NickBrecht/ArrJanitor/ci.yml?branch=master&label=CI)](https://github.com/NickBrecht/ArrJanitor/actions/workflows/ci.yml)
+[![Stars](https://img.shields.io/github/stars/NickBrecht/ArrJanitor)](https://github.com/NickBrecht/ArrJanitor/stargazers)
+[![Licence](https://img.shields.io/github/license/NickBrecht/ArrJanitor?label=licence)](LICENSE)
+
 When Sonarr or Radarr upgrades a release, the old torrent stays in your download client and keeps seeding.
 Once the library holds the newer file, the old torrent only takes up disk space. ArrJanitor finds these
 **superseded** torrents. It removes them only after your private-tracker rules allow it, and only once you have
@@ -155,6 +160,15 @@ The current known limits are listed at the top of the [CHANGELOG](CHANGELOG.md#k
 
 The original 2020 script is in [`legacy/`](legacy/) for reference. It is unsupported, does not work with current
 Sonarr/Radarr APIs, and should not be run. Its settings are not imported into v2.
+
+## Star history
+
+<a href="https://star-history.com/#NickBrecht/ArrJanitor&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=NickBrecht/ArrJanitor&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=NickBrecht/ArrJanitor&type=Date" alt="Star history chart" width="600">
+  </picture>
+</a>
 
 ## Licence
 
