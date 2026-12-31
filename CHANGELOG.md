@@ -10,7 +10,7 @@ equivalent PEP 440 form (`2.0.0rc1`). The API compatibility promise is in [docs/
 
 ### Known limits
 
-These are true for the current release (2.1.0). The FAQ explains each of them in more detail:
+These are true for the current release (2.1.1). The FAQ explains each of them in more detail:
 [known limitations](docs/user/faq.md#known-limitations-first-release).
 
 - **Verification on real services is narrow.** One installation (Sonarr 4, Radarr 7, Deluge 2.2, Plex, Prowlarr) has been
@@ -62,6 +62,15 @@ These are true for the current release (2.1.0). The FAQ explains each of them in
   removal alone. In a test one of 24 healthy torrents was missing from an answer that looked complete.
 - **Seeder numbers are as old as the client's last announce.** Log events can be lost, above all over UDP; Activity is
   the complete record.
+
+## 2.1.1 - 2026-12-30
+
+No database migration, and nothing works differently.
+
+### Changed
+
+- **New logo** in the app, in the browser tab, and as the icon on Unraid and in Community Applications. The browser tab
+  used to show a leftover icon of the build tool.
 
 ## 2.1.0 - 2026-12-30
 

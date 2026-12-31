@@ -78,7 +78,7 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:latest
 ```
 
-`:latest` follows the final releases. To upgrade only when you choose, pin a version such as `:2.1.0` instead. `:rc` is for
+`:latest` follows the final releases. To upgrade only when you choose, pin a version such as `:2.1.1` instead. `:rc` is for
 testing new versions early; see [image tags](docs/user/install.md#image-tags). If you open
 the UI by host name or through a reverse proxy, add that name to `ARRJANITOR_ALLOWED_HOSTS`. Opening it by IP address
 always works. For Compose, reverse proxies and building the image yourself, see [Install](docs/user/install.md).
@@ -133,7 +133,7 @@ manual approval. Switch to automatic only once the approvals have stopped surpri
 
 ## Status
 
-2.1.0 is the first final release of ArrJanitor 2. What has been verified and what has not:
+The current version is 2.1.1. It differs from 2.1.0, the first final release of ArrJanitor 2, only in its logo. What has been verified and what has not:
 
 - **Tested:** about 3,000 backend tests, 750 of them end to end, run against mock Sonarr, Radarr, Deluge,
   qBittorrent, Transmission, Plex and Prowlarr servers. The frontend has its own tests. CI runs lint, the

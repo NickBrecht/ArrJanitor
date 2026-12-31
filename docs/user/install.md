@@ -9,7 +9,7 @@ The image is `ghcr.io/nickbrecht/arrjanitor` (linux/amd64 and linux/arm64; arm64
 | Tag | Follows | Use it when |
 |---|---|---|
 | `latest` | the newest final release | normally (the Unraid template uses this) |
-| `2.1.0` | exactly this version, never moves | you want to choose when to upgrade |
+| `2.1.1` | exactly this version, never moves | you want to choose when to upgrade |
 | `2.1`, `2` | the newest final release of 2.1, or of 2 | you want fixes, but no new minor or major version |
 | `rc` | the newest test version (release candidate), and every final release | you want to try new versions early |
 
@@ -69,14 +69,14 @@ docker run -d --name arrjanitor \
   ghcr.io/nickbrecht/arrjanitor:latest
 ```
 
-To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.1.0`.
+To upgrade only when you choose, pin the version instead: `ghcr.io/nickbrecht/arrjanitor:2.1.1`.
 
 Compose:
 
 ```yaml
 services:
   arrjanitor:
-    image: ghcr.io/nickbrecht/arrjanitor:latest      # or pin :2.1.0
+    image: ghcr.io/nickbrecht/arrjanitor:latest      # or pin :2.1.1
     container_name: arrjanitor
     ports:
       - "8484:8484"            # use "127.0.0.1:8484:8484" if only a local reverse proxy should reach it
